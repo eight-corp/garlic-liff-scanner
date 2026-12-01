@@ -8,6 +8,9 @@ const badge=status=>`<span class="badge ${esc(status)}">${esc(statuses[status]||
 const button=(action,text,svg='edit',kind='secondary',extra='')=>`<button type="button" class="${kind}" data-action="${action}" ${extra}>${icon(svg)}${esc(text)}</button>`;
 const options=(values,value,empty='選択してください')=>`<option value="">${esc(empty)}</option>`+values.map(v=>`<option value="${esc(v.id)}" ${v.id===value?'selected':''}>${esc(v.label??v.name)}</option>`).join('');
 const deptOptions=value=>Object.entries(departments).map(([id,name])=>`<option value="${id}" ${id===value?'selected':''}>${name}</option>`).join('');
+const productNameCollator=new Intl.Collator('ja',{numeric:true,sensitivity:'base'});
+const compareProductNames=(left,right)=>productNameCollator.compare(left.name,right.name)
+  ||productNameCollator.compare(left.case_format??'',right.case_format??'');
 const field=(label,name,value='',type='text',extra='')=>`<label>${esc(label)}<input name="${name}" type="${type}" value="${esc(value)}" ${extra}></label>`;
 const entryMasterLabels={clients:'取引先',deliveries:'納品先',products:'商品'};
 const pickerButton=(kind,itemId='',disabled=false)=>`<button type="button" class="icon-button choice-search" data-action="open-entry-picker" data-kind="${kind}" data-id="${esc(itemId)}" title="${entryMasterLabels[kind]}を検索・追加" aria-label="${entryMasterLabels[kind]}を検索・追加" ${disabled?'disabled':''}>${icon('search')}</button>`;
@@ -425,7 +428,7 @@ function renderProductImport(){
   const registered=new Set(state.boot.products.map(item=>item.import_key));
   const normalizeName=value=>String(value).normalize('NFKC').replace(/\s+/g,'').toLowerCase();
   const existingNames=new Set(state.boot.products.map(item=>normalizeName(item.name)));
-  const rows=productImport.products.filter(row=>!registered.has(row.key));
+  const rows=productImport.products.filter(row=>!registered.has(row.key)).sort(compareProductNames);
   actionDialog('商品取込プレビュー',`<p>取込済み ${productImport.products.length-rows.length}件、未登録候補 ${rows.length}件。選んだ商品を「未分類」で登録します。</p>
     <form id="packing-import-form">
       <div class="table-wrap packing-import-wrap"><table class="packing-import-table">
@@ -484,6 +487,7 @@ function renderMaster(){
   const carrierName=id=>state.boot.carriers.find(c=>c.id===id)?.name||'';
   const deliveryNames=r=>(r.deliveries||[]).filter(d=>d.active).map(d=>d.name).join('、');
   const rows=state.boot[kind].filter(r=>[r.code,r.name,r.store_name,r.postal_code,r.address,r.specification,r.case_format,r.notes,departments[r.department]??'未分類',productNames(r.product_ids),carrierName(r.default_carrier_id),...(r.deliveries||[]).filter(d=>d.active).map(d=>[d.name,d.postal_code,d.address,d.phone].join(' '))].join(' ').toLocaleLowerCase().includes(query));
+  if(kind==='products')rows.sort(compareProductNames);
   const columns=kind==='products'?['カテゴリ','商品名','規格','入数','1ケースの荷姿','1個口の上限','まとめ方','JANコード','備考','写真']:kind==='clients'?['コード','名称','店舗名','担当者','電話番号','郵便番号','住所','納品先','取扱商品','基本の配送業者']:['コード','名称'];
   const values=r=>kind==='products'?[departments[r.department]??'未分類',r.name,r.specification,r.pack_size==null?'—':number(r.pack_size),r.case_format,r.parcel_case_limit==null?'—':number(r.parcel_case_limit)+'ケース',({outer_box:'大箱',band:'バンド'})[r.packing_method]??'未選択',r.code,r.notes]:kind==='clients'?[r.code,r.name,r.store_name,r.contact_name,r.phone,r.postal_code,r.address,deliveryNames(r),productNames(r.product_ids),carrierName(r.default_carrier_id)]:[r.code,r.name];
   $('view').removeAttribute('aria-busy');

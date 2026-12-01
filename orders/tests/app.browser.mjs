@@ -276,11 +276,15 @@ try {
       const key='8'.repeat(64);
       const importedName='早見表の試験商品';
       const importFile={name:'packing.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({
-        version:1,photos:{},products:[{key,name:importedName,case_format:'100g×24袋',pack_size:24,photo:null,limits:[2,3],packing_limits:{outer_box:[3],band:[2]},sources:['試験!G5'],raw:['上限の確認が必要']}],
+        version:1,photos:{},products:[
+          {key,name:importedName,case_format:'100g×24袋',pack_size:24,photo:null,limits:[2,3],packing_limits:{outer_box:[3],band:[2]},sources:['試験!G5'],raw:['上限の確認が必要']},
+          {key:'9'.repeat(64),name:'AAA 確認候補',case_format:'',pack_size:null,photo:null,limits:[],sources:['試験!G15'],raw:[]},
+        ],
       }))};
       await admin.locator('#packing-import-file').setInputFiles(importFile);
       const importedRow=admin.locator('#packing-import-form tr').filter({hasText:importedName});
       await importedRow.waitFor();
+      assert.deepEqual(await admin.locator('#packing-import-form tbody tr td:nth-child(3)').allTextContents(),['AAA 確認候補',importedName]);
       assert.match(await importedRow.innerText(),/上限候補 2／3ケース/);
       await importedRow.getByRole('checkbox').check();
       await admin.getByRole('button',{name:'選択した商品を登録',exact:true}).click();
