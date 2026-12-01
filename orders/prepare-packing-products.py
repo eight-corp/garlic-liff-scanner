@@ -1,0 +1,175 @@
+"""Read the packing workbook without running Excel macros and prepare an import preview."""
+import argparse
+import base64
+import hashlib
+import io
+import json
+from pathlib import Path
+import posixpath
+import re
+import unicodedata
+import xml.etree.ElementTree as ET
+import zipfile
+
+from PIL import Image, ImageOps
+
+NS = {
+    'm': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main',
+    'r': 'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
+    'xdr': 'http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing',
+    'a': 'http://schemas.openxmlformats.org/drawingml/2006/main',
+}
+
+
+def normalize(value):
+    return ' '.join(unicodedata.normalize('NFKC', value).split())
+
+
+def match_key(value):
+    return re.sub(r'\s+', '', normalize(value)).casefold()
+
+
+def links(book, entry):
+    folder, name = posixpath.split(entry)
+    path = posixpath.join(folder, '_rels', name + '.rels')
+    if path not in book.namelist():
+        return {}
+    return {
+        rel.attrib['Id']: (rel.attrib['Type'].rsplit('/', 1)[-1],
+                           posixpath.normpath(posixpath.join(folder, rel.attrib['Target'])).lstrip('/'))
+        for rel in ET.fromstring(book.read(path))
+        if rel.get('TargetMode') != 'External'
+    }
+
+
+def photos(book, entry):
+    for kind, path in links(book, entry).values():
+        if kind != 'drawing':
+            continue
+        related = links(book, path)
+        for anchor in ET.fromstring(book.read(path)):
+            row = anchor.findtext('xdr:from/xdr:row', None, NS)
+            col = anchor.findtext('xdr:from/xdr:col', None, NS)
+            ref = anchor.find('xdr:pic/xdr:blipFill/a:blip', NS)
+            if row is None or col is None or ref is None or not 1 <= int(col) <= 4:
+                continue
+            rel = related.get(ref.get(f'{{{NS["r"]}}}embed'))
+            if rel and rel[0] == 'image' and rel[1].startswith('xl/media/'):
+                yield int(row) + 1, rel[1]
+
+
+def read_photo(book, path, cache):
+    if path not in cache:
+        with Image.open(io.BytesIO(book.read(path))) as original:
+            original = ImageOps.exif_transpose(original).convert('RGBA')
+            rgb = Image.new('RGB', original.size, 'white')
+            rgb.paste(original, mask=original.getchannel('A'))
+            digest = hashlib.sha256(str(rgb.size).encode() + rgb.tobytes()).hexdigest()
+            rgb.thumbnail((800, 800))
+            out = io.BytesIO()
+            rgb.save(out, 'JPEG', quality=86, optimize=True)
+            cache[path] = digest, base64.b64encode(out.getvalue()).decode('ascii')
+    return cache[path]
+
+
+def case_values(raw):
+    # Only one clearly stated case format and item count are safe to prefill.
+    normalized = unicodedata.normalize('NFKC', raw)
+    lines = [line.strip() for line in normalized.splitlines() if line.strip()]
+    shipping = r'大箱|バンド|[0-9]+\s*ケース\s*(?:まで|で)\s*1\s*個口'
+    formats = set()
+    for line in lines:
+        line = re.sub(r'\([^()]*(?:' + shipping + r')[^()]*\)(?:[ァ-ヺ]+)?\s*$', '', line)
+        case = normalize(re.split(shipping, line, maxsplit=1)[0]).strip(' (、,')
+        if case:
+            formats.add(case)
+    case_format = next(iter(formats)) if len(formats) == 1 else ''
+    count = re.search(r'(\d{1,6})\s*(?:個|袋|本|パック|ネット|枚|箱|p)\s*(?:入り)?$', case_format, re.I)
+    limits = {int(v) for v in re.findall(r'(\d{1,6})\s*ケース\s*(?:まで|で)\s*1\s*個口', normalized)}
+    limits.update(int(v) for v in re.findall(r'大箱\s*(\d{1,6})\s*ケース', normalized))
+    methods = {}
+    for label, method in [('大箱', 'outer_box'), ('バンド', 'band')]:
+        tagged = {int(v) for v in re.findall(label + r'[\s:：はで(]*(\d{1,6})\s*ケース', normalized)}
+        if tagged - {0}:
+            methods[method] = tagged - {0}
+    limits.update(value for values in methods.values() for value in values)
+    return case_format, int(count[1]) if count and int(count[1]) else None, limits - {0}, methods
+
+
+def extract(workbook):
+    groups, pictures, cache = {}, {}, {}
+    with zipfile.ZipFile(workbook) as book:
+        strings = [''.join(t.text or '' for t in e.findall('.//m:t', NS))
+                   for e in ET.fromstring(book.read('xl/sharedStrings.xml'))]
+        paths = links(book, 'xl/workbook.xml')
+        sheets = ET.fromstring(book.read('xl/workbook.xml')).findall('m:sheets/m:sheet', NS)
+        for sheet in sheets:
+            title = sheet.get('name', '')
+            if sheet.get('state', 'visible') != 'visible' or title.startswith(('★', '△')):
+                continue
+            _, path = paths[sheet.attrib[f'{{{NS["r"]}}}id']]
+            cells = {}
+            for cell in ET.fromstring(book.read(path)).findall('.//m:c', NS):
+                value = cell.findtext('m:v', '', NS)
+                if cell.get('t') == 's' and value:
+                    value = strings[int(value)]
+                elif cell.get('t') == 'inlineStr':
+                    value = ''.join(t.text or '' for t in cell.findall('.//m:t', NS))
+                cells[cell.attrib['r']] = value
+            blocks = sorted(int(addr[1:]) for addr, value in cells.items()
+                            if re.fullmatch(r'F\d+', addr) and match_key(value) == '商品名')
+            sheet_photos = list(photos(book, path))
+            for index, row in enumerate(blocks):
+                name = normalize(cells.get(f'G{row}', ''))
+                if not name:
+                    continue
+                end = min(row + 8, blocks[index + 1] - 2) if index + 1 < len(blocks) else row + 8
+                raw = next((cells.get(f'G{r}', '') for r in range(row + 1, end + 1)
+                            if match_key(cells.get(f'F{r}', '')) == '1ケース'), '')
+                case_format, size, limits, methods = case_values(raw)
+                source = f'{title}!G{row}'
+                choices = set()
+                for picture_row, picture_path in sheet_photos:
+                    if row - 1 <= picture_row <= end:
+                        try:
+                            digest, encoded = read_photo(book, picture_path, cache)
+                        except (OSError, ValueError):
+                            continue
+                        choices.add(digest)
+                        pictures[digest] = encoded
+                photo = next(iter(choices)) if len(choices) == 1 else None
+                identity = [match_key(name), match_key(case_format), photo]
+                if not photo or not case_format:
+                    identity.append(source)
+                key = hashlib.sha256(json.dumps(identity, ensure_ascii=False).encode()).hexdigest()
+                item = groups.setdefault(key, {
+                    'key': key, 'name': name, 'case_format': case_format, 'pack_size': size, 'photo': photo,
+                    'limits': set(), 'packing_limits': {}, 'sources': [], 'raw': set(),
+                })
+                item['sources'].append(source)
+                item['limits'].update(limits)
+                for method, values in methods.items():
+                    item['packing_limits'].setdefault(method, set()).update(values)
+                if raw.strip():
+                    item['raw'].add(raw.strip())
+    for item in groups.values():
+        item['limits'] = sorted(item['limits'])
+        item['packing_limits'] = {method: sorted(values) for method, values in item['packing_limits'].items()}
+        item['raw'] = sorted(item['raw'])
+    used = {item['photo'] for item in groups.values()} - {None}
+    return {'version': 1, 'products': list(groups.values()), 'photos': {key: pictures[key] for key in used}}
+
+
+if __name__ == '__main__':
+    args = argparse.ArgumentParser()
+    args.add_argument('workbook', type=Path)
+    args.add_argument('output', type=Path)
+    options = args.parse_args()
+    result = extract(options.workbook)
+    with options.output.open('x', encoding='utf-8') as output:
+        json.dump(result, output, ensure_ascii=False, separators=(',', ':'))
+    products = result['products']
+    print(f"Source rows: {sum(len(item['sources']) for item in products)}; candidates: {len(products)}; "
+          f"missing or ambiguous photos: {sum(not item['photo'] for item in products)}; "
+          f"missing or ambiguous case formats: {sum(not item['case_format'] for item in products)}; "
+          f"conflicting parcel limits: {sum(len(item['limits']) > 1 for item in products)}")

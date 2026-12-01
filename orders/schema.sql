@@ -29,6 +29,31 @@ alter table public.orders_products
   add column if not exists case_pack_size integer check(case_pack_size between 1 and 999999),
   add column if not exists band_box_count integer check(band_box_count between 1 and 999999),
   add column if not exists notes text not null default '' check(length(notes)<=2000);
+do $packing$
+begin
+  if not exists(select 1 from pg_attribute where attrelid='public.orders_products'::regclass and attname='parcel_case_limit' and not attisdropped) then
+    alter table public.orders_products
+      add column parcel_case_limit integer check(parcel_case_limit between 1 and 999999),
+      add column packing_method text check(packing_method in ('outer_box','band'));
+    update public.orders_products
+      set parcel_case_limit=coalesce(case_pack_size,band_box_count),
+          packing_method=case when band_box_count is null then 'outer_box' when case_pack_size is null then 'band' end
+      where (case_pack_size is not null or band_box_count is not null)
+        and (case_pack_size is null or band_box_count is null or case_pack_size=band_box_count);
+  end if;
+end; $packing$;
+alter table public.orders_products
+  add column if not exists case_format text not null default '' check(length(case_format)<=200),
+  add column if not exists packing_limits jsonb not null default '{}' check(jsonb_typeof(packing_limits)='object'),
+  drop constraint if exists orders_products_department_check;
+alter table public.orders_products add constraint orders_products_department_check check(department in ('dry','black','processed','unclassified'));
+create table if not exists public.orders_product_photos (
+  product_id uuid primary key references public.orders_products(id),
+  import_key text not null unique check(import_key ~ '^[a-f0-9]{64}$'),
+  image_data bytea check(octet_length(image_data) between 4 and 750000)
+);
+alter table public.orders_product_photos enable row level security;
+revoke all on table public.orders_product_photos from public,anon,authenticated;
 -- JAN duplicates are warnings, not uniqueness errors.
 alter table public.orders_products
   drop constraint if exists orders_products_code_key,
@@ -197,7 +222,8 @@ begin
     'clients',coalesce((select jsonb_agg(to_jsonb(c)||jsonb_build_object(
       'product_ids',coalesce((select jsonb_agg(cp.product_id order by cp.product_id) from public.orders_client_products cp where cp.client_id=c.id),'[]'),
       'deliveries',jsonb_build_array(orders_private.client_destination(c.id))||coalesce((select jsonb_agg(to_jsonb(d) order by d.position,d.id) from public.orders_client_deliveries d where d.client_id=c.id and d.id<>c.id),'[]')) order by c.code) from public.orders_clients c),'[]'),
-    'products',coalesce((select jsonb_agg(to_jsonb(p) order by department,code) from public.orders_products p),'[]'),
+    'products',coalesce((select jsonb_agg(to_jsonb(p)||jsonb_build_object('import_key',photo.import_key,'has_photo',photo.image_data is not null) order by p.department,p.code,p.name)
+      from public.orders_products p left join public.orders_product_photos photo on photo.product_id=p.id),'[]'),
     'carriers',coalesce((select jsonb_agg(to_jsonb(c) order by code) from public.orders_carriers c),'[]'),
     'version',(select count(*)::text||':'||coalesce(max(event_no),0)::text from public.orders_events));
 end; $$;
@@ -556,7 +582,7 @@ declare v_id uuid:=coalesce(p_id,gen_random_uuid()); v_exists boolean; v_revisio
   r public.orders_products; c public.orders_clients; v_unit text; v_pack integer; v_case integer; v_band integer; v_notes text;
   v_carrier uuid; v_products uuid[]; v_postal text; v_text text;
   v_delivery_ids uuid[]:='{}'; v_delivery_id uuid; v_delivery jsonb; v_position integer:=0;
-  v_duplicates integer; v_warnings jsonb:='[]';
+  v_duplicates integer; v_warnings jsonb:='[]'; v_limit integer; v_method text; v_format text;
 begin
   perform pg_advisory_xact_lock(20261121,1);
   if p_kind is null or p_kind not in ('clients','products','carriers') then raise exception 'マスタが不正です。'; end if;
@@ -573,7 +599,7 @@ begin
   if p_kind='products' then
     select * into r from public.orders_products where id=v_id;
     v_unit:=case when p_data?'unit' then nullif(btrim(p_data->>'unit'),'') else coalesce(r.unit,'個') end;
-    if coalesce(p_data->>'department','') not in ('dry','black','processed') or v_unit is null then raise exception 'カテゴリを選択してください。'; end if;
+    if coalesce(p_data->>'department','') not in ('dry','black','processed','unclassified') or v_unit is null then raise exception 'カテゴリを選択してください。'; end if;
     v_text:=nullif(btrim(p_data->>'pack_size'),'');
     if v_text is not null and v_text!~'^[0-9]{1,6}$' then raise exception '入数は1～999999の整数で入力してください。'; end if;
     v_pack:=case when p_data?'pack_size' then v_text::integer else r.pack_size end;
@@ -587,11 +613,27 @@ begin
     v_notes:=coalesce(p_data->>'notes',r.notes,'');
     if length(v_notes)>2000 then raise exception '備考は2000文字以内で入力してください。'; end if;
     if v_pack<=0 or v_case<=0 then raise exception '入数・大箱入数は1以上の整数で入力してください。'; end if;
-    if v_exists and (r.department<>p_data->>'department' or r.unit<>v_unit) and exists(select 1 from public.orders_items where product_id=v_id) then raise exception '注文で使用済みの商品のカテゴリ・数量単位は変更できません。別の商品として登録してください。'; end if;
-    insert into public.orders_products(id,code,name,specification,department,unit,pack_size,case_pack_size,band_box_count,notes,active)
-      values(v_id,v_code,v_name,left(coalesce(p_data->>'specification',''),200),p_data->>'department',v_unit,v_pack,v_case,v_band,v_notes,coalesce((p_data->>'active')::boolean,true))
+    if v_exists and r.unit<>v_unit and exists(select 1 from public.orders_items where product_id=v_id) then
+      raise exception '注文で使用済みの商品の数量単位は変更できません。';
+    end if;
+    if v_exists and p_data->>'department'='unclassified' and exists(select 1 from public.orders_items where product_id=v_id) then
+      raise exception '注文で使用済みの商品にはカテゴリを設定してください。';
+    end if;
+    v_text:=nullif(btrim(p_data->>'parcel_case_limit'),'');
+    if v_text is not null and v_text!~'^[0-9]{1,6}$' then raise exception '1個口の上限は1～999999の整数です。'; end if;
+    v_limit:=case when p_data?'parcel_case_limit' then v_text::integer else r.parcel_case_limit end;
+    v_method:=case when p_data?'packing_method' then nullif(p_data->>'packing_method','') else r.packing_method end;
+    if v_limit<=0 or (v_method is not null and (v_method not in ('outer_box','band') or v_limit is null)) then
+      raise exception '1個口の上限とまとめ方を確認してください。';
+    end if;
+    v_format:=coalesce(p_data->>'case_format',r.case_format,'');
+    if length(v_format)>200 then raise exception '1ケースの荷姿は200文字以内です。'; end if;
+    insert into public.orders_products(id,code,name,specification,department,unit,pack_size,case_pack_size,band_box_count,notes,active,case_format,parcel_case_limit,packing_method)
+      values(v_id,v_code,v_name,left(coalesce(p_data->>'specification',''),200),p_data->>'department',v_unit,v_pack,v_case,v_band,v_notes,coalesce((p_data->>'active')::boolean,true),v_format,v_limit,v_method)
       on conflict(id) do update set code=excluded.code,name=excluded.name,specification=excluded.specification,department=excluded.department,unit=excluded.unit,
-        pack_size=excluded.pack_size,case_pack_size=excluded.case_pack_size,band_box_count=excluded.band_box_count,notes=excluded.notes,active=excluded.active,revision=orders_products.revision+1,updated_at=now();
+        pack_size=excluded.pack_size,case_pack_size=excluded.case_pack_size,band_box_count=excluded.band_box_count,notes=excluded.notes,active=excluded.active,
+        case_format=excluded.case_format,parcel_case_limit=excluded.parcel_case_limit,packing_method=excluded.packing_method,
+        revision=orders_products.revision+1,updated_at=now();
   elsif p_kind='clients' then
     select * into c from public.orders_clients where id=v_id;
     v_carrier:=case when p_data?'default_carrier_id' then nullif(p_data->>'default_carrier_id','')::uuid else c.default_carrier_id end;
@@ -688,9 +730,11 @@ begin
     or exists(select 1 from public.orders_carriers where id=p_id) then raise exception '追加先のIDはすでに使用されています。'; end if;
 
   if p_kind='products' then
+    if coalesce(p_data->>'department','') not in ('dry','black','processed') then raise exception 'カテゴリを選択してください。'; end if;
     v_result:=orders_private.save_master(p_worker_id,'products',p_id,0,jsonb_build_object(
       'name',p_data->>'name','code',p_data->>'code','department',p_data->>'department','specification',p_data->>'specification',
-      'pack_size',p_data->>'pack_size','case_pack_size',p_data->>'case_pack_size','band_box_count',p_data->>'band_box_count','notes',p_data->>'notes'));
+      'pack_size',p_data->>'pack_size','case_pack_size',p_data->>'case_pack_size','band_box_count',p_data->>'band_box_count','notes',p_data->>'notes',
+      'case_format',p_data->>'case_format','parcel_case_limit',p_data->>'parcel_case_limit','packing_method',p_data->>'packing_method'));
   elsif p_kind='clients' then
     v_result:=orders_private.save_master(p_worker_id,'clients',p_id,0,jsonb_build_object(
       'code',p_data->>'code','name',p_data->>'name','store_name',p_data->>'store_name','contact_name',p_data->>'contact_name',
@@ -724,11 +768,52 @@ begin
 end; $$;
 
 revoke all on all functions in schema orders_private from public,anon,authenticated;
+create or replace function public.orders_import_product(p_worker_id text,p_key text,p_data jsonb,p_photo text)
+returns boolean language plpgsql security definer set search_path=pg_catalog,public as $$
+declare v_id uuid:=gen_random_uuid(); v_photo bytea;
+begin
+  perform orders_private.require_user(p_worker_id,'admin');
+  if p_key is null or p_key !~ '^[a-f0-9]{64}$' or jsonb_typeof(p_data) is distinct from 'object' then
+    raise exception '商品取込データが不正です。';
+  end if;
+  perform pg_advisory_xact_lock(20261121,1);
+  if exists(select 1 from public.orders_product_photos where import_key=p_key) then return false; end if;
+  if p_photo is not null then
+    if length(p_photo)>1000000 then raise exception '商品写真が大きすぎます。'; end if;
+    v_photo:=decode(p_photo,'base64');
+    if substring(v_photo from 1 for 3)<>decode('ffd8ff','hex') then raise exception '商品写真はJPEG形式です。'; end if;
+  end if;
+  perform orders_private.save_master(p_worker_id,'products',v_id,0,jsonb_build_object(
+    'name',p_data->>'name','department','unclassified','case_format',p_data->>'case_format',
+    'pack_size',p_data->>'pack_size','parcel_case_limit',p_data->>'parcel_case_limit','packing_method','',
+    'notes',p_data->>'notes'));
+  if p_data ? 'packing_limits' then
+    if jsonb_typeof(p_data->'packing_limits') is distinct from 'object' or exists(
+      select 1 from jsonb_each(p_data->'packing_limits') setting
+      where key not in ('outer_box','band') or jsonb_typeof(value) is distinct from 'array'
+    ) or exists(
+      select 1 from jsonb_each(p_data->'packing_limits') setting
+      cross join lateral jsonb_array_elements(setting.value) v(value)
+      where v.value::text !~ '^[1-9][0-9]{0,5}$'
+    ) then raise exception 'まとめ方別の上限候補が不正です。'; end if;
+    update public.orders_products set packing_limits=p_data->'packing_limits' where id=v_id;
+  end if;
+  insert into public.orders_product_photos(product_id,import_key,image_data) values(v_id,p_key,v_photo);
+  return true;
+end; $$;
+
+create or replace function public.orders_product_photo(p_worker_id text,p_product_id uuid)
+returns text language plpgsql security definer set search_path=pg_catalog,public as $$
+begin
+  perform orders_private.require_user(p_worker_id,'viewer');
+  return (select encode(image_data,'base64') from public.orders_product_photos where product_id=p_product_id);
+end; $$;
+
 do $permissions$
 declare r record;
 begin
   for r in select p.oid::regprocedure signature from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-    where n.nspname='public' and p.proname in ('orders_bootstrap','orders_version','orders_list','orders_detail','orders_attachment','orders_save','orders_decide','orders_approve','orders_progress','orders_ship','orders_void_shipment','orders_save_master','orders_create_entry_master') loop
+    where n.nspname='public' and p.proname in ('orders_bootstrap','orders_version','orders_list','orders_detail','orders_attachment','orders_save','orders_decide','orders_approve','orders_progress','orders_ship','orders_void_shipment','orders_save_master','orders_create_entry_master','orders_import_product','orders_product_photo') loop
     execute format('revoke all on function %s from public,anon,authenticated',r.signature);
     execute format('grant execute on function %s to anon,authenticated',r.signature);
   end loop;

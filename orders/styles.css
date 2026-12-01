@@ -70,3 +70,13 @@
   .ship-table .item-quantities{white-space:normal;overflow-wrap:anywhere}
   .ship-table .quantity-input{width:100%;padding-inline:5px}
 }
+.master-table.products { min-width: 1200px; }
+.master-table.products td:nth-child(8) { min-width: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.master-table.products td:nth-child(9) { min-width: 140px; max-width: 300px; white-space: pre-wrap; }
+#action-dialog:has(#packing-import-form) { width: min(1100px, calc(100% - 28px)); }
+.packing-import-table { min-width: 760px; font-size: 14px; }
+.packing-import-table td { vertical-align: top; padding: 8px; }
+.packing-import-table td:last-child { width: 30%; overflow-wrap: anywhere; }
+.packing-import-table details div { white-space: pre-wrap; }
+.packing-thumb { padding: 2px; }
+.packing-thumb img { display: block; width: 56px; height: 56px; object-fit: contain; }

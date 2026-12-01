@@ -3,6 +3,34 @@ import assert from 'node:assert/strict';
 import {database,seed} from './database.mjs';
 import {deploymentSql} from './deployment.mjs';
 
+test('packing imports preserve photos, leave classification open, and keep existing order quantities',async()=>{
+  const {db,rpc}=await database();
+  try{
+    const s=await seed(rpc);
+    const key='7'.repeat(64);
+    const input={p_key:key,p_data:{name:'取込商品',case_format:'100g×24袋',pack_size:24,parcel_case_limit:3,packing_limits:{outer_box:[6],band:[3]}},p_photo:'/9j/AA=='};
+    await assert.rejects(rpc('sales','orders_import_product',input),/権限/);
+    assert.equal(await rpc('admin','orders_import_product',input),true);
+    assert.equal(await rpc('admin','orders_import_product',input),false);
+    let boot=await rpc('admin','orders_bootstrap');
+    const product=boot.products.find(row=>row.import_key===key);
+    assert.deepEqual([product.department,product.case_format,product.pack_size,product.parcel_case_limit,product.packing_method,product.has_photo],['unclassified','100g×24袋',24,3,null,true]);
+    assert.deepEqual(product.packing_limits,{outer_box:[6],band:[3]});
+    assert.equal(await rpc('viewer','orders_product_photo',{p_product_id:product.id}),input.p_photo);
+    assert.equal((await db.query("select has_table_privilege('anon','orders_product_photos','select') allowed")).rows[0].allowed,false);
+    assert.deepEqual(boot.clients[0].product_ids,[]);
+    const save=(row,change)=>rpc('admin','orders_save_master',{p_kind:'products',p_id:row.id,p_revision:row.revision,p_data:{...row,...change}});
+    boot=await save(product,{department:'black',packing_method:'band'});
+    assert.equal(boot.products.find(row=>row.id===product.id).department,'black');
+    const original=await rpc('sales','orders_save',{p_order_id:s.orderId,p_revision:0,p_header:s.header,p_items:s.items,p_submit:true});
+    await save(s.product,{department:'processed'});
+    const order=await rpc('sales','orders_detail',{p_order_id:s.orderId});
+    assert.equal(order.items[0].department,'processed');
+    assert.equal(order.items[0].quantity,original.items[0].quantity);
+    assert.equal(order.items[0].unit,original.items[0].unit);
+  }finally{await db.close();}
+});
+
 test('master packaging, customer stores, product selections and carrier defaults are persisted safely',async()=>{
   const {db,rpc}=await database();
   try{

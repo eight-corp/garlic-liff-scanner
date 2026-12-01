@@ -76,11 +76,15 @@ test('orders follow approval, progress and partial shipment rules without changi
       assert.equal(detail.shipments.length,2)
       assert.ok(detail.shipments.find(x=>x.id===shipmentId).voided_at)
     })
-    await t.test('master changes cannot rewrite past names, units or departments',async()=>{
+    await t.test('master changes retain past names and units and allow reclassification',async()=>{
       await rpc('admin','orders_save_master',{p_kind:'products',p_id:s.product.id,p_revision:s.product.revision,p_data:{...s.product,name:'新名称'}})
       detail=await rpc('sales','orders_detail',{p_order_id:s.orderId})
       assert.equal(detail.items[0].product_name,'乾燥にんにく')
-      await assert.rejects(rpc('admin','orders_save_master',{p_kind:'products',p_id:s.product.id,p_revision:s.product.revision+1,p_data:{...s.product,department:'black'}}),/使用済み/)
+      await assert.rejects(rpc('admin','orders_save_master',{p_kind:'products',p_id:s.product.id,p_revision:s.product.revision+1,p_data:{...s.product,unit:'変更不可'}}),/使用済み/)
+      await rpc('admin','orders_save_master',{p_kind:'products',p_id:s.product.id,p_revision:s.product.revision+1,p_data:{...s.product,name:'新名称',department:'processed'}})
+      detail=await rpc('sales','orders_detail',{p_order_id:s.orderId})
+      assert.equal(detail.items[0].department,'processed')
+      assert.equal(detail.items[0].product_name,'乾燥にんにく')
       await assert.rejects(rpc('sales','orders_save_master',{p_kind:'clients',p_id:null,p_revision:0,p_data:{code:'NO',name:'NO'}}),/権限/)
       assert.equal((await db.query("select has_table_privilege('anon','orders_orders','select') allowed")).rows[0].allowed,false)
       assert.equal((await db.query("select has_function_privilege('anon','orders_private.event(uuid,text,text,jsonb)','execute') allowed")).rows[0].allowed,false)

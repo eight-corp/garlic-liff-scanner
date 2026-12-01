@@ -14,6 +14,8 @@ const pickerButton=(kind,itemId='',disabled=false)=>`<button type="button" class
 let entryPicker=null;
 const maxAttachments=5;
 let previewUrl='';
+let productImport=null;
+const importPhotoUrls=new Map();
 const statusColumn=['progress','状態',statuses];
 const shipmentProgressColumn=['shipment_progress','出荷済明細'];
 const searchColumns=[
@@ -353,13 +355,127 @@ function entryMasterDialog(){
   $('entry-master-form').elements.name.focus();
 }
 function productFields(record,lockCategory=false){
-  return `${lockCategory?`<div class="read-field"><span>カテゴリ</span><output>${esc(departments[record.department])}</output></div>`:`<label>カテゴリ<select aria-label="カテゴリ" name="department">${deptOptions(record.department)}</select></label>`}
+  const packingLimits=record.packing_limits||{};
+  const suggestions=packingLimitLabels(packingLimits);
+  return `${lockCategory?`<div class="read-field"><span>カテゴリ</span><output>${esc(departments[record.department])}</output></div>`:`<label>カテゴリ<select aria-label="カテゴリ" name="department"><option value="unclassified" ${record.department==='unclassified'?'selected':''}>未分類</option>${deptOptions(record.department)}</select></label>`}
     ${field('商品名','name',record.name,'text','required maxlength="160"')}${field('規格','specification',record.specification,'text','maxlength="200"')}
-    ${field('入数','pack_size',record.pack_size??'','text','inputmode="numeric" maxlength="6"')}${field('大箱入数','case_pack_size',record.case_pack_size??'','text','inputmode="numeric" maxlength="6"')}
-    ${field('バンド','band_box_count',record.band_box_count??'','text','inputmode="numeric" maxlength="6" title="1個口にバンド掛けできる箱数"')}
+    ${field('入数','pack_size',record.pack_size??'','text','inputmode="numeric" maxlength="6"')}${field('1ケースの荷姿','case_format',record.case_format??'','text','maxlength="200"')}
+    ${field('1個口の上限（ケース）','parcel_case_limit',record.parcel_case_limit??'','text','inputmode="numeric" maxlength="6"')}
+    <label>まとめ方<select name="packing_method" aria-label="まとめ方" data-packing-limits="${esc(JSON.stringify(packingLimits))}">${options([{id:'outer_box',name:'大箱'},{id:'band',name:'バンド'}],record.packing_method,'未選択')}</select></label>
+    ${suggestions?`<p class="full muted">早見表の上限候補　${esc(suggestions)}</p>`:''}
+    ${record.case_pack_size&&record.band_box_count&&record.case_pack_size!==record.band_box_count?`<p class="full muted">旧設定：大箱 ${number(record.case_pack_size)}ケース、バンド ${number(record.band_box_count)}ケース</p>`:''}
+    ${record.has_photo?button('product-photo','商品写真を表示','search','secondary',`data-id="${esc(record.id)}"`):''}
     ${field('JANコード','code',record.code,'text','maxlength="40" inputmode="numeric"')}
     <div id="jan-warning" class="warning full" role="status" hidden></div>
     <label class="full">備考<textarea name="notes" maxlength="2000">${esc(record.notes||'')}</textarea></label>`;
+}
+
+function packingLimitLabels(limits){
+  return [['outer_box','大箱'],['band','バンド']]
+    .filter(([key])=>limits[key]?.length)
+    .map(([key,label])=>label+' '+limits[key].join('／')+'ケース').join('、');
+}
+
+function releaseProductImport(){
+  for(const url of importPhotoUrls.values())URL.revokeObjectURL(url);
+  importPhotoUrls.clear();
+  productImport=null;
+}
+
+function importPhotoUrl(digest){
+  if(!importPhotoUrls.has(digest)){
+    const data=Uint8Array.from(atob(productImport.photos[digest]),char=>char.charCodeAt(0));
+    importPhotoUrls.set(digest,URL.createObjectURL(new Blob([data],{type:'image/jpeg'})));
+  }
+  return importPhotoUrls.get(digest);
+}
+
+function showProductImport(){
+  if(!capabilities().canMaster)return;
+  actionDialog('梱包早見表から商品を取り込む',`<p>梱包早見表から作成した取込用JSONを選んでください。</p>
+    <label>取込ファイル<input type="file" id="packing-import-file" accept=".json,application/json"></label>`);
+}
+
+async function loadProductImport(file){
+  if(!file)return;
+  await busy($('action-dialog'),async()=>{
+    if(file.size>50_000_000)throw new Error('取込ファイルは50 MB以内で選択してください。');
+    const parsed=JSON.parse(await file.text());
+    const hash=/^[a-f0-9]{64}$/;
+    const base64=/^[A-Za-z0-9+/]+={0,2}$/;
+    const validCount=value=>Number.isInteger(value)&&value>0&&value<=999999;
+    const validPackingLimits=value=>value===undefined||(value&&typeof value==='object'&&!Array.isArray(value)
+      &&Object.entries(value).every(([key,counts])=>['outer_box','band'].includes(key)&&Array.isArray(counts)&&counts.every(validCount)));
+    if(parsed?.version!==1||!Array.isArray(parsed.products)||parsed.products.length>2000||!parsed.photos||typeof parsed.photos!=='object'
+      ||Object.entries(parsed.photos).some(([key,value])=>!hash.test(key)||typeof value!=='string'||value.length>1000000||!base64.test(value))
+      ||parsed.products.some(row=>!row||!hash.test(row.key)||typeof row.name!=='string'||!row.name.trim()||row.name.length>160
+        ||typeof row.case_format!=='string'||row.case_format.length>200||(row.pack_size!==null&&!validCount(row.pack_size))
+        ||(row.photo!==null&&(!hash.test(row.photo)||!Object.hasOwn(parsed.photos,row.photo)))
+        ||!Array.isArray(row.limits)||!row.limits.every(validCount)||!validPackingLimits(row.packing_limits)
+        ||!Array.isArray(row.sources)||!row.sources.every(source=>typeof source==='string')
+        ||!Array.isArray(row.raw)||!row.raw.every(value=>typeof value==='string'))
+      ||new Set(parsed.products.map(row=>row.key)).size!==parsed.products.length)throw new Error('梱包早見表の取込ファイル形式を確認してください。');
+    releaseProductImport();
+    productImport=parsed;
+    renderProductImport();
+  },'action-error');
+}
+
+function renderProductImport(){
+  const registered=new Set(state.boot.products.map(item=>item.import_key));
+  const normalizeName=value=>String(value).normalize('NFKC').replace(/\s+/g,'').toLowerCase();
+  const existingNames=new Set(state.boot.products.map(item=>normalizeName(item.name)));
+  const rows=productImport.products.filter(row=>!registered.has(row.key));
+  actionDialog('商品取込プレビュー',`<p>取込済み ${productImport.products.length-rows.length}件、未登録候補 ${rows.length}件。選んだ商品を「未分類」で登録します。</p>
+    <form id="packing-import-form">
+      <div class="table-wrap packing-import-wrap"><table class="packing-import-table">
+        <thead><tr><th>登録</th><th>写真</th><th>商品名</th><th>1ケースの荷姿</th><th>1個口の上限</th><th>確認事項</th></tr></thead>
+        <tbody>${rows.map(row=>{
+          const issues=[];
+          if(!row.photo)issues.push('写真を特定できません');
+          if(!row.case_format)issues.push('荷姿を特定できません');
+          const methodLimits=packingLimitLabels(row.packing_limits||{});
+          if(methodLimits)issues.push(methodLimits);
+          if(row.limits.length>1)issues.push('上限候補 '+row.limits.join('／')+'ケース');
+          if(existingNames.has(normalizeName(row.name)))issues.push('同名の商品が登録済み');
+          return `<tr><td><input type="checkbox" name="products" value="${row.key}" aria-label="${esc(row.name)}を登録"></td>
+            <td>${row.photo?`<button type="button" class="secondary packing-thumb" data-action="import-product-photo" data-photo="${row.photo}" aria-label="${esc(row.name)}の取込写真を表示"><img loading="lazy" src="${importPhotoUrl(row.photo)}" alt=""></button>`:'—'}</td>
+            <td>${esc(row.name)}</td><td>${esc(row.case_format||'未設定')}</td><td>${row.limits.length===1?number(row.limits[0])+'ケース':'未設定'}</td>
+            <td>${esc(issues.join('、'))}<details><summary>早見表の記載（${row.sources.length}件）</summary><div>${esc(row.raw.join('\n')||'記載なし')}</div><small>${esc(row.sources.join('、'))}</small></details></td></tr>`;
+        }).join('')}</tbody></table></div>
+      <div class="dialog-actions">${button('close-action','閉じる','close')}<button class="primary" type="submit" ${rows.length?'':'disabled'}>${icon('save')}選択した商品を登録</button></div>
+    </form>`);
+}
+
+async function saveProductImport(form){
+  const keys=new Set(new FormData(form).getAll('products'));
+  if(!keys.size)return showError('action-error',new Error('登録する商品を選択してください。'));
+  const selected=productImport.products.filter(row=>keys.has(row.key));
+  await busy($('action-dialog'),async()=>{
+    let added=0;
+    const failed=[];
+    for(const row of selected){
+      try {
+        const saved=await rpc('orders_import_product',{p_key:row.key,
+          p_data:{name:row.name,case_format:row.case_format,pack_size:row.pack_size,parcel_case_limit:row.limits.length===1?row.limits[0]:null,
+            packing_limits:row.packing_limits||{},
+            notes:row.limits.length>1?`早見表の上限候補：${row.limits.join('／')}ケース\n${row.raw.join('\n')}`.slice(0,2000):''},
+          p_photo:row.photo?productImport.photos[row.photo]:null});
+        if(saved)added++;
+      } catch(error) { failed.push(`${row.name}：${error.message}`); }
+    }
+    await bootstrap();
+    renderMaster();
+    renderProductImport();
+    notice(`${added}件の商品を登録しました。`);
+    if(failed.length)showError('action-error',new Error(`登録できなかった商品 ${failed.length}件。 ${failed.join(' ／ ')}`));
+  },'action-error');
+}
+
+function showProductImage(url,title){
+  $('image-title').textContent=title;
+  $('image-dialog').querySelector('.image-body').innerHTML=`<img class="attachment-preview" src="${url}" alt="${esc(title)}">`;
+  $('image-dialog').showModal();
 }
 function renderMaster(){
   state.load++;
@@ -367,14 +483,14 @@ function renderMaster(){
   const productNames=ids=>(ids||[]).map(id=>state.boot.products.find(p=>p.id===id)).filter(Boolean).map(p=>p.name).join('、');
   const carrierName=id=>state.boot.carriers.find(c=>c.id===id)?.name||'';
   const deliveryNames=r=>(r.deliveries||[]).filter(d=>d.active).map(d=>d.name).join('、');
-  const rows=state.boot[kind].filter(r=>[r.code,r.name,r.store_name,r.postal_code,r.address,r.specification,r.notes,departments[r.department],productNames(r.product_ids),carrierName(r.default_carrier_id),...(r.deliveries||[]).filter(d=>d.active).map(d=>[d.name,d.postal_code,d.address,d.phone].join(' '))].join(' ').toLocaleLowerCase().includes(query));
-  const columns=kind==='products'?['カテゴリ','商品名','規格','入数','大箱入数','バンド','JANコード','備考']:kind==='clients'?['コード','名称','店舗名','担当者','電話番号','郵便番号','住所','納品先','取扱商品','基本の配送業者']:['コード','名称'];
-  const values=r=>kind==='products'?[departments[r.department],r.name,r.specification,r.pack_size==null?'—':number(r.pack_size),r.case_pack_size==null?'—':number(r.case_pack_size),r.band_box_count==null?'—':number(r.band_box_count),r.code,r.notes]:kind==='clients'?[r.code,r.name,r.store_name,r.contact_name,r.phone,r.postal_code,r.address,deliveryNames(r),productNames(r.product_ids),carrierName(r.default_carrier_id)]:[r.code,r.name];
+  const rows=state.boot[kind].filter(r=>[r.code,r.name,r.store_name,r.postal_code,r.address,r.specification,r.case_format,r.notes,departments[r.department]??'未分類',productNames(r.product_ids),carrierName(r.default_carrier_id),...(r.deliveries||[]).filter(d=>d.active).map(d=>[d.name,d.postal_code,d.address,d.phone].join(' '))].join(' ').toLocaleLowerCase().includes(query));
+  const columns=kind==='products'?['カテゴリ','商品名','規格','入数','1ケースの荷姿','1個口の上限','まとめ方','JANコード','備考','写真']:kind==='clients'?['コード','名称','店舗名','担当者','電話番号','郵便番号','住所','納品先','取扱商品','基本の配送業者']:['コード','名称'];
+  const values=r=>kind==='products'?[departments[r.department]??'未分類',r.name,r.specification,r.pack_size==null?'—':number(r.pack_size),r.case_format,r.parcel_case_limit==null?'—':number(r.parcel_case_limit)+'ケース',({outer_box:'大箱',band:'バンド'})[r.packing_method]??'未選択',r.code,r.notes]:kind==='clients'?[r.code,r.name,r.store_name,r.contact_name,r.phone,r.postal_code,r.address,deliveryNames(r),productNames(r.product_ids),carrierName(r.default_carrier_id)]:[r.code,r.name];
   $('view').removeAttribute('aria-busy');
-  $('view').innerHTML=`<div class="page-heading"><h2>マスタ</h2>${capabilities().canMaster?button('new-master','追加','plus','primary'):''}</div>
+  $('view').innerHTML=`<div class="page-heading"><h2>マスタ</h2><div class="row">${capabilities().canMaster?(kind==='products'?button('import-products','梱包早見表から取込','plus'):'')+button('new-master','追加','plus','primary'):''}</div></div>
     <div class="segments" role="group" aria-label="マスタの種類">${Object.entries(masterNames).map(([key,label])=>`<button type="button" data-action="master-kind" data-kind="${key}" class="${key===kind?'active':''}" aria-pressed="${key===kind}">${label}</button>`).join('')}</div>
     <form id="master-filter" class="filters"><label class="wide">検索<input type="search" name="q" value="${esc(state.masterQuery)}" placeholder="${kind==='products'?'JANコード・商品名・カテゴリ':kind==='clients'?'名称・店舗名・納品先・取扱商品':'コード・名称'}"></label><button type="submit" class="primary">${icon('search')}検索</button></form>
-    <div class="table-wrap"><table class="master-table ${kind}"><thead><tr>${columns.map(c=>`<th>${c}</th>`).join('')}<th>有効</th>${capabilities().canMaster?'<th>操作</th>':''}</tr></thead><tbody>${rows.map(r=>`<tr class="${r.active?'':'inactive'}">${values(r).map(v=>`<td>${esc(v)}</td>`).join('')}<td>${r.active?'有効':'無効'}</td>${capabilities().canMaster?`<td><button class="icon-button" type="button" data-action="edit-master" data-id="${r.id}" title="編集" aria-label="${esc([r.name,r.store_name].filter(Boolean).join(' '))}を編集">${icon('edit')}</button></td>`:''}</tr>`).join('')}</tbody></table>${rows.length?'':'<div class="empty">登録がありません</div>'}</div>`;
+    <div class="table-wrap"><table class="master-table ${kind}"><thead><tr>${columns.map(c=>`<th>${c}</th>`).join('')}<th>有効</th>${capabilities().canMaster?'<th>操作</th>':''}</tr></thead><tbody>${rows.map(r=>`<tr class="${r.active?'':'inactive'}">${values(r).map(v=>`<td>${esc(v)}</td>`).join('')}${kind==='products'?`<td>${r.has_photo?button('product-photo','表示','search','secondary',`data-id="${esc(r.id)}" aria-label="${esc(r.name)}の写真を表示"`):'—'}</td>`:''}<td>${r.active?'有効':'無効'}</td>${capabilities().canMaster?`<td><button class="icon-button" type="button" data-action="edit-master" data-id="${r.id}" title="編集" aria-label="${esc([r.name,r.store_name].filter(Boolean).join(' '))}を編集">${icon('edit')}</button></td>`:''}</tr>`).join('')}</tbody></table>${rows.length?'':'<div class="empty">登録がありません</div>'}</div>`;
 }
 function deliveryRow(delivery={id:crypto.randomUUID(),name:'',postal_code:'',address:'',phone:'',active:true}){
   return `<div class="delivery-row" data-delivery="${esc(delivery.id)}">
@@ -453,6 +569,19 @@ document.addEventListener('click',async event=>{
   if(action==='add-delivery'){if(document.querySelectorAll('[data-delivery]').length>=100){showError('action-error',new Error('納品先は100件までです。'));return;}$('delivery-rows').insertAdjacentHTML('beforeend',deliveryRow());state.actionDirty=true;return;}
   if(action==='remove-delivery'){control.closest('[data-delivery]').remove();state.actionDirty=true;return;}
   if(action==='master-kind'){state.master=control.dataset.kind;state.masterQuery='';renderMaster();return;}
+  if(action==='import-products'){showProductImport();return;}
+  if(action==='import-product-photo'&&productImport){showProductImage(importPhotoUrl(control.dataset.photo),'取込候補の商品写真');return;}
+  if(action==='product-photo'){
+    const root=control.closest('dialog')||$('view');
+    await busy(root,async()=>{
+      const data=await rpc('orders_product_photo',{p_product_id:control.dataset.id});
+      if(!data)throw new Error('商品写真がありません。');
+      const bytes=Uint8Array.from(atob(data),char=>char.charCodeAt(0));
+      previewUrl=URL.createObjectURL(new Blob([bytes],{type:'image/jpeg'}));
+      showProductImage(previewUrl,'商品写真');
+    },root===$('action-dialog')?'action-error':undefined);
+    return;
+  }
   if(action==='column-filter'){openColumnMenu(control);return;}
   if(action==='clear-column-filter'&&columnMenu){
     $('progress-column-text').value='';changeColumnFilter(columnMenu,{});return;
@@ -497,6 +626,15 @@ document.addEventListener('input',event=>{
   const progress=event.target.closest('[data-progress]');if(progress){state.progressDrafts.set(progress.dataset.progress,{status:progress.elements.status.value,note:progress.elements.note.value});state.dirty=true;}
 });
 document.addEventListener('change',async event=>{
+  if(event.target.matches('[data-packing-limits]')){
+    const candidates=JSON.parse(event.target.dataset.packingLimits)[event.target.value];
+    if(candidates?.length===1)event.target.form.elements.parcel_case_limit.value=String(candidates[0]);
+    return;
+  }
+  if(event.target.id==='packing-import-file'){
+    await loadProductImport(event.target.files[0]);
+    return;
+  }
   const target=event.target;
   if(columnMenu&&(target.id==='progress-column-all'||target.hasAttribute('data-column-value'))){
     const filter={...state.filters.progress.columns[columnMenu.key]};
@@ -545,7 +683,7 @@ document.addEventListener('submit',async event=>{
     if(kind==='deliveries')data.client_id=ctx.draft.header.client_id;
     if(kind==='products'){
       data.department=pickerItem(entryPicker).department;
-      for(const key of ['pack_size','case_pack_size','band_box_count'])data[key]=data[key].normalize('NFKC').trim();
+      for(const key of ['pack_size','parcel_case_limit'])data[key]=data[key].normalize('NFKC').trim();
     }
     await busy($('action-dialog'),async()=>{
       state.boot=await rpc('orders_create_entry_master',{p_kind:kind,p_id:form.dataset.id,p_data:data});state.version=state.boot.version;
@@ -556,6 +694,7 @@ document.addEventListener('submit',async event=>{
   }
   if(form.id==='filter-form'){const values=Object.fromEntries(new FormData(form));if(values.start&&values.end&&values.start>values.end){notice('開始日は終了日以前にしてください。',true);return;}state.filters[state.view]={...state.filters[state.view],...values,mine:values.mine==='on',open:values.open==='on',offset:0};void loadList();return;}
   if(form.id==='master-filter'){state.masterQuery=form.elements.q.value;renderMaster();return;}
+  if(form.id==='packing-import-form'){await saveProductImport(form);return;}
   if(form.id==='draft-form'||form.id==='entry-form'){
     const ctx=draftContext(form),submit=event.submitter?.value==='submit';
     if(ctx.inline&&state.entrySaving)return;
@@ -575,7 +714,7 @@ document.addEventListener('submit',async event=>{
     return;
   }
   if(form.dataset.progress){await busy($('order-dialog'),async()=>{const data=await rpc('orders_progress',{p_order_id:state.detail.header.id,p_revision:state.detail.header.revision,p_item_id:form.dataset.progress,p_status:form.elements.status.value,p_note:form.elements.note.value});state.progressDrafts.delete(form.dataset.progress);await applyDetail(data,'進捗を保存しました。');},'order-error');return;}
-  if(form.id==='master-form'){const values=new FormData(form),data=Object.fromEntries(values);data.active=form.elements.active.checked;if(form.dataset.kind==='clients'){data.product_ids=values.getAll('product_ids');data.deliveries=[...form.querySelectorAll('[data-delivery]')].map(row=>({id:row.dataset.delivery,name:row.querySelector('[name="destination_name"]').value,postal_code:row.querySelector('[name="destination_postal"]').value,address:row.querySelector('[name="destination_address"]').value,phone:row.querySelector('[name="destination_phone"]').value,active:row.querySelector('[name="destination_active"]').checked}));for(const key of ['destination_name','destination_postal','destination_address','destination_phone','destination_active'])delete data[key];}if(form.dataset.kind==='products')for(const key of ['pack_size','case_pack_size','band_box_count'])data[key]=String(data[key]??'').normalize('NFKC').trim();await busy($('action-dialog'),async()=>{state.boot=await rpc('orders_save_master',{p_kind:form.dataset.kind,p_id:form.dataset.id||null,p_revision:Number(form.dataset.revision),p_data:data});state.version=state.boot.version;state.actionDirty=false;$('action-dialog').close();renderMaster();notice(['マスタを保存しました。',...(state.boot.warnings||[])].join(' '),false,!!state.boot.warnings?.length);},'action-error');return;}
+  if(form.id==='master-form'){const values=new FormData(form),data=Object.fromEntries(values);data.active=form.elements.active.checked;if(form.dataset.kind==='clients'){data.product_ids=values.getAll('product_ids');data.deliveries=[...form.querySelectorAll('[data-delivery]')].map(row=>({id:row.dataset.delivery,name:row.querySelector('[name="destination_name"]').value,postal_code:row.querySelector('[name="destination_postal"]').value,address:row.querySelector('[name="destination_address"]').value,phone:row.querySelector('[name="destination_phone"]').value,active:row.querySelector('[name="destination_active"]').checked}));for(const key of ['destination_name','destination_postal','destination_address','destination_phone','destination_active'])delete data[key];}if(form.dataset.kind==='products')for(const key of ['pack_size','parcel_case_limit'])data[key]=String(data[key]??'').normalize('NFKC').trim();await busy($('action-dialog'),async()=>{state.boot=await rpc('orders_save_master',{p_kind:form.dataset.kind,p_id:form.dataset.id||null,p_revision:Number(form.dataset.revision),p_data:data});state.version=state.boot.version;state.actionDirty=false;$('action-dialog').close();renderMaster();notice(['マスタを保存しました。',...(state.boot.warnings||[])].join(' '),false,!!state.boot.warnings?.length);},'action-error');return;}
   if(form.id==='decision-form'){
     const action=form.dataset.decision,params={p_order_id:state.detail.header.id,p_revision:state.detail.header.revision};
     const newCarrier=action==='approve'&&!$('new-carrier').hidden;
@@ -597,6 +736,7 @@ window.visualViewport?.addEventListener('resize',placeColumnMenu);
 window.visualViewport?.addEventListener('scroll',placeColumnMenu);
 $('action-dialog').addEventListener('cancel',event=>{event.preventDefault();closeAction();});
 $('image-dialog').addEventListener('close',()=>{if(previewUrl){URL.revokeObjectURL(previewUrl);previewUrl='';}$('image-dialog').querySelector('.image-body').replaceChildren();});
+$('action-dialog').addEventListener('close',releaseProductImport);
 $('image-dialog').addEventListener('click',event=>{
   if(event.target!==event.currentTarget)return;
   const rect=event.currentTarget.getBoundingClientRect();
