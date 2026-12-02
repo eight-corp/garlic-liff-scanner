@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {quantity,remaining,esc,orderNumber,packedQuantity,formatPackedQuantity,productTextKey,productCaseCount} from '../model.js';
+import {quantity,remaining,esc,orderNumber,packedQuantity,formatPackedQuantity,productTextKey,productCaseCount,productNameKey} from '../model.js';
+
+test('product names ignore count suffixes while preserving the actual product quantity and qualifiers',()=>{
+  assert.equal(productNameKey('にんにく2Lサイズ 1玉'),productNameKey('ニンニク２Ｌサイズ（１玉入）'));
+  assert.equal(productNameKey('にんにく２玉入り'),productNameKey('にんにく2玉'));
+  assert.equal(productNameKey('1カップ入り 黒にんにく'),productNameKey('1かっぷ 黒にんにく'));
+  assert.notEqual(productNameKey('にんにく1玉入'),productNameKey('にんにく2玉入'));
+  assert.notEqual(productNameKey('根付きにんにく1玉入'),productNameKey('にんにく1玉'));
+});
 
 test('product matching folds kana and reads clear case counts across packaging descriptions',()=>{
   assert.equal(productTextKey('黒ニンニク（５００Ｇ）'),productTextKey('黒にんにく500g'));

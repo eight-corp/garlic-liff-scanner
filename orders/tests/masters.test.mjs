@@ -115,6 +115,40 @@ test('bulk product deletion checks permission, current references, and the confi
   }finally{await db.close();}
 });
 
+test('packing belongs to the client product and saved order calculations retain the original setting',async()=>{
+  const {db,rpc}=await database();
+  try{
+    const s=await seed(rpc);
+    const saveClient=(client,fields)=>rpc('admin','orders_save_master',{
+      p_kind:'clients',p_id:client.id,p_revision:client.revision,p_data:{...client,...fields},
+    });
+    const pack={pack_size:12,case_format:'12P×12ネット',parcel_case_limit:3,packing_method:'band'};
+    const config=(client,packing)=>saveClient(client,{
+      product_ids:[s.product.id],product_packing:{[s.product.id]:packing},
+    });
+    await assert.rejects(config(s.client,{...pack,pack_size:'0'}),/入数/);
+    let boot=await config(s.client,pack);
+    const client=boot.clients.find(c=>c.id===s.client.id);
+    assert.deepEqual(client.product_packing[s.product.id],pack);
+    assert.equal(boot.products.find(p=>p.id===s.product.id).pack_size,null);
+    const order=await rpc('sales','orders_save',{p_order_id:s.orderId,p_revision:0,p_header:s.header,p_items:s.items,p_submit:false});
+    assert.equal(order.items[0].effective_pack_size,12);
+    await config(client,{...pack,pack_size:20});
+    const edited=await rpc('sales','orders_save',{p_order_id:s.orderId,p_revision:order.header.revision,p_header:s.header,p_items:s.items,p_submit:true});
+    assert.equal(edited.items[0].effective_pack_size,12);
+    assert.equal((await rpc('sales','orders_list',{p_filters:{detail_rows:true}})).rows[0].packed_quantity,'120');
+    const next=await rpc('sales','orders_save',{p_order_id:crypto.randomUUID(),p_revision:0,p_header:s.header,
+      p_items:[{...s.items[0],id:crypto.randomUUID()}],p_submit:false});
+    assert.equal(next.items[0].effective_pack_size,20);
+    boot=await rpc('admin','orders_save_master',{p_kind:'clients',p_id:null,p_revision:0,p_data:{name:'別の取引先',code:'CLIENT2',
+      product_ids:[s.product.id],product_packing:{[s.product.id]:{pack_size:5}}}});
+    const second=boot.clients.find(c=>c.code==='CLIENT2');
+    const different=await rpc('sales','orders_save',{p_order_id:crypto.randomUUID(),p_revision:0,
+      p_header:{...s.header,client_id:second.id,delivery_id:second.id},p_items:[{...s.items[0],id:crypto.randomUUID()}],p_submit:false});
+    assert.equal(different.items[0].effective_pack_size,5);
+  }finally{await db.close();}
+});
+
 test('master packaging, customer stores, product selections and carrier defaults are persisted safely',async()=>{
   const {db,rpc}=await database();
   try{

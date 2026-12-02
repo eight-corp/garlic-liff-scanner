@@ -74,6 +74,7 @@ create table if not exists public.orders_client_products (
   product_id uuid not null references public.orders_products(id),
   primary key(client_id,product_id)
 );
+alter table public.orders_client_products add column if not exists packing jsonb;
 create table if not exists public.orders_client_deliveries (
   id uuid primary key, client_id uuid not null references public.orders_clients(id),
   name text not null check(length(name) between 1 and 160),
@@ -102,6 +103,7 @@ create table if not exists public.orders_items (
   position integer not null, work_status text not null default 'unstarted' check(work_status in ('unstarted','working','ready')),
   work_note text not null default '', updated_by text references public.workers(worker_id), updated_at timestamptz not null default now()
 );
+alter table public.orders_items add column if not exists packing_snapshot jsonb;
 alter table public.orders_orders add column if not exists delivery_id uuid references public.orders_client_deliveries(id);
 alter table public.orders_orders
   add column if not exists planned_carrier_id uuid references public.orders_carriers(id),
@@ -172,11 +174,19 @@ begin
   insert into public.orders_events(order_id,actor_id,kind,detail) values(p_id,p_actor,p_kind,p_detail);
 end; $$;
 
+create or replace function orders_private.effective_pack_size(i public.orders_items)
+returns integer language sql stable set search_path=pg_catalog as $$
+  select case when i.packing_snapshot is null
+    then (select p.pack_size from public.orders_products p where p.id=i.product_id)
+    else (i.packing_snapshot->>'pack_size')::integer end;
+$$;
+
 create or replace view orders_private.item_summary as
 select i.id,i.order_id,i.product_id,i.product_code,i.product_name,i.specification,i.unit,i.quantity,i.position,
   i.work_status,i.work_note,i.updated_by,i.updated_at,coalesce((select sum(si.quantity) from public.orders_shipment_items si
   join public.orders_shipments s on s.id=si.shipment_id where si.item_id=i.id and s.voided_at is null),0) shipped_quantity,
-  p.department
+  p.department,orders_private.effective_pack_size(i) effective_pack_size,
+  i.packing_snapshot is not null packing_configured
 from public.orders_items i join public.orders_products p on p.id=i.product_id;
 create or replace view orders_private.order_summary as
 select o.id,o.order_no,coalesce(categories.department_ids[1],o.department) department,o.client_id,o.client_name,o.delivery_name,o.delivery_address,o.delivery_phone,
@@ -227,6 +237,7 @@ begin
     'canApprove',orders_private.can_approve(),'canMaster',public.business_can('black_garlic_shipping','admin'),
     'clients',coalesce((select jsonb_agg(to_jsonb(c)||jsonb_build_object(
       'product_ids',coalesce((select jsonb_agg(cp.product_id order by cp.product_id) from public.orders_client_products cp where cp.client_id=c.id),'[]'),
+      'product_packing',coalesce((select jsonb_object_agg(cp.product_id,cp.packing) from public.orders_client_products cp where cp.client_id=c.id and cp.packing is not null),'{}'),
       'deliveries',jsonb_build_array(orders_private.client_destination(c.id))||coalesce((select jsonb_agg(to_jsonb(d) order by d.position,d.id) from public.orders_client_deliveries d where d.client_id=c.id and d.id<>c.id),'[]')) order by c.code) from public.orders_clients c),'[]'),
     'products',coalesce((select jsonb_agg(to_jsonb(p)||jsonb_build_object(
       'import_key',photo.import_key,'has_photo',photo.image_data is not null,'photo_digest',md5(photo.image_data),
@@ -270,10 +281,8 @@ returns text language sql stable set search_path=pg_catalog as $$
     when 'product_name' then i.product_name
     when 'order_quantity' then case when i.id is not null then
       concat_ws(' ',rtrim(to_char(i.quantity,'FM999,999,999,990.999'),'.'),nullif(i.unit,'')) end
-    when 'packed_quantity' then case when i.id is not null then coalesce((
-      select rtrim(to_char(i.quantity*p.pack_size,'FM999,999,999,999,999,990.999'),'.')
-      from public.orders_products p where p.id=i.product_id
-    ),'未設定') end
+    when 'packed_quantity' then case when i.id is not null then coalesce(
+      rtrim(to_char(i.quantity*orders_private.effective_pack_size(i),'FM999,999,999,999,999,990.999'),'.'),'未設定') end
   end;
 $$;
 revoke all on function orders_private.progress_line_value(public.orders_items,text) from public,anon,authenticated;
@@ -406,7 +415,7 @@ returns jsonb language plpgsql security definer set search_path=pg_catalog,publi
 declare r public.orders_orders; c public.orders_clients; p public.orders_products; d public.orders_client_deliveries;
   x jsonb; n integer:=0; q numeric; v_id uuid; v_new boolean; v_before jsonb;
   v_delivery_id uuid; v_delivery_name text; v_delivery_address text; v_delivery_phone text; v_ordered_on date;
-  v_department text;
+  v_department text; v_packing jsonb;
 begin
   perform orders_private.require_user(p_worker_id,'operator');
   if p_order_id is null or p_submit is null or p_header is null or jsonb_typeof(p_header)<>'object'
@@ -471,9 +480,17 @@ begin
   n:=0;
   for x in select value from jsonb_array_elements(p_items) loop
     select * into p from public.orders_products where id=(x->>'product_id')::uuid;
+    select cp.packing into v_packing from public.orders_client_products cp where cp.client_id=c.id and cp.product_id=p.id;
+    if not v_new and c.id=r.client_id then
+      v_packing:=coalesce((select coalesce(nullif(old.item->'packing_snapshot','null'::jsonb),v_packing,
+          jsonb_build_object('pack_size',p.pack_size))
+        from jsonb_array_elements(v_before->'items') as old(item)
+        where old.item->>'id'=x->>'id' and old.item->>'product_id'=p.id::text),v_packing);
+    end if;
+    v_packing:=coalesce(v_packing,'{"pack_size":null}'::jsonb);
     n:=n+1;
-    insert into public.orders_items(id,order_id,product_id,product_code,product_name,specification,unit,quantity,position,updated_by)
-      values((x->>'id')::uuid,p_order_id,p.id,p.code,p.name,p.specification,p.unit,(x->>'quantity')::numeric,n,p_worker_id);
+    insert into public.orders_items(id,order_id,product_id,product_code,product_name,specification,unit,quantity,position,updated_by,packing_snapshot)
+      values((x->>'id')::uuid,p_order_id,p.id,p.code,p.name,p.specification,p.unit,(x->>'quantity')::numeric,n,p_worker_id,v_packing);
   end loop;
   if p_header?'attachments' then perform orders_private.save_attachments(p_worker_id,p_order_id,p_header->'attachments'); end if;
   update public.orders_orders set client_id=c.id,client_name=concat_ws(' ',c.name,nullif(c.store_name,'')),
@@ -594,6 +611,7 @@ declare v_id uuid:=coalesce(p_id,gen_random_uuid()); v_exists boolean; v_revisio
   v_code text:=btrim(p_data->>'code'); v_name text:=btrim(p_data->>'name');
   r public.orders_products; c public.orders_clients; v_unit text; v_pack integer; v_case integer; v_band integer; v_notes text;
   v_carrier uuid; v_products uuid[]; v_postal text; v_text text;
+  v_link jsonb; v_product_id uuid;
   v_delivery_ids uuid[]:='{}'; v_delivery_id uuid; v_delivery jsonb; v_position integer:=0;
   v_duplicates integer; v_warnings jsonb:='[]'; v_limit integer; v_method text; v_format text;
 begin
@@ -668,6 +686,27 @@ begin
     if p_data?'product_ids' then
       delete from public.orders_client_products where client_id=v_id and not (product_id=any(v_products));
       insert into public.orders_client_products(client_id,product_id) select v_id,x from unnest(v_products) x on conflict do nothing;
+    end if;
+    if p_data?'product_packing' then
+      if jsonb_typeof(p_data->'product_packing') is distinct from 'object' then raise exception '取扱商品の梱包情報が不正です。'; end if;
+      for v_product_id,v_link in select key::uuid,value from jsonb_each(p_data->'product_packing') loop
+        v_text:=nullif(btrim(v_link->>'pack_size'),'');
+        if v_text is not null and v_text!~'^[1-9][0-9]{0,5}$' then raise exception '入数は1～999999の整数で入力してください。'; end if;
+        v_pack:=v_text::integer;
+        v_text:=nullif(btrim(v_link->>'parcel_case_limit'),'');
+        if v_text is not null and v_text!~'^[1-9][0-9]{0,5}$' then raise exception '1個口の上限は1～999999の整数です。'; end if;
+        v_limit:=v_text::integer;
+        v_method:=nullif(v_link->>'packing_method','');
+        v_format:=btrim(coalesce(v_link->>'case_format',''));
+        if jsonb_typeof(v_link) is distinct from 'object' or length(v_format)>200
+          or (v_method is not null and (v_method not in ('outer_box','band') or v_limit is null)) then
+          raise exception '取扱商品の荷姿・1個口の上限・まとめ方を確認してください。';
+        end if;
+        update public.orders_client_products set packing=jsonb_build_object(
+          'pack_size',v_pack,'parcel_case_limit',v_limit,'packing_method',v_method,'case_format',v_format)
+          where client_id=v_id and product_id=v_product_id;
+        if not found then raise exception '梱包情報を設定する商品を取扱商品に追加してください。'; end if;
+      end loop;
     end if;
     insert into public.orders_client_deliveries(id,client_id,name,postal_code,address,phone,active,position)
       select client.id,client.id,left(concat_ws(' ',client.name,nullif(client.store_name,'')),160),client.postal_code,client.address,client.phone,true,0

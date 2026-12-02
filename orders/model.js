@@ -30,6 +30,12 @@ export function productTextKey(value){
 }
 
 const packageUnit='(?:個|袋|本|ぱっく|ねっと|枚|箱|p|玉|片|かっぷ|せっと)';
+const countedProduct=new RegExp(`([0-9]+${packageUnit})(?:入り(?!口)|入(?!り|口))`,'g');
+
+export function productNameKey(value){
+  return productTextKey(value).replace(countedProduct,'$1');
+}
+
 const measure='[0-9]+(?:\\.[0-9]+)?(?:kg|mg|ml|cc|g|l|きろぐらむ|みりぐらむ|ぐらむ|みりりっとる|りっとる)';
 const measurement=new RegExp(`^${measure}$`);
 const packageCount=new RegExp(`^[0-9]{1,6}${packageUnit}$`);

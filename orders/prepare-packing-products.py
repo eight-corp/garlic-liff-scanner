@@ -35,6 +35,13 @@ def product_match_key(value):
 
 
 PACKAGE_UNIT = r'(?:個|袋|本|ぱっく|ねっと|枚|箱|p|玉|片|かっぷ|せっと)'
+COUNTED_PRODUCT = re.compile(r'([0-9]+' + PACKAGE_UNIT + r')(?:入り(?!口)|入(?!り|口))')
+
+
+def product_name_key(value):
+    return COUNTED_PRODUCT.sub(r'\1', product_match_key(value))
+
+
 MEASURE = r'[0-9]+(?:\.[0-9]+)?(?:kg|mg|ml|cc|g|l|きろぐらむ|みりぐらむ|ぐらむ|みりりっとる|りっとる)'
 PACKAGE_COUNT = re.compile(r'[0-9]{1,6}' + PACKAGE_UNIT)
 COUNT_SUFFIX = r'(?:入り?|けーす)?'
@@ -195,32 +202,21 @@ def case_values(raw):
 
 
 def group_unpictured(group):
-    pictured = [(count, item) for (count, images), item in group.items() if images]
-    one_known_count = len({count for count, _ in group if count is not None}) == 1
-    for (count, images), item in list(group.items()):
-        if images:
-            continue
-        exact = [candidate for size, candidate in pictured if size == count]
-        if count is None:
-            candidates = [candidate for _, candidate in pictured]
-        else:
-            candidates = exact or [candidate for size, candidate in pictured if size is None and one_known_count]
-        if len(candidates) != 1 or not candidates[0]['photo']:
-            continue
-        target = candidates[0]
-        if count is not None and target['pack_size'] is None:
-            target['pack_size'] = count
-            target['case_format'] = item['case_format']
-        for field in ('sources', 'limits', 'raw'):
-            target[field].update(item[field])
-        for method, values in item['packing_limits'].items():
-            target['packing_limits'].setdefault(method, set()).update(values)
-        del group[(count, images)]
+    if () not in group or len(group) != 2:
+        return
+    target = next(item for images, item in group.items() if images)
+    if not target['photo']:
+        return
+    item = group.pop(())
+    target['sources'].update(item['sources'])
 
 
 def extract(workbook):
     groups, pictures, cache = {}, {}, {}
     photo_families = {}
+    customer_packing = {}
+    records = []
+    confirmed_photos = {}
     with zipfile.ZipFile(workbook) as book:
         strings = [cell_text(e) for e in ET.fromstring(book.read('xl/sharedStrings.xml'))]
         paths = links(book, 'xl/workbook.xml')
@@ -250,7 +246,16 @@ def extract(workbook):
                             if match_key(cells.get(f'F{r}', '')) == '1ケース'), '')
                 case_format, size, limits, methods = case_values(raw)
                 source = f'{title}!G{row}'
+                customer_packing[source] = {
+                    'client_source_name': title, 'source': source, 'source_product_name': name,
+                    'case_format': case_format, 'pack_size': size,
+                    'parcel_case_limit': next(iter(limits)) if len(limits) == 1 else None,
+                    'parcel_case_limit_candidates': sorted(limits),
+                    'packing_limits': {method: sorted(values) for method, values in methods.items()},
+                    'raw': raw.strip(),
+                }
                 choices = {}
+                near_name = set()
                 for picture_row, picture_path in sheet_photos:
                     if row - 1 <= picture_row <= end:
                         try:
@@ -259,38 +264,38 @@ def extract(workbook):
                             continue
                         choices[digest] = signature
                         pictures[digest] = encoded
-                name_identity = product_match_key(name)
-                photo_group = (name_identity, size)
-                matched_photos = group_brightness_variants(choices, photo_families.setdefault(photo_group, []))
-                photo = next(iter(matched_photos)) if len(matched_photos) == 1 else None
-                # Compare the full set of images without choosing a representative for ambiguous blocks.
-                photo_identity = tuple(sorted(matched_photos))
-                group = groups.setdefault(name_identity, {})
-                item = group.setdefault((size, photo_identity), {
-                    'name': name, 'case_format': case_format, 'pack_size': size, 'photo': photo,
-                    'limits': set(), 'packing_limits': {}, 'sources': set(), 'raw': set(),
-                })
-                item['sources'].add(source)
-                item['limits'].update(limits)
-                for method, values in methods.items():
-                    item['packing_limits'].setdefault(method, set()).update(values)
-                if raw.strip():
-                    item['raw'].add(raw.strip())
+                        if abs(picture_row - row) <= 1:
+                            near_name.add(digest)
+                name_identity = product_name_key(name)
+                families = photo_families.setdefault(name_identity, [])
+                matched_photos = group_brightness_variants(choices, families)
+                near_photos = group_brightness_variants({digest: choices[digest] for digest in near_name}, families)
+                if len(matched_photos) == 1:
+                    confirmed_photos.setdefault(name_identity, set()).update(matched_photos)
+                records.append((source, name, name_identity, matched_photos, near_photos))
+    for source, name, name_identity, matched_photos, near_photos in records:
+        # A nearby photo confirmed for the same product elsewhere takes precedence over images farther down the sheet.
+        if len(matched_photos) > 1 and len(near_photos) == 1 and near_photos <= confirmed_photos.get(name_identity, set()):
+            matched_photos = near_photos
+        photo = next(iter(matched_photos)) if len(matched_photos) == 1 else None
+        group = groups.setdefault(name_identity, {})
+        photo_identity = tuple(sorted(matched_photos))
+        item = group.setdefault(photo_identity, {'name': name, 'photo': photo, 'sources': set()})
+        item['sources'].add(source)
     products = []
     for name_identity, group in groups.items():
         group_unpictured(group)
-        for (_, images), item in group.items():
-            size = item['pack_size']
-            case_identity = f'count:{size}' if size is not None else None
+        for images, item in group.items():
             photo_identity = list(images) if len(images) > 1 else item['photo']
-            identity = [name_identity, case_identity, photo_identity]
+            identity = [name_identity, None, photo_identity]
             item['key'] = hashlib.sha256(json.dumps(identity, ensure_ascii=False).encode()).hexdigest()
-            for field in ('sources', 'limits', 'raw'):
-                item[field] = sorted(item[field])
-            item['packing_limits'] = {method: sorted(values) for method, values in item['packing_limits'].items()}
+            item['sources'] = sorted(item['sources'])
+            for source in item['sources']:
+                customer_packing[source].update(product_key=item['key'], product_name=item['name'])
             products.append(item)
     used = {item['photo'] for item in products} - {None}
-    return {'version': 1, 'products': products, 'photos': {key: pictures[key] for key in used}}
+    return ({'version': 1, 'products': products, 'photos': {key: pictures[key] for key in used}},
+            {'version': 1, 'client_products': list(customer_packing.values())})
 
 
 def include_previous_keys(products, previous_paths):
@@ -302,7 +307,7 @@ def include_previous_keys(products, previous_paths):
         for row in previous['products']:
             matches = [by_source.get(cell) for cell in row['sources']]
             if (matches and matches[0] is not None and all(item is matches[0] for item in matches)
-                    and product_match_key(row['name']) == product_match_key(matches[0]['name'])):
+                    and product_name_key(row['name']) == product_name_key(matches[0]['name'])):
                 item = matches[0]
                 if row['key'] != item['key']:
                     item.setdefault('legacy_keys', set()).add(row['key'])
@@ -317,15 +322,17 @@ if __name__ == '__main__':
     args = argparse.ArgumentParser()
     args.add_argument('workbook', type=Path)
     args.add_argument('output', type=Path)
+    args.add_argument('--customer-output', type=Path, help='Export customer-specific packing separately')
     args.add_argument('--previous', action='append', type=Path, default=[],
                       help='Earlier JSON generated from the same workbook snapshot (repeatable)')
     options = args.parse_args()
-    result = extract(options.workbook)
+    result, customer_packing = extract(options.workbook)
     include_previous_keys(result['products'], options.previous)
     with options.output.open('x', encoding='utf-8') as output:
         json.dump(result, output, ensure_ascii=False, separators=(',', ':'))
+    if options.customer_output:
+        with options.customer_output.open('x', encoding='utf-8') as output:
+            json.dump(customer_packing, output, ensure_ascii=False, separators=(',', ':'))
     products = result['products']
     print(f"Source rows: {sum(len(item['sources']) for item in products)}; candidates: {len(products)}; "
-          f"missing or ambiguous photos: {sum(not item['photo'] for item in products)}; "
-          f"missing or ambiguous case formats: {sum(not item['case_format'] for item in products)}; "
-          f"conflicting parcel limits: {sum(len(item['limits']) > 1 for item in products)}")
+          f"missing or ambiguous photos: {sum(not item['photo'] for item in products)}")

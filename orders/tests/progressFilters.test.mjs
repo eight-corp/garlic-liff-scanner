@@ -74,6 +74,7 @@ test('progress is sorted by ship date and total order quantity before pagination
     assert.deepEqual((await detail({columns:{product_name:{include:['黒にんにく']}}})).rows.map(row=>[row.id,row.order_quantity]),[[bigger,'6 箱']]);
     assert.equal((await detail({columns:{product_name:{include:['乾燥にんにく']},order_quantity:{include:['6 箱']}}})).total,0);
     assert.equal(secondDetail.rows.find(row=>row.id===bigger).packed_quantity,'未設定');
+    await db.exec('update orders_items set packing_snapshot=null');
     await rpc('admin','orders_save_master',{p_kind:'products',p_id:s.product.id,p_revision:s.product.revision,p_data:{...s.product,pack_size:25}});
     const withPacks=await detail({offset:50});
     assert.deepEqual(withPacks.rows.filter(row=>row.id===bigger).map(row=>row.packed_quantity),['162.5','未設定']);
