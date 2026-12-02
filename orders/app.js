@@ -481,21 +481,59 @@ function showProductImage(url,title){
   $('image-dialog').querySelector('.image-body').innerHTML=`<img class="attachment-preview" src="${url}" alt="${esc(title)}">`;
   $('image-dialog').showModal();
 }
+
+const packingMethodLabel=method=>({outer_box:'大箱',band:'バンド'})[method]??'未選択';
+const parcelLimitLabel=limit=>limit==null?'—':number(limit)+'ケース';
+
+function groupProductRows(products){
+  const groups=new Map();
+  const normalize=value=>String(value??'').normalize('NFKC').replace(/[\s()]/g,'').toLowerCase();
+  for(const product of products){
+    const key=JSON.stringify([normalize(product.name),normalize(product.case_format),product.pack_size,
+      product.department,product.code,product.specification,product.unit,product.active,
+      product.has_photo?(product.photo_digest||product.id):null]);
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(product);
+  }
+  return [...groups.values()];
+}
+
 function renderMaster(){
   state.load++;
   const kind=state.master,query=state.masterQuery.toLocaleLowerCase();
   const productNames=ids=>(ids||[]).map(id=>state.boot.products.find(p=>p.id===id)).filter(Boolean).map(p=>p.name).join('、');
   const carrierName=id=>state.boot.carriers.find(c=>c.id===id)?.name||'';
   const deliveryNames=r=>(r.deliveries||[]).filter(d=>d.active).map(d=>d.name).join('、');
-  const rows=state.boot[kind].filter(r=>!r.archived_at&&[r.code,r.name,r.store_name,r.postal_code,r.address,r.specification,r.case_format,r.notes,departments[r.department]??'未分類',productNames(r.product_ids),carrierName(r.default_carrier_id),...(r.deliveries||[]).filter(d=>d.active).map(d=>[d.name,d.postal_code,d.address,d.phone].join(' '))].join(' ').toLocaleLowerCase().includes(query));
-  if(kind==='products')rows.sort(compareProductNames);
+  const matches=r=>[r.code,r.name,r.store_name,r.postal_code,r.address,r.specification,r.case_format,r.notes,departments[r.department]??'未分類',productNames(r.product_ids),carrierName(r.default_carrier_id),...(r.deliveries||[]).filter(d=>d.active).map(d=>[d.name,d.postal_code,d.address,d.phone].join(' '))].join(' ').toLocaleLowerCase().includes(query);
+  const rows=state.boot[kind].filter(r=>!r.archived_at);
+  const productList=kind==='products';
+  if(productList)rows.sort(compareProductNames);
+  const groups=(productList?groupProductRows(rows):rows.map(row=>[row])).filter(group=>group.some(matches));
   const columns=kind==='products'?['カテゴリ','商品名','規格','入数','1ケースの荷姿','1個口の上限','まとめ方','JANコード','備考','写真']:kind==='clients'?['コード','名称','店舗名','担当者','電話番号','郵便番号','住所','納品先','取扱商品','基本の配送業者']:['コード','名称'];
-  const values=r=>kind==='products'?[departments[r.department]??'未分類',r.name,r.specification,r.pack_size==null?'—':number(r.pack_size),r.case_format,r.parcel_case_limit==null?'—':number(r.parcel_case_limit)+'ケース',({outer_box:'大箱',band:'バンド'})[r.packing_method]??'未選択',r.code,r.notes]:kind==='clients'?[r.code,r.name,r.store_name,r.contact_name,r.phone,r.postal_code,r.address,deliveryNames(r),productNames(r.product_ids),carrierName(r.default_carrier_id)]:[r.code,r.name];
+  const collect=(group,label)=>[...new Set(group.map(label).filter(Boolean))].join('／');
+  const values=group=>{
+    const [r]=group;
+    if(productList)return [departments[r.department]??'未分類',r.name,r.specification,
+      r.pack_size==null?'—':number(r.pack_size),r.case_format,
+      collect(group,p=>parcelLimitLabel(p.parcel_case_limit)),collect(group,p=>packingMethodLabel(p.packing_method)),
+      r.code,collect(group,p=>p.notes)];
+    if(kind==='clients')return [r.code,r.name,r.store_name,r.contact_name,r.phone,r.postal_code,r.address,
+      deliveryNames(r),productNames(r.product_ids),carrierName(r.default_carrier_id)];
+    return [r.code,r.name];
+  };
+  const edit=p=>`<button class="icon-button" type="button" data-action="edit-master" data-id="${p.id}" title="編集" aria-label="${esc([p.name,p.store_name].filter(Boolean).join(' '))}を編集">${icon('edit')}</button>`;
+  const editGroup=([first,...others])=>others.length
+    ?`<details><summary>編集（${others.length+1}件）</summary>${[first,...others].map((p,index)=>
+      button('edit-master',`${index+1}. ${packingMethodLabel(p.packing_method)} ${parcelLimitLabel(p.parcel_case_limit)}`,'edit','secondary',`data-id="${p.id}"`)).join('')}</details>`
+    :edit(first);
   $('view').removeAttribute('aria-busy');
   $('view').innerHTML=`<div class="page-heading"><h2>マスタ</h2><div class="row">${capabilities().canMaster?(kind==='products'?button('import-products','梱包早見表から取込','plus'):'')+button('new-master','追加','plus','primary'):''}</div></div>
     <div class="segments" role="group" aria-label="マスタの種類">${Object.entries(masterNames).map(([key,label])=>`<button type="button" data-action="master-kind" data-kind="${key}" class="${key===kind?'active':''}" aria-pressed="${key===kind}">${label}</button>`).join('')}</div>
     <form id="master-filter" class="filters"><label class="wide">検索<input type="search" name="q" value="${esc(state.masterQuery)}" placeholder="${kind==='products'?'JANコード・商品名・カテゴリ':kind==='clients'?'名称・店舗名・納品先・取扱商品':'コード・名称'}"></label><button type="submit" class="primary">${icon('search')}検索</button></form>
-    <div class="table-wrap"><table class="master-table ${kind}"><thead><tr>${columns.map(c=>`<th>${c}</th>`).join('')}<th>有効</th>${capabilities().canMaster?'<th>操作</th>':''}</tr></thead><tbody>${rows.map(r=>`<tr class="${r.active?'':'inactive'}">${values(r).map(v=>`<td>${esc(v)}</td>`).join('')}${kind==='products'?`<td>${r.has_photo?button('product-photo','表示','search','secondary',`data-id="${esc(r.id)}" aria-label="${esc(r.name)}の写真を表示"`):'—'}</td>`:''}<td>${r.active?'有効':'無効'}</td>${capabilities().canMaster?`<td><button class="icon-button" type="button" data-action="edit-master" data-id="${r.id}" title="編集" aria-label="${esc([r.name,r.store_name].filter(Boolean).join(' '))}を編集">${icon('edit')}</button></td>`:''}</tr>`).join('')}</tbody></table>${rows.length?'':'<div class="empty">登録がありません</div>'}</div>`;
+    <div class="table-wrap"><table class="master-table ${kind}"><thead><tr>${columns.map(c=>`<th>${c}</th>`).join('')}<th>有効</th>${capabilities().canMaster?'<th>操作</th>':''}</tr></thead><tbody>${groups.map(group=>{
+      const [r]=group;
+      return `<tr class="${r.active?'':'inactive'}">${values(group).map(v=>`<td>${esc(v)}</td>`).join('')}${productList?`<td>${r.has_photo?button('product-photo','表示','search','secondary',`data-id="${esc(r.id)}" aria-label="${esc(r.name)}の写真を表示"`):'—'}</td>`:''}<td>${r.active?'有効':'無効'}</td>${capabilities().canMaster?`<td>${editGroup(group)}</td>`:''}</tr>`;
+    }).join('')}</tbody></table>${groups.length?'':'<div class="empty">登録がありません</div>'}</div>`;
 }
 function deliveryRow(delivery={id:crypto.randomUUID(),name:'',postal_code:'',address:'',phone:'',active:true}){
   return `<div class="delivery-row" data-delivery="${esc(delivery.id)}">

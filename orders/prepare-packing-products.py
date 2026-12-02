@@ -134,17 +134,21 @@ def group_brightness_variants(choices, families):
     return canonical
 
 
-def case_values(raw):
-    # Only one clearly stated case format and item count are safe to prefill.
-    normalized = unicodedata.normalize('NFKC', raw)
-    lines = [line.strip() for line in normalized.splitlines() if line.strip()]
+def case_formats(normalized):
     shipping = r'大箱|バンド|[0-9]+\s*ケース\s*(?:まで|で)\s*1\s*個口'
     formats = set()
-    for line in lines:
+    for line in normalized.splitlines():
         line = re.sub(r'\([^()]*(?:' + shipping + r')[^()]*\)(?:[ァ-ヺ]+)?\s*$', '', line)
         case = normalize(re.split(shipping, line, maxsplit=1)[0]).strip(' (、,')
         if case:
             formats.add(case)
+    return formats
+
+
+def case_values(raw):
+    # Only one clearly stated case format and item count are safe to prefill.
+    normalized = unicodedata.normalize('NFKC', raw)
+    formats = case_formats(normalized)
     case_format = next(iter(formats)) if len(formats) == 1 else ''
     count = re.search(r'(\d{1,6})\s*(?:個|袋|本|パック|ネット|枚|箱|p)\s*(?:入り?)?$', case_format, re.I)
     limits = {int(v) for v in re.findall(r'(\d{1,6})\s*ケース\s*(?:まで|で)\s*1\s*個口', normalized)}
@@ -155,7 +159,7 @@ def case_values(raw):
         if tagged - {0}:
             methods[method] = tagged - {0}
     limits.update(value for values in methods.values() for value in values)
-    return case_format, int(count[1]) if count and int(count[1]) else None, limits - {0}, methods
+    return case_format, int(count[1]) if count and int(count[1]) else None, limits - {0}, methods, formats
 
 
 def extract(workbook):
@@ -188,7 +192,7 @@ def extract(workbook):
                 end = min(row + 8, blocks[index + 1] - 2) if index + 1 < len(blocks) else row + 8
                 raw = next((cells.get(f'G{r}', '') for r in range(row + 1, end + 1)
                             if match_key(cells.get(f'F{r}', '')) == '1ケース'), '')
-                case_format, size, limits, methods = case_values(raw)
+                case_format, size, limits, methods, formats = case_values(raw)
                 source = f'{title}!G{row}'
                 choices = {}
                 for picture_row, picture_path in sheet_photos:
@@ -200,7 +204,8 @@ def extract(workbook):
                         choices[digest] = signature
                         pictures[digest] = encoded
                 name_identity = product_match_key(name)
-                case_identity = product_match_key(case_format) if case_format else ['raw', product_match_key(raw)]
+                case_identity = (product_match_key(case_format) if case_format else
+                                 ['raw', sorted({product_match_key(value) for value in formats}) if formats else ''])
                 photo_group = json.dumps([name_identity, case_identity], ensure_ascii=False)
                 matched_photos = group_brightness_variants(choices, photo_families.setdefault(photo_group, []))
                 photo = next(iter(matched_photos)) if len(matched_photos) == 1 else None

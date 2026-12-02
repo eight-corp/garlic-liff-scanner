@@ -229,7 +229,7 @@ begin
       'product_ids',coalesce((select jsonb_agg(cp.product_id order by cp.product_id) from public.orders_client_products cp where cp.client_id=c.id),'[]'),
       'deliveries',jsonb_build_array(orders_private.client_destination(c.id))||coalesce((select jsonb_agg(to_jsonb(d) order by d.position,d.id) from public.orders_client_deliveries d where d.client_id=c.id and d.id<>c.id),'[]')) order by c.code) from public.orders_clients c),'[]'),
     'products',coalesce((select jsonb_agg(to_jsonb(p)||jsonb_build_object(
-      'import_key',photo.import_key,'has_photo',photo.image_data is not null,
+      'import_key',photo.import_key,'has_photo',photo.image_data is not null,'photo_digest',md5(photo.image_data),
       'can_delete',p.archived_at is null
         and not exists(select 1 from public.orders_items i where i.product_id=p.id)
         and not exists(select 1 from public.orders_client_products c where c.product_id=p.id)

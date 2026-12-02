@@ -313,6 +313,25 @@ try {
       admin.once('dialog',dialog=>dialog.accept());
       await admin.getByRole('button',{name:'商品を削除',exact:true}).click();
       await admin.locator('.master-table').getByText(importedName,{exact:true}).waitFor({state:'hidden'});
+      const sharedProduct={name:'同じ荷姿の試験商品',department:'black',pack_size:24,case_format:'100g×24袋'};
+      const registerProduct=(limit,method,photo)=>rpc('admin','orders_save_master',{
+        p_kind:'products',p_id:null,p_revision:0,
+        p_data:{...sharedProduct,parcel_case_limit:limit,packing_method:method,photo_data:photo},
+      });
+      await registerProduct(3,'band');
+      await registerProduct(5,'outer_box');
+      await registerProduct(3,'band','/9j/AA==');
+      await admin.reload();
+      await admin.getByRole('button',{name:'マスタ',exact:true}).click();
+      await admin.getByRole('button',{name:'商品一覧',exact:true}).click();
+      const repeated=admin.locator('.master-table tbody tr').filter({hasText:sharedProduct.name});
+      assert.equal(await repeated.count(),2);
+      const group=repeated.filter({hasText:'編集（2件）'});
+      assert.match(await group.innerText(),/3ケース.*5ケース|5ケース.*3ケース/);
+      await group.getByText('編集（2件）',{exact:true}).click();
+      await group.getByRole('button',{name:/大箱 5ケース/}).click();
+      assert.equal(await admin.getByLabel('1個口の上限（ケース）',{exact:true}).inputValue(),'5');
+      await admin.locator('#action-dialog').getByRole('button',{name:'取消',exact:true}).click();
       await admin.getByRole('button',{name:'追加',exact:true}).click();
       const master=admin.locator('#action-dialog');
       assert.equal(await master.getByLabel('JANコード',{exact:true}).getAttribute('required'),null);
