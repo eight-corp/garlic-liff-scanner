@@ -11,7 +11,7 @@ import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageChops, ImageOps, ImageStat
 
 NS = {
     'm': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main',
@@ -80,10 +80,54 @@ def read_photo(book, path, cache):
             rgb.paste(original, mask=original.getchannel('A'))
             digest = hashlib.sha256(str(rgb.size).encode() + rgb.tobytes()).hexdigest()
             rgb.thumbnail((800, 800))
+            sample = rgb.resize((128, 128), Image.Resampling.LANCZOS).convert('YCbCr')
+            signature = rgb.width / rgb.height, sample.split()
             out = io.BytesIO()
             rgb.save(out, 'JPEG', quality=86, optimize=True)
-            cache[path] = digest, base64.b64encode(out.getvalue()).decode('ascii')
+            cache[path] = digest, base64.b64encode(out.getvalue()).decode('ascii'), signature
     return cache[path]
+
+
+def matches_brightness(left, right):
+    ratio_a, (luma_a, blue_a, red_a) = left
+    ratio_b, (luma_b, blue_b, red_b) = right
+    if abs(ratio_a - ratio_b) / max(ratio_a, ratio_b) > 0.075:
+        return False
+    for a, b in [(blue_a, blue_b), (red_a, red_b)]:
+        if ImageStat.Stat(ImageChops.difference(a, b)).mean[0] > 2.5:
+            return False
+    a, b = luma_a.tobytes(), luma_b.tobytes()
+    mean_a, mean_b = sum(a) / len(a), sum(b) / len(b)
+    variance = sum((value - mean_a) ** 2 for value in a)
+    if variance < len(a) * 100:
+        return False
+    gain = sum((x - mean_a) * (y - mean_b) for x, y in zip(a, b)) / variance
+    if not 0.65 <= gain <= 1.5:
+        return False
+    offset = mean_b - gain * mean_a
+    corrected = luma_a.point([max(0, min(255, round(gain * x + offset))) for x in range(256)])
+    difference = ImageChops.difference(corrected, luma_b)
+    if ImageStat.Stat(difference).mean[0] > 3 or sum(difference.histogram()[14:]) > len(a) * 0.05:
+        return False
+    # Compare smaller areas too, so a localized label change is not averaged away.
+    return all(
+        ImageStat.Stat(difference.crop((x, y, x + 16, y + 16))).mean[0] <= 15
+        for y in range(0, 128, 16) for x in range(0, 128, 16)
+    )
+
+
+def group_brightness_variants(choices, families):
+    canonical = set()
+    for digest, signature in choices.items():
+        for family in families:
+            if digest in family or all(matches_brightness(signature, existing) for existing in family.values()):
+                break
+        else:
+            family = {}
+            families.append(family)
+        family.setdefault(digest, signature)
+        canonical.add(next(iter(family)))
+    return canonical
 
 
 def case_values(raw):
@@ -112,6 +156,7 @@ def case_values(raw):
 
 def extract(workbook):
     groups, pictures, cache = {}, {}, {}
+    photo_families = {}
     with zipfile.ZipFile(workbook) as book:
         strings = [cell_text(e) for e in ET.fromstring(book.read('xl/sharedStrings.xml'))]
         paths = links(book, 'xl/workbook.xml')
@@ -141,19 +186,21 @@ def extract(workbook):
                             if match_key(cells.get(f'F{r}', '')) == '1ケース'), '')
                 case_format, size, limits, methods = case_values(raw)
                 source = f'{title}!G{row}'
-                choices = set()
+                choices = {}
                 for picture_row, picture_path in sheet_photos:
                     if row - 1 <= picture_row <= end:
                         try:
-                            digest, encoded = read_photo(book, picture_path, cache)
+                            digest, encoded, signature = read_photo(book, picture_path, cache)
                         except (OSError, ValueError):
                             continue
-                        choices.add(digest)
+                        choices[digest] = signature
                         pictures[digest] = encoded
-                photo = next(iter(choices)) if len(choices) == 1 else None
-                # Compare the full set of images without choosing a representative for ambiguous blocks.
-                photo_identity = sorted(choices) if len(choices) > 1 else photo
                 case_identity = match_key(case_format) if case_format else ['raw', match_key(raw)]
+                photo_group = json.dumps([match_key(name), case_identity], ensure_ascii=False)
+                matched_photos = group_brightness_variants(choices, photo_families.setdefault(photo_group, []))
+                photo = next(iter(matched_photos)) if len(matched_photos) == 1 else None
+                # Compare the full set of images without choosing a representative for ambiguous blocks.
+                photo_identity = sorted(matched_photos) if len(matched_photos) > 1 else photo
                 identity = [match_key(name), case_identity, photo_identity]
                 key = hashlib.sha256(json.dumps(identity, ensure_ascii=False).encode()).hexdigest()
                 item = groups.setdefault(key, {
