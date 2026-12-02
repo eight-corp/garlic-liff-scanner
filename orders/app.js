@@ -549,7 +549,7 @@ function bulkDeleteProductsDialog(){
   if(!capabilities().canMaster)return;
   const products=state.boot.products.filter(p=>!p.archived_at);
   const targets=products.filter(p=>p.can_delete).map(({id,revision})=>({id,revision}));
-  if(!targets.length)return;
+  if(!targets.length){notice('削除できる未使用商品はありません。');return;}
   const count=number(targets.length);
   actionDialog('未使用商品を一括削除',`<form id="bulk-delete-products-form">
     <p>検索条件にかかわらず、未使用の商品 <strong>${count}件</strong>とその写真を削除します。</p>
@@ -638,7 +638,15 @@ document.addEventListener('click',async event=>{
   }
   if(action==='ship-order'){shipmentDialog();return;}if(action==='void-shipment'){voidDialog(control.dataset.id);return;}
   if(action==='new-master'){masterDialog();return;}if(action==='edit-master'){masterDialog(control.dataset.id);return;}
-  if(action==='bulk-delete-products'){bulkDeleteProductsDialog();return;}
+  if(action==='bulk-delete-products'){
+    await busy($('view'),async()=>{
+      await bootstrap();
+      if(state.view!=='master'||state.master!=='products')return;
+      renderMaster();
+      bulkDeleteProductsDialog();
+    });
+    return;
+  }
   if(action==='delete-product'){
     const form=control.closest('#master-form');
     const product=state.boot.products.find(p=>p.id===form.dataset.id);
