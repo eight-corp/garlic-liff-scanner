@@ -1,4 +1,4 @@
-import {departments,statuses,workStatuses,eventNames,esc,number,remaining,orderNumber,today,date,time,quantity,matchesOrderChoice,packedQuantity,formatPackedQuantity,productTextKey,productCaseKey} from './model.js?v=20261202-product-matching';
+import {departments,statuses,workStatuses,eventNames,esc,number,remaining,orderNumber,today,date,time,quantity,matchesOrderChoice,packedQuantity,formatPackedQuantity,productTextKey,productCaseCount} from './model.js?v=20261202-product-case-count';
 
 const auth=window.BusinessAuth;
 auth.init(window.BusinessConfig.url,window.BusinessConfig.key);
@@ -485,12 +485,14 @@ function showProductImage(url,title){
 
 const packingMethodLabel=method=>({outer_box:'大箱',band:'バンド'})[method]??'未選択';
 const parcelLimitLabel=limit=>limit==null?'—':number(limit)+'ケース';
+const productCount=product=>product.pack_size??productCaseCount(product.case_format);
 
 function groupProductRows(products){
   const groups=new Map();
   for(const product of products){
-    const shape=productCaseKey(product.name,product.case_format);
-    const key=JSON.stringify([productTextKey(product.name),shape.key,product.pack_size??shape.count,
+    const count=productCount(product);
+    const caseKey=count==null?['format',productTextKey(product.case_format)]:['count',count];
+    const key=JSON.stringify([productTextKey(product.name),caseKey,
       product.department,product.code,productTextKey(product.specification),product.unit,product.active,
       product.has_photo?(product.photo_digest||product.id):null]);
     if(!groups.has(key))groups.set(key,[]);
@@ -517,7 +519,8 @@ function renderMaster(){
   const values=group=>{
     const [r]=group;
     if(productList)return [departments[r.department]??'未分類',r.name,r.specification,
-      r.pack_size==null?'—':number(r.pack_size),r.case_format,
+      productCount(r)==null?'—':number(productCount(r)),
+      collect(group,p=>p.case_format),
       collect(group,p=>parcelLimitLabel(p.parcel_case_limit)),collect(group,p=>packingMethodLabel(p.packing_method)),
       r.code,collect(group,p=>p.notes)];
     if(kind==='clients')return [r.code,r.name,r.store_name,r.contact_name,r.phone,r.postal_code,r.address,

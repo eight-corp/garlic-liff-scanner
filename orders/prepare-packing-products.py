@@ -34,33 +34,33 @@ def product_match_key(value):
                   match_key(value).replace('(', '').replace(')', ''))
 
 
-PRODUCT_MEASURE = re.compile(
-    r'(?<![0-9.])([0-9]+(?:\.[0-9]+)?)(きろぐらむ|みりぐらむ|ぐらむ|みりりっとる|'
-    r'りっとる|kg|mg|ml|cc|g|l(?!さいず|玉|品))(?![a-wyz]|x(?![0-9]))')
-MEASURE_UNITS = {
-    'きろぐらむ': 'kg', 'みりぐらむ': 'mg', 'ぐらむ': 'g', 'みりりっとる': 'ml', 'りっとる': 'l',
-}
-CASE_COUNT = re.compile(
-    r'(?:1けーす)?([0-9]{1,6})(?:個|袋|本|ぱっく|ねっと|枚|箱|p|玉|片|かっぷ|せっと)?'
-    r'(?:入(?:り)?|けーす)?')
+PACKAGE_UNIT = r'(?:個|袋|本|ぱっく|ねっと|枚|箱|p|玉|片|かっぷ|せっと)'
+MEASURE = r'[0-9]+(?:\.[0-9]+)?(?:kg|mg|ml|cc|g|l|きろぐらむ|みりぐらむ|ぐらむ|みりりっとる|りっとる)'
+PACKAGE_COUNT = re.compile(r'[0-9]{1,6}' + PACKAGE_UNIT)
+COUNT_SUFFIX = r'(?:入り?|けーす)?'
+COUNT_VALUE = r'([0-9]{1,6})' + PACKAGE_UNIT + '?' + COUNT_SUFFIX
+CASE_COUNT = re.compile(COUNT_VALUE)
+MEASURED_CASE_COUNT = re.compile(
+    rf'(?:{MEASURE}{COUNT_VALUE}|([0-9]{{1,6}}){PACKAGE_UNIT}{COUNT_SUFFIX}{MEASURE})')
 
 
-def measure_key(match):
-    value, unit = match.groups()
-    unit = MEASURE_UNITS.get(unit, unit)
-    factor = {'kg': 1000, 'mg': .001, 'l': 1000}.get(unit, 1)
-    return ('g' if unit in {'kg', 'mg', 'g'} else 'ml', format(float(value) * factor, '.12g'))
-
-
-def product_case_key(name, case_format):
-    measurements = {measure_key(match) for match in PRODUCT_MEASURE.finditer(product_match_key(name))}
-    original = product_match_key(case_format)
-    without_repeat = PRODUCT_MEASURE.sub(
-        lambda match: '\0' if measure_key(match) in measurements else match[0], original)
-    reduced = re.sub(r'[×x*]\x00|\x00[×x*]|\x00', '', without_repeat)
-    match = CASE_COUNT.fullmatch(reduced)
-    count = int(match[1]) if match else None
-    return (f'count:{count}', count) if count else (reduced or original, None)
+def product_case_count(case_format):
+    value = re.sub(r'^1けーす[:：]?', '', product_match_key(case_format))
+    parts = re.split(r'[×x*]', value)
+    if len(parts) == 2:
+        prefix, value = parts
+        if re.fullmatch(MEASURE, value):
+            prefix, value = value, prefix
+        if not (re.fullmatch(MEASURE, prefix) or PACKAGE_COUNT.fullmatch(prefix)):
+            return None
+    elif len(parts) == 1:
+        match = MEASURED_CASE_COUNT.fullmatch(value)
+        if match:
+            return int(match[1] or match[2]) or None
+    else:
+        return None
+    match = CASE_COUNT.fullmatch(value)
+    return (int(match[1]) or None) if match else None
 
 
 def cell_text(element):
@@ -175,14 +175,14 @@ def case_formats(normalized):
     return formats
 
 
-def case_values(name, raw):
-    # Only one clearly stated case format and item count are safe to prefill.
+def case_values(raw):
+    # Different descriptions can represent the same count; don't infer a count from conflicting alternatives.
     normalized = unicodedata.normalize('NFKC', raw)
     formats = case_formats(normalized)
-    identities = {product_case_key(name, value) for value in formats}
-    case_format = min(formats, key=lambda value: (len(value), value)) if len(identities) == 1 else ''
-    count = re.search(r'(\d{1,6})\s*(?:個|袋|本|パック|ネット|枚|箱|p)\s*(?:入り?)?$', case_format, re.I)
-    size = product_case_key(name, case_format)[1] or (int(count[1]) if count and int(count[1]) else None)
+    counts = {product_case_count(value) for value in formats}
+    size = next(iter(counts)) if len(counts) == 1 else None
+    format_keys = {product_match_key(value) for value in formats}
+    case_format = min(formats, key=lambda value: (len(value), value)) if size or len(format_keys) == 1 else ''
     limits = {int(v) for v in re.findall(r'(\d{1,6})\s*ケース\s*(?:まで|で)\s*1\s*個口', normalized)}
     limits.update(int(v) for v in re.findall(r'大箱\s*(\d{1,6})\s*ケース', normalized))
     methods = {}
@@ -191,7 +191,14 @@ def case_values(name, raw):
         if tagged - {0}:
             methods[method] = tagged - {0}
     limits.update(value for values in methods.values() for value in values)
-    return case_format, size, limits - {0}, methods, {key for key, _ in identities}
+    case_identity = f'count:{size}' if size else case_identity_for_unknown(case_format, format_keys)
+    return case_format, size, limits - {0}, methods, case_identity
+
+
+def case_identity_for_unknown(case_format, format_keys):
+    if case_format:
+        return product_match_key(case_format)
+    return ['raw', sorted(format_keys) if format_keys else '']
 
 
 def extract(workbook):
@@ -224,7 +231,7 @@ def extract(workbook):
                 end = min(row + 8, blocks[index + 1] - 2) if index + 1 < len(blocks) else row + 8
                 raw = next((cells.get(f'G{r}', '') for r in range(row + 1, end + 1)
                             if match_key(cells.get(f'F{r}', '')) == '1ケース'), '')
-                case_format, size, limits, methods, case_identities = case_values(name, raw)
+                case_format, size, limits, methods, case_identity = case_values(raw)
                 source = f'{title}!G{row}'
                 choices = {}
                 for picture_row, picture_path in sheet_photos:
@@ -236,8 +243,6 @@ def extract(workbook):
                         choices[digest] = signature
                         pictures[digest] = encoded
                 name_identity = product_match_key(name)
-                case_identity = (next(iter(case_identities)) if case_format else
-                                 ['raw', sorted(case_identities) if case_identities else ''])
                 photo_group = json.dumps([name_identity, case_identity], ensure_ascii=False)
                 matched_photos = group_brightness_variants(choices, photo_families.setdefault(photo_group, []))
                 photo = next(iter(matched_photos)) if len(matched_photos) == 1 else None
@@ -249,8 +254,6 @@ def extract(workbook):
                     'key': key, 'name': name, 'case_format': case_format, 'pack_size': size, 'photo': photo,
                     'limits': set(), 'packing_limits': {}, 'sources': [], 'raw': set(),
                 })
-                if item['pack_size'] is None:
-                    item['pack_size'] = size
                 item['sources'].append(source)
                 item['limits'].update(limits)
                 for method, values in methods.items():
@@ -278,6 +281,8 @@ def include_previous_keys(products, previous_paths):
                 item = matches[0]
                 if row['key'] != item['key']:
                     item.setdefault('legacy_keys', set()).add(row['key'])
+                if row.get('legacy_keys'):
+                    item.setdefault('legacy_keys', set()).update(key for key in row['legacy_keys'] if key != item['key'])
     for item in products:
         if 'legacy_keys' in item:
             item['legacy_keys'] = sorted(item['legacy_keys'])
