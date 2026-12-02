@@ -22,6 +22,11 @@ test('packing imports preserve photos, leave classification open, and keep exist
     const save=(row,change)=>rpc('admin','orders_save_master',{p_kind:'products',p_id:row.id,p_revision:row.revision,p_data:{...row,...change}});
     boot=await save(product,{department:'black',packing_method:'band'});
     assert.equal(boot.products.find(row=>row.id===product.id).department,'black');
+    const replacement='/9j/AQ==';
+    boot=await save(boot.products.find(row=>row.id===product.id),{photo_data:replacement});
+    assert.equal(boot.products.find(row=>row.id===product.id).import_key,key);
+    assert.equal(await rpc('viewer','orders_product_photo',{p_product_id:product.id}),replacement);
+    assert.equal(await rpc('admin','orders_import_product',input),false);
     const original=await rpc('sales','orders_save',{p_order_id:s.orderId,p_revision:0,p_header:s.header,p_items:s.items,p_submit:true});
     await save(s.product,{department:'processed'});
     const order=await rpc('sales','orders_detail',{p_order_id:s.orderId});
@@ -36,7 +41,38 @@ test('packing imports preserve photos, leave classification open, and keep exist
     assert.equal((await rpc('sales','orders_detail',{p_order_id:s.orderId})).items[0].product_id,s.product.id);
     assert.equal(await rpc('admin','orders_import_product',input),true);
     assert.equal(await rpc('admin','orders_import_product',input),false);
-    assert.equal(await rpc('viewer','orders_product_photo',{p_product_id:product.id}),input.p_photo);
+    assert.equal(await rpc('viewer','orders_product_photo',{p_product_id:product.id}),replacement);
+  }finally{await db.close();}
+});
+
+test('manual product photos can be added and only unreferenced products can be deleted',async()=>{
+  const {db,rpc}=await database();
+  try{
+    const s=await seed(rpc);
+    const remove=(row,actor='admin')=>rpc(actor,'orders_delete_product',{p_product_id:row.id,p_revision:row.revision});
+    const save=(row,data)=>rpc('admin','orders_save_master',{p_kind:'products',p_id:row.id,p_revision:row.revision,p_data:{...row,...data}});
+    assert.equal(s.black.can_delete,true);
+    const photo='/9j/AA==';
+    let boot=await save(s.black,{photo_data:photo});
+    const black=boot.products.find(p=>p.id===s.black.id);
+    assert.equal(black.has_photo,true);
+    assert.equal(black.import_key,null);
+    await assert.rejects(save(black,{photo_data:'aGVsbG8='}),/JPEG/);
+    assert.equal(await rpc('viewer','orders_product_photo',{p_product_id:black.id}),photo);
+    await assert.rejects(remove(s.black),/更新/);
+    await assert.rejects(remove(black,'sales'),/権限/);
+    await rpc('sales','orders_save',{p_order_id:s.orderId,p_revision:0,p_header:s.header,p_items:s.items,p_submit:true});
+    boot=await rpc('admin','orders_save_master',{p_kind:'clients',p_id:s.client.id,p_revision:s.client.revision,p_data:{...s.client,product_ids:[black.id]}});
+    for(const id of [s.product.id,black.id]){
+      const product=boot.products.find(p=>p.id===id);
+      assert.equal(product.can_delete,false);
+      await assert.rejects(remove(product),/使用されている/);
+    }
+    const client=boot.clients.find(c=>c.id===s.client.id);
+    await rpc('admin','orders_save_master',{p_kind:'clients',p_id:client.id,p_revision:client.revision,p_data:{...client,product_ids:[]}});
+    boot=await remove(black);
+    assert.equal(boot.products.some(p=>p.id===black.id),false);
+    assert.equal((await db.query('select product_id from orders_product_photos where product_id=$1',[black.id])).rows.length,0);
   }finally{await db.close();}
 });
 

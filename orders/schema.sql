@@ -50,10 +50,11 @@ alter table public.orders_products
 alter table public.orders_products add constraint orders_products_department_check check(department in ('dry','black','processed','unclassified'));
 create table if not exists public.orders_product_photos (
   product_id uuid primary key references public.orders_products(id),
-  import_key text not null check(import_key ~ '^[a-f0-9]{64}$'),
+  import_key text check(import_key ~ '^[a-f0-9]{64}$'),
   image_data bytea check(octet_length(image_data) between 4 and 750000)
 );
 alter table public.orders_product_photos drop constraint if exists orders_product_photos_import_key_key;
+alter table public.orders_product_photos alter column import_key drop not null;
 create index if not exists orders_product_photos_import_key_idx on public.orders_product_photos(import_key);
 alter table public.orders_product_photos enable row level security;
 revoke all on table public.orders_product_photos from public,anon,authenticated;
@@ -131,6 +132,8 @@ create table if not exists public.orders_events (
 create index if not exists orders_orders_status_department on public.orders_orders(status,department,requested_ship_date);
 create index if not exists orders_orders_created_by on public.orders_orders(created_by,order_no);
 create index if not exists orders_items_order on public.orders_items(order_id,position);
+create index if not exists orders_items_product on public.orders_items(product_id);
+create index if not exists orders_client_products_product on public.orders_client_products(product_id);
 create index if not exists orders_shipments_order on public.orders_shipments(order_id);
 create index if not exists orders_shipment_item on public.orders_shipment_items(item_id);
 create index if not exists orders_events_order on public.orders_events(order_id,event_no);
@@ -225,7 +228,12 @@ begin
     'clients',coalesce((select jsonb_agg(to_jsonb(c)||jsonb_build_object(
       'product_ids',coalesce((select jsonb_agg(cp.product_id order by cp.product_id) from public.orders_client_products cp where cp.client_id=c.id),'[]'),
       'deliveries',jsonb_build_array(orders_private.client_destination(c.id))||coalesce((select jsonb_agg(to_jsonb(d) order by d.position,d.id) from public.orders_client_deliveries d where d.client_id=c.id and d.id<>c.id),'[]')) order by c.code) from public.orders_clients c),'[]'),
-    'products',coalesce((select jsonb_agg(to_jsonb(p)||jsonb_build_object('import_key',photo.import_key,'has_photo',photo.image_data is not null) order by p.department,p.code,p.name)
+    'products',coalesce((select jsonb_agg(to_jsonb(p)||jsonb_build_object(
+      'import_key',photo.import_key,'has_photo',photo.image_data is not null,
+      'can_delete',p.archived_at is null
+        and not exists(select 1 from public.orders_items i where i.product_id=p.id)
+        and not exists(select 1 from public.orders_client_products c where c.product_id=p.id)
+      ) order by p.department,p.code,p.name)
       from public.orders_products p left join public.orders_product_photos photo on photo.product_id=p.id),'[]'),
     'carriers',coalesce((select jsonb_agg(to_jsonb(c) order by code) from public.orders_carriers c),'[]'),
     'version',(select count(*)::text||':'||coalesce(max(event_no),0)::text from public.orders_events)
@@ -706,13 +714,52 @@ begin
 exception when unique_violation then raise exception '同じコード（商品はJANコード）が登録されています。';
 end; $$;
 
+create or replace function orders_private.decode_product_photo(p_photo text)
+returns bytea language plpgsql immutable strict set search_path=pg_catalog as $$
+declare v_photo bytea;
+begin
+  if length(p_photo)>1000000 then raise exception '商品写真が大きすぎます。'; end if;
+  v_photo:=decode(p_photo,'base64');
+  if octet_length(v_photo)<4 or substring(v_photo from 1 for 3)<>decode('ffd8ff','hex') then
+    raise exception '商品写真はJPEG形式です。';
+  end if;
+  return v_photo;
+end; $$;
+
 create or replace function public.orders_save_master(p_worker_id text,p_kind text,p_id uuid,p_revision integer,p_data jsonb)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
-declare v_warnings jsonb;
+declare v_warnings jsonb; v_id uuid:=coalesce(p_id,gen_random_uuid()); v_photo bytea;
 begin
   perform orders_private.require_user(p_worker_id,'admin');
-  v_warnings:=orders_private.save_master(p_worker_id,p_kind,p_id,p_revision,p_data);
+  if p_kind='products' and p_data->>'photo_data' is not null then
+    v_photo:=orders_private.decode_product_photo(p_data->>'photo_data');
+  end if;
+  v_warnings:=orders_private.save_master(p_worker_id,p_kind,v_id,p_revision,p_data-'photo_data');
+  if v_photo is not null then
+    insert into public.orders_product_photos(product_id,image_data) values(v_id,v_photo)
+    on conflict(product_id) do update set image_data=excluded.image_data;
+  end if;
   return public.orders_bootstrap(p_worker_id)||jsonb_build_object('warnings',v_warnings);
+end; $$;
+
+create or replace function public.orders_delete_product(p_worker_id text,p_product_id uuid,p_revision integer)
+returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
+declare v_product public.orders_products;
+begin
+  perform orders_private.require_user(p_worker_id,'admin');
+  perform pg_advisory_xact_lock(20261121,1);
+  select * into v_product from public.orders_products
+    where id=p_product_id and archived_at is null for update;
+  if not found then raise exception '対象の商品が見つかりません。商品一覧を更新してください。'; end if;
+  if v_product.revision is distinct from p_revision then raise exception '商品が更新されています。開き直してください。' using errcode='40001'; end if;
+  if exists(select 1 from public.orders_items where product_id=p_product_id)
+    or exists(select 1 from public.orders_client_products where product_id=p_product_id) then
+    raise exception '注文または取引先で使用されている商品は削除できません。';
+  end if;
+  delete from public.orders_product_photos where product_id=p_product_id;
+  delete from public.orders_products where id=p_product_id;
+  perform orders_private.event(null,p_worker_id,'master',jsonb_build_object('kind','products','id',p_product_id,'action','deleted'));
+  return public.orders_bootstrap(p_worker_id);
 end; $$;
 
 create or replace function public.orders_create_entry_master(p_worker_id text,p_kind text,p_id uuid,p_data jsonb)
@@ -788,11 +835,7 @@ begin
     join public.orders_products product on product.id=photo.product_id
     where photo.import_key=p_key and product.archived_at is null
   ) then return false; end if;
-  if p_photo is not null then
-    if length(p_photo)>1000000 then raise exception '商品写真が大きすぎます。'; end if;
-    v_photo:=decode(p_photo,'base64');
-    if substring(v_photo from 1 for 3)<>decode('ffd8ff','hex') then raise exception '商品写真はJPEG形式です。'; end if;
-  end if;
+  v_photo:=orders_private.decode_product_photo(p_photo);
   perform orders_private.save_master(p_worker_id,'products',v_id,0,jsonb_build_object(
     'name',p_data->>'name','department','unclassified','case_format',p_data->>'case_format',
     'pack_size',p_data->>'pack_size','parcel_case_limit',p_data->>'parcel_case_limit','packing_method','',
@@ -823,7 +866,7 @@ do $permissions$
 declare r record;
 begin
   for r in select p.oid::regprocedure signature from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-    where n.nspname='public' and p.proname in ('orders_bootstrap','orders_version','orders_list','orders_detail','orders_attachment','orders_save','orders_decide','orders_approve','orders_progress','orders_ship','orders_void_shipment','orders_save_master','orders_create_entry_master','orders_import_product','orders_product_photo') loop
+    where n.nspname='public' and p.proname in ('orders_bootstrap','orders_version','orders_list','orders_detail','orders_attachment','orders_save','orders_decide','orders_approve','orders_progress','orders_ship','orders_void_shipment','orders_save_master','orders_create_entry_master','orders_import_product','orders_product_photo','orders_delete_product') loop
     execute format('revoke all on function %s from public,anon,authenticated',r.signature);
     execute format('grant execute on function %s to anon,authenticated',r.signature);
   end loop;

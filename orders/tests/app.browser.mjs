@@ -296,12 +296,27 @@ try {
       await admin.locator('#master-form').getByLabel('カテゴリ',{exact:true}).selectOption('black');
       await admin.locator('#master-form').getByLabel('まとめ方',{exact:true}).selectOption('outer_box');
       assert.equal(await admin.locator('#master-form').getByLabel('1個口の上限（ケース）',{exact:true}).inputValue(),'3');
+      const image=await admin.evaluate(()=>{
+        const canvas=document.createElement('canvas');
+        canvas.width=canvas.height=10;
+        return canvas.toDataURL('image/png').split(',')[1];
+      });
+      await admin.getByLabel('商品写真を追加',{exact:true}).setInputFiles({name:'product.png',mimeType:'image/png',buffer:Buffer.from(image,'base64')});
       await admin.locator('#master-form').getByRole('button',{name:'保存',exact:true}).click();
       await admin.locator('#action-dialog').waitFor({state:'hidden'});
+      await admin.getByRole('button',{name:importedName+'を編集',exact:true}).click();
+      await admin.getByLabel('商品写真を差し替え',{exact:true}).waitFor();
+      await admin.getByRole('button',{name:'商品写真を表示',exact:true}).click();
+      await admin.locator('#image-dialog img').waitFor();
+      assert.equal(await admin.locator('#image-dialog img').evaluate(async img=>{await img.decode();return img.naturalWidth;}),10);
+      await admin.locator('#image-dialog [data-action="close-image"]').first().click();
+      admin.once('dialog',dialog=>dialog.accept());
+      await admin.getByRole('button',{name:'商品を削除',exact:true}).click();
+      await admin.locator('.master-table').getByText(importedName,{exact:true}).waitFor({state:'hidden'});
       await admin.getByRole('button',{name:'追加',exact:true}).click();
       const master=admin.locator('#action-dialog');
       assert.equal(await master.getByLabel('JANコード',{exact:true}).getAttribute('required'),null);
-      assert.deepEqual(await master.locator('#master-form .form-grid > label').evaluateAll(labels=>labels.map(label=>label.firstChild.textContent.trim())),['カテゴリ','商品名','規格','入数','1ケースの荷姿','1個口の上限（ケース）','まとめ方','JANコード','備考','']);
+      assert.deepEqual(await master.locator('#master-form .form-grid > label').evaluateAll(labels=>labels.map(label=>label.firstChild.textContent.trim())),['カテゴリ','商品名','規格','入数','1ケースの荷姿','1個口の上限（ケース）','まとめ方','JANコード','備考','商品写真を追加','']);
       await master.getByLabel('JANコード',{exact:true}).fill('0490123456789');await master.getByLabel('商品名',{exact:true}).fill('にんにくペースト');
       await master.getByLabel('カテゴリ',{exact:true}).selectOption('processed');await master.getByLabel('入数',{exact:true}).fill('12');await master.getByLabel('1ケースの荷姿',{exact:true}).fill('100g×12個');
       await master.getByLabel('1個口の上限（ケース）',{exact:true}).fill('２');await master.getByLabel('まとめ方',{exact:true}).selectOption('band');await master.getByLabel('備考',{exact:true}).fill('2箱をバンド掛けして1個口');

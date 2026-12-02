@@ -521,9 +521,14 @@ function masterDialog(id){
   if(!capabilities().canMaster)return;
   const kind=state.master;
   const record=state.boot[kind].find(r=>r.id===id)||{id:'',revision:0,code:'',name:'',active:true,department:'dry',specification:'',pack_size:null,case_pack_size:null,store_name:'',contact_name:'',phone:'',postal_code:'',address:'',default_carrier_id:'',product_ids:[],deliveries:[]};
-  let fields;
+  let fields,deleteButton='';
   if(kind==='products'){
-    fields=productFields(record);
+    fields=productFields(record)+`<label class="full">${record.has_photo?'商品写真を差し替え':'商品写真を追加'}<input type="file" name="photo" accept="image/*"></label>`;
+    if(id){
+      deleteButton=record.can_delete
+        ?button('delete-product','商品を削除','trash','danger left')
+        :'<small class="muted left">注文または取引先で使用中の商品は削除できません。</small>';
+    }
   }else{
     fields=`${field('コード','code',record.code,'text','required maxlength="40"')}${field('名称','name',record.name,'text','required maxlength="160"')}`;
     if(kind==='clients'){
@@ -538,7 +543,7 @@ function masterDialog(id){
         <div class="product-choice-list">${products.map(p=>`<label class="product-choice" data-product-search="${esc([p.code,p.name,p.specification,departments[p.department]].join(' ').toLocaleLowerCase())}"><input type="checkbox" name="product_ids" value="${p.id}" aria-label="${esc(p.name+'（'+p.code+'）')}" ${selected.has(p.id)?'checked':''}><span><strong>${esc(p.name)}${p.active?'':'（無効）'}</strong><small>${esc([p.code,departments[p.department],p.specification].filter(Boolean).join(' / '))}</small></span></label>`).join('')}${products.length?'':'<div class="empty">登録がありません</div>'}</div><div id="product-choice-empty" class="empty" hidden>該当する商品はありません</div></fieldset>`;
     }
   }
-  actionDialog(masterNames[kind]+'・'+(id?'編集':'追加'),`<form id="master-form" data-kind="${kind}" data-id="${record.id}" data-revision="${record.revision}" novalidate><div class="form-grid">${fields}<label class="check"><input name="active" type="checkbox" ${record.active?'checked':''}>有効</label></div><div class="dialog-actions">${button('close-action','取消','close')}<button class="primary" type="submit">${icon('save')}保存</button></div></form>`);
+  actionDialog(masterNames[kind]+'・'+(id?'編集':'追加'),`<form id="master-form" data-kind="${kind}" data-id="${record.id}" data-revision="${record.revision}" novalidate><div class="form-grid">${fields}<label class="check"><input name="active" type="checkbox" ${record.active?'checked':''}>有効</label></div><div class="dialog-actions">${deleteButton}${button('close-action','取消','close')}<button class="primary" type="submit">${icon('save')}保存</button></div></form>`);
   updateJanWarning($('master-form'));
 }
 
@@ -571,6 +576,20 @@ document.addEventListener('click',async event=>{
   }
   if(action==='ship-order'){shipmentDialog();return;}if(action==='void-shipment'){voidDialog(control.dataset.id);return;}
   if(action==='new-master'){masterDialog();return;}if(action==='edit-master'){masterDialog(control.dataset.id);return;}
+  if(action==='delete-product'){
+    const form=control.closest('#master-form');
+    const product=state.boot.products.find(p=>p.id===form.dataset.id);
+    if(!product?.can_delete||!confirm(`「${product.name}」を商品マスターから削除しますか？`))return;
+    await busy($('action-dialog'),async()=>{
+      state.boot=await rpc('orders_delete_product',{p_product_id:product.id,p_revision:Number(form.dataset.revision)});
+      state.version=state.boot.version;
+      state.actionDirty=false;
+      $('action-dialog').close();
+      renderMaster();
+      notice('商品を削除しました。');
+    },'action-error');
+    return;
+  }
   if(action==='add-delivery'){if(document.querySelectorAll('[data-delivery]').length>=100){showError('action-error',new Error('納品先は100件までです。'));return;}$('delivery-rows').insertAdjacentHTML('beforeend',deliveryRow());state.actionDirty=true;return;}
   if(action==='remove-delivery'){control.closest('[data-delivery]').remove();state.actionDirty=true;return;}
   if(action==='master-kind'){state.master=control.dataset.kind;state.masterQuery='';renderMaster();return;}
@@ -719,7 +738,37 @@ document.addEventListener('submit',async event=>{
     return;
   }
   if(form.dataset.progress){await busy($('order-dialog'),async()=>{const data=await rpc('orders_progress',{p_order_id:state.detail.header.id,p_revision:state.detail.header.revision,p_item_id:form.dataset.progress,p_status:form.elements.status.value,p_note:form.elements.note.value});state.progressDrafts.delete(form.dataset.progress);await applyDetail(data,'進捗を保存しました。');},'order-error');return;}
-  if(form.id==='master-form'){const values=new FormData(form),data=Object.fromEntries(values);data.active=form.elements.active.checked;if(form.dataset.kind==='clients'){data.product_ids=values.getAll('product_ids');data.deliveries=[...form.querySelectorAll('[data-delivery]')].map(row=>({id:row.dataset.delivery,name:row.querySelector('[name="destination_name"]').value,postal_code:row.querySelector('[name="destination_postal"]').value,address:row.querySelector('[name="destination_address"]').value,phone:row.querySelector('[name="destination_phone"]').value,active:row.querySelector('[name="destination_active"]').checked}));for(const key of ['destination_name','destination_postal','destination_address','destination_phone','destination_active'])delete data[key];}if(form.dataset.kind==='products')for(const key of ['pack_size','parcel_case_limit'])data[key]=String(data[key]??'').normalize('NFKC').trim();await busy($('action-dialog'),async()=>{state.boot=await rpc('orders_save_master',{p_kind:form.dataset.kind,p_id:form.dataset.id||null,p_revision:Number(form.dataset.revision),p_data:data});state.version=state.boot.version;state.actionDirty=false;$('action-dialog').close();renderMaster();notice(['マスタを保存しました。',...(state.boot.warnings||[])].join(' '),false,!!state.boot.warnings?.length);},'action-error');return;}
+  if(form.id==='master-form'){
+    const {kind,id,revision}=form.dataset;
+    const values=new FormData(form);
+    const {photo,...data}=Object.fromEntries(values);
+    data.active=form.elements.active.checked;
+    if(kind==='clients'){
+      data.product_ids=values.getAll('product_ids');
+      data.deliveries=[...form.querySelectorAll('[data-delivery]')].map(row=>({
+        id:row.dataset.delivery,
+        name:row.querySelector('[name="destination_name"]').value,
+        postal_code:row.querySelector('[name="destination_postal"]').value,
+        address:row.querySelector('[name="destination_address"]').value,
+        phone:row.querySelector('[name="destination_phone"]').value,
+        active:row.querySelector('[name="destination_active"]').checked,
+      }));
+      for(const key of ['destination_name','destination_postal','destination_address','destination_phone','destination_active'])delete data[key];
+    }
+    if(kind==='products'){
+      for(const key of ['pack_size','parcel_case_limit'])data[key]=String(data[key]??'').normalize('NFKC').trim();
+    }
+    await busy($('action-dialog'),async()=>{
+      if(photo?.size)data.photo_data=(await prepareAttachment(photo)).data;
+      state.boot=await rpc('orders_save_master',{p_kind:kind,p_id:id||null,p_revision:Number(revision),p_data:data});
+      state.version=state.boot.version;
+      state.actionDirty=false;
+      $('action-dialog').close();
+      renderMaster();
+      notice(['マスタを保存しました。',...(state.boot.warnings||[])].join(' '),false,!!state.boot.warnings?.length);
+    },'action-error');
+    return;
+  }
   if(form.id==='decision-form'){
     const action=form.dataset.decision,params={p_order_id:state.detail.header.id,p_revision:state.detail.header.revision};
     const newCarrier=action==='approve'&&!$('new-carrier').hidden;
