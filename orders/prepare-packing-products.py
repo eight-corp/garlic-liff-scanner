@@ -29,6 +29,20 @@ def match_key(value):
     return re.sub(r'\s+', '', normalize(value)).casefold()
 
 
+def cell_text(element):
+    # Read the displayed text and rich-text runs, excluding Excel's phonetic annotations.
+    if element is None:
+        return ''
+    namespace = '{' + NS['m'] + '}'
+    parts = []
+    for child in element:
+        if child.tag == namespace + 't':
+            parts.append(child.text or '')
+        elif child.tag == namespace + 'r':
+            parts.append(child.findtext('m:t', '', NS))
+    return ''.join(parts)
+
+
 def links(book, entry):
     folder, name = posixpath.split(entry)
     path = posixpath.join(folder, '_rels', name + '.rels')
@@ -84,7 +98,7 @@ def case_values(raw):
         if case:
             formats.add(case)
     case_format = next(iter(formats)) if len(formats) == 1 else ''
-    count = re.search(r'(\d{1,6})\s*(?:個|袋|本|パック|ネット|枚|箱|p)\s*(?:入り)?$', case_format, re.I)
+    count = re.search(r'(\d{1,6})\s*(?:個|袋|本|パック|ネット|枚|箱|p)\s*(?:入り?)?$', case_format, re.I)
     limits = {int(v) for v in re.findall(r'(\d{1,6})\s*ケース\s*(?:まで|で)\s*1\s*個口', normalized)}
     limits.update(int(v) for v in re.findall(r'大箱\s*(\d{1,6})\s*ケース', normalized))
     methods = {}
@@ -99,8 +113,7 @@ def case_values(raw):
 def extract(workbook):
     groups, pictures, cache = {}, {}, {}
     with zipfile.ZipFile(workbook) as book:
-        strings = [''.join(t.text or '' for t in e.findall('.//m:t', NS))
-                   for e in ET.fromstring(book.read('xl/sharedStrings.xml'))]
+        strings = [cell_text(e) for e in ET.fromstring(book.read('xl/sharedStrings.xml'))]
         paths = links(book, 'xl/workbook.xml')
         sheets = ET.fromstring(book.read('xl/workbook.xml')).findall('m:sheets/m:sheet', NS)
         for sheet in sheets:
@@ -114,7 +127,7 @@ def extract(workbook):
                 if cell.get('t') == 's' and value:
                     value = strings[int(value)]
                 elif cell.get('t') == 'inlineStr':
-                    value = ''.join(t.text or '' for t in cell.findall('.//m:t', NS))
+                    value = cell_text(cell.find('m:is', NS))
                 cells[cell.attrib['r']] = value
             blocks = sorted(int(addr[1:]) for addr, value in cells.items()
                             if re.fullmatch(r'F\d+', addr) and match_key(value) == '商品名')
