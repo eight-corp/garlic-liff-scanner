@@ -28,6 +28,15 @@ test('packing imports preserve photos, leave classification open, and keep exist
     assert.equal(order.items[0].department,'processed');
     assert.equal(order.items[0].quantity,original.items[0].quantity);
     assert.equal(order.items[0].unit,original.items[0].unit);
+    const version=(await rpc('admin','orders_version')).version;
+    await db.query('update orders_products set active=false,archived_at=now() where id=any($1::uuid[])',[[product.id,s.product.id]]);
+    boot=await rpc('admin','orders_bootstrap');
+    assert.notEqual(boot.version,version);
+    assert.equal((await rpc('admin','orders_version')).version,boot.version);
+    assert.equal((await rpc('sales','orders_detail',{p_order_id:s.orderId})).items[0].product_id,s.product.id);
+    assert.equal(await rpc('admin','orders_import_product',input),true);
+    assert.equal(await rpc('admin','orders_import_product',input),false);
+    assert.equal(await rpc('viewer','orders_product_photo',{p_product_id:product.id}),input.p_photo);
   }finally{await db.close();}
 });
 

@@ -139,7 +139,8 @@ def extract(workbook):
                         pictures[digest] = encoded
                 photo = next(iter(choices)) if len(choices) == 1 else None
                 identity = [match_key(name), match_key(case_format), photo]
-                if not photo or not case_format:
+                # A missing photo can match another missing photo. Several possible photos are still ambiguous.
+                if len(choices) > 1 or not case_format:
                     identity.append(source)
                 key = hashlib.sha256(json.dumps(identity, ensure_ascii=False).encode()).hexdigest()
                 item = groups.setdefault(key, {

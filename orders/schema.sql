@@ -45,13 +45,16 @@ end; $packing$;
 alter table public.orders_products
   add column if not exists case_format text not null default '' check(length(case_format)<=200),
   add column if not exists packing_limits jsonb not null default '{}' check(jsonb_typeof(packing_limits)='object'),
+  add column if not exists archived_at timestamptz,
   drop constraint if exists orders_products_department_check;
 alter table public.orders_products add constraint orders_products_department_check check(department in ('dry','black','processed','unclassified'));
 create table if not exists public.orders_product_photos (
   product_id uuid primary key references public.orders_products(id),
-  import_key text not null unique check(import_key ~ '^[a-f0-9]{64}$'),
+  import_key text not null check(import_key ~ '^[a-f0-9]{64}$'),
   image_data bytea check(octet_length(image_data) between 4 and 750000)
 );
+alter table public.orders_product_photos drop constraint if exists orders_product_photos_import_key_key;
+create index if not exists orders_product_photos_import_key_idx on public.orders_product_photos(import_key);
 alter table public.orders_product_photos enable row level security;
 revoke all on table public.orders_product_photos from public,anon,authenticated;
 -- JAN duplicates are warnings, not uniqueness errors.
@@ -225,13 +228,15 @@ begin
     'products',coalesce((select jsonb_agg(to_jsonb(p)||jsonb_build_object('import_key',photo.import_key,'has_photo',photo.image_data is not null) order by p.department,p.code,p.name)
       from public.orders_products p left join public.orders_product_photos photo on photo.product_id=p.id),'[]'),
     'carriers',coalesce((select jsonb_agg(to_jsonb(c) order by code) from public.orders_carriers c),'[]'),
-    'version',(select count(*)::text||':'||coalesce(max(event_no),0)::text from public.orders_events));
+    'version',(select count(*)::text||':'||coalesce(max(event_no),0)::text from public.orders_events)
+      ||':'||coalesce((select max(archived_at)::text from public.orders_products),''));
 end; $$;
 create or replace function public.orders_version(p_worker_id text)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
 begin
   perform orders_private.require_user(p_worker_id);
-  return jsonb_build_object('version',(select count(*)::text||':'||coalesce(max(event_no),0)::text from public.orders_events),
+  return jsonb_build_object('version',(select count(*)::text||':'||coalesce(max(event_no),0)::text from public.orders_events)
+    ||':'||coalesce((select max(archived_at)::text from public.orders_products),''),
     'canOperate',public.business_can('black_garlic_shipping','operator'),'canApprove',orders_private.can_approve(),
     'canMaster',public.business_can('black_garlic_shipping','admin'));
 end; $$;
@@ -598,6 +603,7 @@ begin
   if (v_exists and v_revision is distinct from p_revision) or (not v_exists and coalesce(p_revision,0)<>0) then raise exception 'マスタが更新されています。開き直してください。' using errcode='40001'; end if;
   if p_kind='products' then
     select * into r from public.orders_products where id=v_id;
+    if r.archived_at is not null then raise exception '保管済みの商品は更新できません。'; end if;
     v_unit:=case when p_data?'unit' then nullif(btrim(p_data->>'unit'),'') else coalesce(r.unit,'個') end;
     if coalesce(p_data->>'department','') not in ('dry','black','processed','unclassified') or v_unit is null then raise exception 'カテゴリを選択してください。'; end if;
     v_text:=nullif(btrim(p_data->>'pack_size'),'');
@@ -691,7 +697,7 @@ begin
   end if;
   perform orders_private.event(null,p_worker_id,'master',jsonb_build_object('kind',p_kind,'id',v_id));
   if p_kind='products' and v_code<>'' then
-    select count(*) into v_duplicates from public.orders_products where code=v_code and id<>v_id;
+    select count(*) into v_duplicates from public.orders_products where code=v_code and id<>v_id and archived_at is null;
     if v_duplicates>0 then
       v_warnings:=jsonb_build_array(format('JANコード「%s」は他の%s商品と重複しています。',v_code,v_duplicates));
     end if;
@@ -777,7 +783,11 @@ begin
     raise exception '商品取込データが不正です。';
   end if;
   perform pg_advisory_xact_lock(20261121,1);
-  if exists(select 1 from public.orders_product_photos where import_key=p_key) then return false; end if;
+  if exists(
+    select 1 from public.orders_product_photos photo
+    join public.orders_products product on product.id=photo.product_id
+    where photo.import_key=p_key and product.archived_at is null
+  ) then return false; end if;
   if p_photo is not null then
     if length(p_photo)>1000000 then raise exception '商品写真が大きすぎます。'; end if;
     v_photo:=decode(p_photo,'base64');
