@@ -947,6 +947,25 @@ begin
   return true;
 end; $$;
 
+create or replace function public.orders_import_products(p_worker_id text,p_rows jsonb)
+returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
+declare r jsonb; v_added integer:=0; v_failures jsonb:='[]';
+begin
+  perform orders_private.require_user(p_worker_id,'admin');
+  if jsonb_typeof(p_rows) is distinct from 'array' then raise exception '商品取込データが不正です。'; end if;
+  if jsonb_array_length(p_rows) not between 1 and 20 then raise exception '1回の処理は1～20件です。'; end if;
+  for r in select value from jsonb_array_elements(p_rows) loop
+    begin
+      if public.orders_import_product(p_worker_id,r->>'key',r->'data',r->>'photo') then
+        v_added:=v_added+1;
+      end if;
+    exception when others then
+      v_failures:=v_failures||jsonb_build_array(jsonb_build_object('key',r->>'key','message',SQLERRM));
+    end;
+  end loop;
+  return jsonb_build_object('added',v_added,'failures',v_failures);
+end; $$;
+
 create or replace function public.orders_product_photo(p_worker_id text,p_product_id uuid)
 returns text language plpgsql security definer set search_path=pg_catalog,public as $$
 begin
@@ -958,7 +977,7 @@ do $permissions$
 declare r record;
 begin
   for r in select p.oid::regprocedure signature from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-    where n.nspname='public' and p.proname in ('orders_bootstrap','orders_version','orders_list','orders_detail','orders_attachment','orders_save','orders_decide','orders_approve','orders_progress','orders_ship','orders_void_shipment','orders_save_master','orders_create_entry_master','orders_import_product','orders_product_photo','orders_delete_product','orders_delete_unused_products') loop
+    where n.nspname='public' and p.proname in ('orders_bootstrap','orders_version','orders_list','orders_detail','orders_attachment','orders_save','orders_decide','orders_approve','orders_progress','orders_ship','orders_void_shipment','orders_save_master','orders_create_entry_master','orders_import_product','orders_import_products','orders_product_photo','orders_delete_product','orders_delete_unused_products') loop
     execute format('revoke all on function %s from public,anon,authenticated',r.signature);
     execute format('grant execute on function %s to anon,authenticated',r.signature);
   end loop;

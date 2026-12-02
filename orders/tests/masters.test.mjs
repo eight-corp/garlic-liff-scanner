@@ -65,6 +65,24 @@ test('photo editions import as separate products and populate the notes',async()
   }finally{await db.close();}
 });
 
+test('bulk product import rejects unauthorized users, skips duplicates and preserves successful rows',async()=>{
+  const {db,rpc}=await database();
+  try{
+    const row=(key,name,edition)=>({key:key.repeat(64),data:{name,photo_edition:edition},photo:'/9j/AA=='});
+    const first=row('a','同じ商品','新'),old=row('b','同じ商品','旧');
+    const invalid=row('c','異常な商品','その他');
+    const bulk=(actor,rows)=>rpc(actor,'orders_import_products',{p_rows:rows});
+    await assert.rejects(bulk('sales',[first]),/権限/);
+    await assert.rejects(bulk('admin',Array(21).fill(first)),/20件/);
+    assert.equal((await bulk('admin',[first])).added,1);
+    const result=await bulk('admin',[first,invalid,old]);
+    assert.equal(result.added,1);
+    assert.deepEqual(result.failures,[{key:invalid.key,message:'写真セルの新旧区分が不正です。'}]);
+    assert.deepEqual(await bulk('admin',[first,old]),{added:0,failures:[]});
+    assert.deepEqual((await rpc('admin','orders_bootstrap')).products.map(p=>p.notes).sort(),['新','旧']);
+  }finally{await db.close();}
+});
+
 test('manual product photos can be added and only unreferenced products can be deleted',async()=>{
   const {db,rpc}=await database();
   try{

@@ -425,12 +425,16 @@ async function loadProductImport(file){
   },'action-error');
 }
 
+function pendingProductImports(currentProducts){
+  const registered=new Set(currentProducts.map(item=>item.import_key));
+  return productImport.products.filter(row=>!registered.has(row.key)&&!(row.legacy_keys||[]).some(key=>registered.has(key))).sort(compareProductNames);
+}
+
 function renderProductImport(){
   const currentProducts=state.boot.products.filter(item=>!item.archived_at);
-  const registered=new Set(currentProducts.map(item=>item.import_key));
   const existingNames=new Set(currentProducts.map(item=>productNameKey(item.name)));
-  const rows=productImport.products.filter(row=>!registered.has(row.key)&&!(row.legacy_keys||[]).some(key=>registered.has(key))).sort(compareProductNames);
-  actionDialog('商品取込プレビュー',`<p>取込済み ${productImport.products.length-rows.length}件、未登録候補 ${rows.length}件。選んだ商品を「未分類」で登録します。</p>
+  const rows=pendingProductImports(currentProducts);
+  actionDialog('商品取込プレビュー',`<p>取込済み ${productImport.products.length-rows.length}件、未登録候補 ${rows.length}件。商品は「未分類」で登録されます。</p>
     <form id="packing-import-form">
       <div class="table-wrap packing-import-wrap"><table class="packing-import-table">
         <thead><tr><th>登録</th><th>写真</th><th>商品名</th><th>確認事項</th></tr></thead>
@@ -444,30 +448,54 @@ function renderProductImport(){
             <td>${esc(row.name)}</td>
             <td>${esc(issues.join('、'))}<details><summary>早見表の参照元（${row.sources.length}件）</summary><small>${esc(row.sources.join('、'))}</small></details></td></tr>`;
         }).join('')}</tbody></table></div>
-      <div class="dialog-actions">${button('close-action','閉じる','close')}<button class="primary" type="submit" ${rows.length?'':'disabled'}>${icon('save')}選択した商品を登録</button></div>
+      <p id="packing-import-progress" role="status" hidden></p>
+      <div class="dialog-actions">${button('close-action','閉じる','close')}
+        <button class="secondary" type="submit" value="selected" ${rows.length?'':'disabled'}>${icon('save')}選択した商品を登録</button>
+        <button class="primary" type="submit" value="all" ${rows.length?'':'disabled'}>${icon('save')}未登録を一括取込</button>
+      </div>
     </form>`);
 }
 
-async function saveProductImport(form){
+async function saveProductImport(form,all){
   const keys=new Set(new FormData(form).getAll('products'));
-  if(!keys.size)return showError('action-error',new Error('登録する商品を選択してください。'));
-  const selected=productImport.products.filter(row=>keys.has(row.key));
+  const pending=pendingProductImports(state.boot.products.filter(item=>!item.archived_at));
+  const selected=all?pending:pending.filter(row=>keys.has(row.key));
+  if(!selected.length)return showError('action-error',new Error(all?'未登録の商品はありません。':'登録する商品を選択してください。'));
+  if(all&&!confirm(`未登録の${selected.length}件を一括で取り込みますか？`))return;
   await busy($('action-dialog'),async()=>{
-    let added=0;
+    const progress=$('packing-import-progress');
+    progress.hidden=false;
+    let added=0,processed=0,batch=[],batchBytes=0;
     const failed=[];
-    for(const row of selected){
-      try {
-        const saved=await rpc('orders_import_product',{p_key:row.key,
-          p_data:{name:row.name,photo_edition:row.photo_edition??null,legacy_keys:row.legacy_keys||[]},
-          p_photo:row.photo?productImport.photos[row.photo]:null});
-        if(saved)added++;
-      } catch(error) { failed.push(`${row.name}：${error.message}`); }
+    const names=new Map(selected.map(row=>[row.key,row.name]));
+    const encoder=new TextEncoder();
+    const sendBatch=async()=>{
+      progress.textContent=`取込処理中 ${processed} / ${selected.length}件`;
+      const result=await rpc('orders_import_products',{p_rows:batch});
+      added+=result.added;
+      processed+=batch.length;
+      for(const failure of result.failures)failed.push(`${names.get(failure.key)}：${failure.message}`);
+      batch=[];
+      batchBytes=0;
+    };
+    try {
+      for(const row of selected){
+        const request={key:row.key,data:{name:row.name,photo_edition:row.photo_edition??null,legacy_keys:row.legacy_keys||[]},
+          photo:row.photo?productImport.photos[row.photo]:null};
+        const bytes=encoder.encode(JSON.stringify(request)).length;
+        if(batch.length&&(batch.length===20||batchBytes+bytes>1_500_000))await sendBatch();
+        batch.push(request);
+        batchBytes+=bytes;
+      }
+      if(batch.length)await sendBatch();
+    } catch(error) {
+      failed.push(`取込を中断しました。 ${error.message}`);
     }
     await bootstrap();
     renderMaster();
     renderProductImport();
     notice(`${added}件の商品を登録しました。`);
-    if(failed.length)showError('action-error',new Error(`登録できなかった商品 ${failed.length}件。 ${failed.join(' ／ ')}`));
+    if(failed.length)showError('action-error',new Error(failed.join(' ／ ')));
   },'action-error');
 }
 
@@ -792,7 +820,7 @@ document.addEventListener('submit',async event=>{
     },'action-error');
     return;
   }
-  if(form.id==='packing-import-form'){await saveProductImport(form);return;}
+  if(form.id==='packing-import-form'){await saveProductImport(form,event.submitter?.value==='all');return;}
   if(form.id==='draft-form'||form.id==='entry-form'){
     const ctx=draftContext(form),submit=event.submitter?.value==='submit';
     if(ctx.inline&&state.entrySaving)return;

@@ -336,9 +336,14 @@ try {
       await admin.locator('#packing-import-file').setInputFiles({...importFile,buffer:Buffer.from(JSON.stringify(editions))});
       const editionRows=admin.locator('#packing-import-form tbody tr');
       await editionRows.first().waitFor();
-      for(const row of await editionRows.all())await row.getByRole('checkbox').check();
-      await admin.getByRole('button',{name:'選択した商品を登録',exact:true}).click();
+      const bulkImport=admin.getByRole('button',{name:'未登録を一括取込',exact:true});
+      admin.once('dialog',dialog=>dialog.dismiss());
+      await bulkImport.click();
+      assert.equal(await editionRows.count(),2);
+      admin.once('dialog',async dialog=>{assert.match(dialog.message(),/未登録の2件/);await dialog.accept();});
+      await bulkImport.click();
       await admin.getByText('取込済み 2件、未登録候補 0件。',{exact:false}).waitFor();
+      assert.equal(await bulkImport.isDisabled(),true);
       await admin.locator('#packing-import-form').getByRole('button',{name:'閉じる',exact:true}).click();
       const listedEditions=admin.locator('.master-table tbody tr').filter({hasText:'新旧の照合用商品'});
       assert.equal(await listedEditions.count(),2);
