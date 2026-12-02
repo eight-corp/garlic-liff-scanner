@@ -29,6 +29,10 @@ def match_key(value):
     return re.sub(r'\s+', '', normalize(value)).casefold()
 
 
+def product_match_key(value):
+    return match_key(value).replace('(', '').replace(')', '')
+
+
 def cell_text(element):
     # Read the displayed text and rich-text runs, excluding Excel's phonetic annotations.
     if element is None:
@@ -195,18 +199,21 @@ def extract(workbook):
                             continue
                         choices[digest] = signature
                         pictures[digest] = encoded
-                case_identity = match_key(case_format) if case_format else ['raw', match_key(raw)]
-                photo_group = json.dumps([match_key(name), case_identity], ensure_ascii=False)
+                name_identity = product_match_key(name)
+                case_identity = product_match_key(case_format) if case_format else ['raw', product_match_key(raw)]
+                photo_group = json.dumps([name_identity, case_identity], ensure_ascii=False)
                 matched_photos = group_brightness_variants(choices, photo_families.setdefault(photo_group, []))
                 photo = next(iter(matched_photos)) if len(matched_photos) == 1 else None
                 # Compare the full set of images without choosing a representative for ambiguous blocks.
                 photo_identity = sorted(matched_photos) if len(matched_photos) > 1 else photo
-                identity = [match_key(name), case_identity, photo_identity]
+                identity = [name_identity, case_identity, photo_identity]
                 key = hashlib.sha256(json.dumps(identity, ensure_ascii=False).encode()).hexdigest()
                 item = groups.setdefault(key, {
                     'key': key, 'name': name, 'case_format': case_format, 'pack_size': size, 'photo': photo,
                     'limits': set(), 'packing_limits': {}, 'sources': [], 'raw': set(),
                 })
+                if item['pack_size'] is None:
+                    item['pack_size'] = size
                 item['sources'].append(source)
                 item['limits'].update(limits)
                 for method, values in methods.items():
