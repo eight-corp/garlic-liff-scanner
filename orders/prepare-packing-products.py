@@ -31,7 +31,7 @@ def match_key(value):
 
 def product_match_key(value):
     return re.sub(r'[ァ-ヶヽヾ]', lambda match: chr(ord(match[0]) - 0x60),
-                  match_key(value).replace('(', '').replace(')', ''))
+                  re.sub(r'[()\[\]{}【】「」『』〈〉《》〔〕]', '', match_key(value)))
 
 
 PACKAGE_UNIT = r'(?:個|袋|本|ぱっく|ねっと|枚|箱|p|玉|片|かっぷ|せっと)'
@@ -191,14 +191,31 @@ def case_values(raw):
         if tagged - {0}:
             methods[method] = tagged - {0}
     limits.update(value for values in methods.values() for value in values)
-    case_identity = f'count:{size}' if size else case_identity_for_unknown(case_format, format_keys)
-    return case_format, size, limits - {0}, methods, case_identity
+    return case_format, size, limits - {0}, methods
 
 
-def case_identity_for_unknown(case_format, format_keys):
-    if case_format:
-        return product_match_key(case_format)
-    return ['raw', sorted(format_keys) if format_keys else '']
+def group_unpictured(group):
+    pictured = [(count, item) for (count, images), item in group.items() if images]
+    one_known_count = len({count for count, _ in group if count is not None}) == 1
+    for (count, images), item in list(group.items()):
+        if images:
+            continue
+        exact = [candidate for size, candidate in pictured if size == count]
+        if count is None:
+            candidates = [candidate for _, candidate in pictured]
+        else:
+            candidates = exact or [candidate for size, candidate in pictured if size is None and one_known_count]
+        if len(candidates) != 1 or not candidates[0]['photo']:
+            continue
+        target = candidates[0]
+        if count is not None and target['pack_size'] is None:
+            target['pack_size'] = count
+            target['case_format'] = item['case_format']
+        for field in ('sources', 'limits', 'raw'):
+            target[field].update(item[field])
+        for method, values in item['packing_limits'].items():
+            target['packing_limits'].setdefault(method, set()).update(values)
+        del group[(count, images)]
 
 
 def extract(workbook):
@@ -231,7 +248,7 @@ def extract(workbook):
                 end = min(row + 8, blocks[index + 1] - 2) if index + 1 < len(blocks) else row + 8
                 raw = next((cells.get(f'G{r}', '') for r in range(row + 1, end + 1)
                             if match_key(cells.get(f'F{r}', '')) == '1ケース'), '')
-                case_format, size, limits, methods, case_identity = case_values(raw)
+                case_format, size, limits, methods = case_values(raw)
                 source = f'{title}!G{row}'
                 choices = {}
                 for picture_row, picture_path in sheet_photos:
@@ -243,29 +260,37 @@ def extract(workbook):
                         choices[digest] = signature
                         pictures[digest] = encoded
                 name_identity = product_match_key(name)
-                photo_group = json.dumps([name_identity, case_identity], ensure_ascii=False)
+                photo_group = (name_identity, size)
                 matched_photos = group_brightness_variants(choices, photo_families.setdefault(photo_group, []))
                 photo = next(iter(matched_photos)) if len(matched_photos) == 1 else None
                 # Compare the full set of images without choosing a representative for ambiguous blocks.
-                photo_identity = sorted(matched_photos) if len(matched_photos) > 1 else photo
-                identity = [name_identity, case_identity, photo_identity]
-                key = hashlib.sha256(json.dumps(identity, ensure_ascii=False).encode()).hexdigest()
-                item = groups.setdefault(key, {
-                    'key': key, 'name': name, 'case_format': case_format, 'pack_size': size, 'photo': photo,
-                    'limits': set(), 'packing_limits': {}, 'sources': [], 'raw': set(),
+                photo_identity = tuple(sorted(matched_photos))
+                group = groups.setdefault(name_identity, {})
+                item = group.setdefault((size, photo_identity), {
+                    'name': name, 'case_format': case_format, 'pack_size': size, 'photo': photo,
+                    'limits': set(), 'packing_limits': {}, 'sources': set(), 'raw': set(),
                 })
-                item['sources'].append(source)
+                item['sources'].add(source)
                 item['limits'].update(limits)
                 for method, values in methods.items():
                     item['packing_limits'].setdefault(method, set()).update(values)
                 if raw.strip():
                     item['raw'].add(raw.strip())
-    for item in groups.values():
-        item['limits'] = sorted(item['limits'])
-        item['packing_limits'] = {method: sorted(values) for method, values in item['packing_limits'].items()}
-        item['raw'] = sorted(item['raw'])
-    used = {item['photo'] for item in groups.values()} - {None}
-    return {'version': 1, 'products': list(groups.values()), 'photos': {key: pictures[key] for key in used}}
+    products = []
+    for name_identity, group in groups.items():
+        group_unpictured(group)
+        for (_, images), item in group.items():
+            size = item['pack_size']
+            case_identity = f'count:{size}' if size is not None else None
+            photo_identity = list(images) if len(images) > 1 else item['photo']
+            identity = [name_identity, case_identity, photo_identity]
+            item['key'] = hashlib.sha256(json.dumps(identity, ensure_ascii=False).encode()).hexdigest()
+            for field in ('sources', 'limits', 'raw'):
+                item[field] = sorted(item[field])
+            item['packing_limits'] = {method: sorted(values) for method, values in item['packing_limits'].items()}
+            products.append(item)
+    used = {item['photo'] for item in products} - {None}
+    return {'version': 1, 'products': products, 'photos': {key: pictures[key] for key in used}}
 
 
 def include_previous_keys(products, previous_paths):

@@ -25,7 +25,7 @@ export function formatPackedQuantity(thousandths){
   return fraction?whole+'.'+fraction:whole;
 }
 export function productTextKey(value){
-  return String(value??'').normalize('NFKC').toLowerCase().replace(/[\s()]/g,'')
+  return String(value??'').normalize('NFKC').toLowerCase().replace(/[\s()[\]{}【】「」『』〈〉《》〔〕]/g,'')
     .replace(/[ァ-ヶヽヾ]/g,kana=>String.fromCharCode(kana.charCodeAt(0)-0x60));
 }
 

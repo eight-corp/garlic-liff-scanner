@@ -329,16 +329,23 @@ try {
       await registerProduct(3,'band',{photo_data:'/9j/AA=='});
       await registerProduct(3,'band',{case_format:'200g×24袋'});
       await registerProduct(4,'band',{case_format:'化粧箱'});
+      await registerProduct(4,'band',{name:'【試験用】にんにく １００ｇ',case_format:'木箱',pack_size:null});
       await registerProduct(3,'band',{case_format:'100g×12袋',pack_size:12});
+      for(const photo of ['/9j/AA==','/9j/AQ==',null]){
+        await registerProduct(3,'band',{name:'異なる写真の試験商品',photo_data:photo});
+      }
       await admin.reload();
       await admin.getByRole('button',{name:'マスタ',exact:true}).click();
       await admin.getByRole('button',{name:'商品一覧',exact:true}).click();
       const repeated=admin.locator('.master-table tbody tr').filter({hasText:/試験用(?:ニンニク|にんにく)/});
-      assert.equal(await repeated.count(),3);
-      const group=repeated.filter({hasText:'編集（4件）'});
+      assert.equal(await repeated.count(),2);
+      assert.equal(await admin.locator('.master-table tbody tr').filter({hasText:'異なる写真の試験商品'}).count(),3);
+      const group=repeated.filter({hasText:'編集（6件）'});
       assert.match(await group.innerText(),/3ケース.*5ケース|5ケース.*3ケース/);
       assert.match(await group.innerText(),/化粧箱/);
-      await group.getByText('編集（4件）',{exact:true}).click();
+      assert.match(await group.innerText(),/木箱/);
+      assert.equal(await group.getByRole('button',{name:'試験用ニンニク100gの写真を表示',exact:true}).count(),1);
+      await group.getByText('編集（6件）',{exact:true}).click();
       await group.getByRole('button',{name:/大箱 5ケース/}).click();
       assert.equal(await admin.getByLabel('1個口の上限（ケース）',{exact:true}).inputValue(),'5');
       await admin.locator('#action-dialog').getByRole('button',{name:'取消',exact:true}).click();

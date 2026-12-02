@@ -1,4 +1,4 @@
-import {departments,statuses,workStatuses,eventNames,esc,number,remaining,orderNumber,today,date,time,quantity,matchesOrderChoice,packedQuantity,formatPackedQuantity,productTextKey,productCaseCount} from './model.js?v=20261202-product-case-count';
+import {departments,statuses,workStatuses,eventNames,esc,number,remaining,orderNumber,today,date,time,quantity,matchesOrderChoice,packedQuantity,formatPackedQuantity,productTextKey,productCaseCount} from './model.js?v=20261202-group-product-photos';
 
 const auth=window.BusinessAuth;
 auth.init(window.BusinessConfig.url,window.BusinessConfig.key);
@@ -488,17 +488,38 @@ const parcelLimitLabel=limit=>limit==null?'—':number(limit)+'ケース';
 const productCount=product=>product.pack_size??productCaseCount(product.case_format);
 
 function groupProductRows(products){
-  const groups=new Map();
+  const identities=new Map();
   for(const product of products){
+    const identity=JSON.stringify([productTextKey(product.name),product.department,product.code,
+      productTextKey(product.specification),product.unit,product.active]);
+    if(!identities.has(identity))identities.set(identity,new Map());
+    const counts=identities.get(identity);
     const count=productCount(product);
-    const caseKey=count==null?['format',productTextKey(product.case_format)]:['count',count];
-    const key=JSON.stringify([productTextKey(product.name),caseKey,
-      product.department,product.code,productTextKey(product.specification),product.unit,product.active,
-      product.has_photo?(product.photo_digest||product.id):null]);
-    if(!groups.has(key))groups.set(key,[]);
-    groups.get(key).push(product);
+    if(!counts.has(count))counts.set(count,new Map());
+    const groups=counts.get(count);
+    const photo=product.has_photo?(product.photo_digest||product.id):null;
+    if(!groups.has(photo))groups.set(photo,[]);
+    groups.get(photo).push(product);
   }
-  return [...groups.values()];
+  const result=[];
+  for(const counts of identities.values()){
+    const pictured=[...counts].flatMap(([count,groups])=>[...groups]
+      .filter(([photo])=>photo!==null).map(([,rows])=>({count,rows})));
+    const oneKnownCount=counts.size-(counts.has(null)?1:0)===1;
+    for(const [count,groups] of counts){
+      const withoutPhoto=groups.get(null);
+      if(!withoutPhoto)continue;
+      const exact=pictured.filter(candidate=>candidate.count===count);
+      const candidates=count==null?pictured:exact.length?exact:
+        pictured.filter(candidate=>candidate.count==null&&oneKnownCount);
+      if(candidates.length===1){
+        candidates[0].rows.push(...withoutPhoto);
+        groups.delete(null);
+      }
+    }
+    for(const groups of counts.values())result.push(...groups.values());
+  }
+  return result.sort((a,b)=>compareProductNames(a[0],b[0]));
 }
 
 function renderMaster(){
@@ -518,11 +539,13 @@ function renderMaster(){
   const collect=(group,label)=>[...new Set(group.map(label).filter(Boolean))].join('／');
   const values=group=>{
     const [r]=group;
-    if(productList)return [departments[r.department]??'未分類',r.name,r.specification,
-      productCount(r)==null?'—':number(productCount(r)),
-      collect(group,p=>p.case_format),
-      collect(group,p=>parcelLimitLabel(p.parcel_case_limit)),collect(group,p=>packingMethodLabel(p.packing_method)),
-      r.code,collect(group,p=>p.notes)];
+    if(productList){
+      const count=group.map(productCount).find(value=>value!=null);
+      return [departments[r.department]??'未分類',r.name,r.specification,
+        count==null?'—':number(count),collect(group,p=>p.case_format),
+        collect(group,p=>parcelLimitLabel(p.parcel_case_limit)),collect(group,p=>packingMethodLabel(p.packing_method)),
+        r.code,collect(group,p=>p.notes)];
+    }
     if(kind==='clients')return [r.code,r.name,r.store_name,r.contact_name,r.phone,r.postal_code,r.address,
       deliveryNames(r),productNames(r.product_ids),carrierName(r.default_carrier_id)];
     return [r.code,r.name];
