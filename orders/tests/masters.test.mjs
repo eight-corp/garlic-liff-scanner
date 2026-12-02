@@ -48,6 +48,23 @@ test('packing imports preserve photos, leave classification open, and keep exist
   }finally{await db.close();}
 });
 
+test('photo editions import as separate products and populate the notes',async()=>{
+  const {db,rpc}=await database();
+  try{
+    for(const [key,edition] of [['a','新'],['b','旧']]){
+      assert.equal(await rpc('admin','orders_import_product',{
+        p_key:key.repeat(64),p_data:{name:'同名の商品',photo_edition:edition},p_photo:'/9j/AA==',
+      }),true);
+    }
+    const {products}=await rpc('admin','orders_bootstrap');
+    assert.deepEqual(products.map(p=>[p.photo_edition,p.notes]).sort(),[['新','新'],['旧','旧']]);
+    assert.equal(products[0].photo_digest,products[1].photo_digest);
+    await assert.rejects(rpc('admin','orders_import_product',{
+      p_key:'c'.repeat(64),p_data:{name:'同名の商品',photo_edition:'その他'},p_photo:null,
+    }),/新旧区分/);
+  }finally{await db.close();}
+});
+
 test('manual product photos can be added and only unreferenced products can be deleted',async()=>{
   const {db,rpc}=await database();
   try{

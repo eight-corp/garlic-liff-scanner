@@ -246,8 +246,11 @@ def extract(workbook):
                             if match_key(cells.get(f'F{r}', '')) == '1ケース'), '')
                 case_format, size, limits, methods = case_values(raw)
                 source = f'{title}!G{row}'
+                # The merged photo area B:E stores its text in the upper-left cell on the product row.
+                label = product_match_key(cells.get(f'B{row}', ''))
                 customer_packing[source] = {
                     'client_source_name': title, 'source': source, 'source_product_name': name,
+                    'photo_edition': label if label in ('新', '旧') else None,
                     'case_format': case_format, 'pack_size': size,
                     'parcel_case_limit': next(iter(limits)) if len(limits) == 1 else None,
                     'parcel_case_limit_candidates': sorted(limits),
@@ -278,17 +281,31 @@ def extract(workbook):
         if len(matched_photos) > 1 and len(near_photos) == 1 and near_photos <= confirmed_photos.get(name_identity, set()):
             matched_photos = near_photos
         photo = next(iter(matched_photos)) if len(matched_photos) == 1 else None
-        group = groups.setdefault(name_identity, {})
+        edition = customer_packing[source]['photo_edition']
+        group = groups.setdefault((name_identity, edition), {})
         photo_identity = tuple(sorted(matched_photos))
         item = group.setdefault(photo_identity, {'name': name, 'photo': photo, 'sources': set()})
         item['sources'].add(source)
+    for (name_identity, edition), group in groups.items():
+        if edition is not None:
+            continue
+        for images, item in list(group.items()):
+            if len(images) != 1:
+                continue
+            candidates = [groups.get((name_identity, label), {}).get(images) for label in ('新', '旧')]
+            matches = [candidate for candidate in candidates if candidate is not None]
+            if len(matches) == 1:
+                matches[0]['sources'].update(item['sources'])
+                del group[images]
     products = []
-    for name_identity, group in groups.items():
+    for (name_identity, edition), group in groups.items():
         group_unpictured(group)
         for images, item in group.items():
             photo_identity = list(images) if len(images) > 1 else item['photo']
-            identity = [name_identity, None, photo_identity]
+            identity = [name_identity, edition, photo_identity]
             item['key'] = hashlib.sha256(json.dumps(identity, ensure_ascii=False).encode()).hexdigest()
+            if edition:
+                item.update(photo_edition=edition, notes=edition)
             item['sources'] = sorted(item['sources'])
             for source in item['sources']:
                 customer_packing[source].update(product_key=item['key'], product_name=item['name'])
@@ -307,7 +324,8 @@ def include_previous_keys(products, previous_paths):
         for row in previous['products']:
             matches = [by_source.get(cell) for cell in row['sources']]
             if (matches and matches[0] is not None and all(item is matches[0] for item in matches)
-                    and product_name_key(row['name']) == product_name_key(matches[0]['name'])):
+                    and product_name_key(row['name']) == product_name_key(matches[0]['name'])
+                    and row.get('photo_edition') == matches[0].get('photo_edition')):
                 item = matches[0]
                 if row['key'] != item['key']:
                     item.setdefault('legacy_keys', set()).add(row['key'])

@@ -325,6 +325,24 @@ try {
       admin.once('dialog',dialog=>dialog.accept());
       await admin.getByRole('button',{name:'商品を削除',exact:true}).click();
       await admin.locator('.master-table').getByText(importedName,{exact:true}).waitFor({state:'hidden'});
+      const editionPhoto='f'.repeat(64);
+      const editions={
+        version:1,photos:{[editionPhoto]:'/9j/AA=='},
+        products:['新','旧'].map((photo_edition,i)=>({
+          key:(i?'c':'b').repeat(64),name:'新旧の照合用商品',photo:editionPhoto,photo_edition,sources:[],
+        })),
+      };
+      await admin.getByRole('button',{name:'梱包早見表から取込',exact:true}).click();
+      await admin.locator('#packing-import-file').setInputFiles({...importFile,buffer:Buffer.from(JSON.stringify(editions))});
+      const editionRows=admin.locator('#packing-import-form tbody tr');
+      await editionRows.first().waitFor();
+      for(const row of await editionRows.all())await row.getByRole('checkbox').check();
+      await admin.getByRole('button',{name:'選択した商品を登録',exact:true}).click();
+      await admin.getByText('取込済み 2件、未登録候補 0件。',{exact:false}).waitFor();
+      await admin.locator('#packing-import-form').getByRole('button',{name:'閉じる',exact:true}).click();
+      const listedEditions=admin.locator('.master-table tbody tr').filter({hasText:'新旧の照合用商品'});
+      assert.equal(await listedEditions.count(),2);
+      assert.deepEqual((await listedEditions.locator('td:nth-child(5)').allTextContents()).sort(),['新','旧']);
       const sharedProduct={name:'試験用ニンニク100g',department:'black',pack_size:24,case_format:'100g×24袋'};
       const registerProduct=(limit,method,extra)=>rpc('admin','orders_save_master',{
         p_kind:'products',p_id:null,p_revision:0,

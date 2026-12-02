@@ -48,6 +48,7 @@ alter table public.orders_products
   add column if not exists archived_at timestamptz,
   drop constraint if exists orders_products_department_check;
 alter table public.orders_products add constraint orders_products_department_check check(department in ('dry','black','processed','unclassified'));
+alter table public.orders_products add column if not exists photo_edition text check(photo_edition in ('新','旧'));
 create table if not exists public.orders_product_photos (
   product_id uuid primary key references public.orders_products(id),
   import_key text check(import_key ~ '^[a-f0-9]{64}$'),
@@ -900,11 +901,13 @@ revoke all on all functions in schema orders_private from public,anon,authentica
 create or replace function public.orders_import_product(p_worker_id text,p_key text,p_data jsonb,p_photo text)
 returns boolean language plpgsql security definer set search_path=pg_catalog,public as $$
 declare v_id uuid:=gen_random_uuid(); v_photo bytea; v_keys text[]:=array[p_key];
+  v_edition text:=p_data->>'photo_edition';
 begin
   perform orders_private.require_user(p_worker_id,'admin');
   if p_key is null or p_key !~ '^[a-f0-9]{64}$' or jsonb_typeof(p_data) is distinct from 'object' then
     raise exception '商品取込データが不正です。';
   end if;
+  if v_edition is not null and v_edition not in ('新','旧') then raise exception '写真セルの新旧区分が不正です。'; end if;
   if p_data ? 'legacy_keys' then
     if jsonb_typeof(p_data->'legacy_keys') is distinct from 'array' then
       raise exception '取込済み商品の照合情報が不正です。';
@@ -925,7 +928,10 @@ begin
   perform orders_private.save_master(p_worker_id,'products',v_id,0,jsonb_build_object(
     'name',p_data->>'name','department','unclassified','case_format',p_data->>'case_format',
     'pack_size',p_data->>'pack_size','parcel_case_limit',p_data->>'parcel_case_limit','packing_method','',
-    'notes',p_data->>'notes'));
+    'notes',coalesce(v_edition,p_data->>'notes')));
+  if v_edition is not null then
+    update public.orders_products set photo_edition=v_edition where id=v_id;
+  end if;
   if p_data ? 'packing_limits' then
     if jsonb_typeof(p_data->'packing_limits') is distinct from 'object' or exists(
       select 1 from jsonb_each(p_data->'packing_limits') setting

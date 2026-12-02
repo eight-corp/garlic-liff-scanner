@@ -414,6 +414,7 @@ async function loadProductImport(file){
       ||Object.entries(parsed.photos).some(([key,value])=>!hash.test(key)||typeof value!=='string'||value.length>1000000||!base64.test(value))
       ||parsed.products.some(row=>!row||!hash.test(row.key)||typeof row.name!=='string'||!row.name.trim()||row.name.length>160
         ||(row.photo!==null&&(!hash.test(row.photo)||!Object.hasOwn(parsed.photos,row.photo)))
+        ||(row.photo_edition!=null&&!['新','旧'].includes(row.photo_edition))
         ||(row.legacy_keys!==undefined&&(!Array.isArray(row.legacy_keys)||row.legacy_keys.some(key=>typeof key!=='string'||!hash.test(key))))
         ||!Array.isArray(row.sources)||!row.sources.every(source=>typeof source==='string')
       )
@@ -435,6 +436,7 @@ function renderProductImport(){
         <thead><tr><th>登録</th><th>写真</th><th>商品名</th><th>確認事項</th></tr></thead>
         <tbody>${rows.map(row=>{
           const issues=[];
+          if(row.photo_edition)issues.push(row.photo_edition);
           if(!row.photo)issues.push('写真を特定できません');
           if(existingNames.has(productNameKey(row.name)))issues.push('同名の商品が登録済み');
           return `<tr><td><input type="checkbox" name="products" value="${row.key}" aria-label="${esc(row.name)}を登録"></td>
@@ -456,7 +458,7 @@ async function saveProductImport(form){
     for(const row of selected){
       try {
         const saved=await rpc('orders_import_product',{p_key:row.key,
-          p_data:{name:row.name,legacy_keys:row.legacy_keys||[]},
+          p_data:{name:row.name,photo_edition:row.photo_edition??null,legacy_keys:row.legacy_keys||[]},
           p_photo:row.photo?productImport.photos[row.photo]:null});
         if(saved)added++;
       } catch(error) { failed.push(`${row.name}：${error.message}`); }
@@ -478,7 +480,7 @@ function showProductImage(url,title){
 function groupProductRows(products){
   const identities=new Map();
   for(const product of products){
-    const identity=JSON.stringify([productNameKey(product.name),product.department,product.code,
+    const identity=JSON.stringify([productNameKey(product.name),product.photo_edition??null,product.department,product.code,
       productTextKey(product.specification),product.unit,product.active]);
     if(!identities.has(identity))identities.set(identity,new Map());
     const groups=identities.get(identity);
