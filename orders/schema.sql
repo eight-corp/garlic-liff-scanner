@@ -762,6 +762,43 @@ begin
   return public.orders_bootstrap(p_worker_id);
 end; $$;
 
+create or replace function public.orders_delete_unused_products(p_worker_id text,p_products jsonb)
+returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
+declare v_ids uuid[]; v_requested integer; v_deleted integer;
+begin
+  perform orders_private.require_user(p_worker_id,'admin');
+  if jsonb_typeof(p_products) is distinct from 'array' then
+    raise exception '削除対象が不正です。商品一覧を開き直してください。';
+  end if;
+  select count(distinct requested.id) into v_requested
+    from jsonb_to_recordset(p_products) as requested(id uuid,revision integer);
+  perform pg_advisory_xact_lock(20261121,1);
+  -- Do not wait on products being used by an order transaction.
+  select array(
+    select p.id from public.orders_products p
+    where p.archived_at is null and exists(
+      select 1 from jsonb_to_recordset(p_products) as requested(id uuid,revision integer)
+      where requested.id=p.id and requested.revision=p.revision
+    )
+    for update of p skip locked
+  ) into v_ids;
+  -- Recheck references after locking the rows, including orders saved since confirmation opened.
+  select array(
+    select p.id from unnest(v_ids) as p(id)
+    where not exists(select 1 from public.orders_items i where i.product_id=p.id)
+      and not exists(select 1 from public.orders_client_products c where c.product_id=p.id)
+  ) into v_ids;
+  delete from public.orders_product_photos where product_id=any(v_ids);
+  delete from public.orders_products where id=any(v_ids);
+  get diagnostics v_deleted=row_count;
+  if v_deleted>0 then
+    perform orders_private.event(null,p_worker_id,'master',
+      jsonb_build_object('kind','products','ids',v_ids,'action','bulk_deleted'));
+  end if;
+  return jsonb_build_object('boot',public.orders_bootstrap(p_worker_id),
+    'deleted',v_deleted,'skipped',v_requested-v_deleted);
+end; $$;
+
 create or replace function public.orders_create_entry_master(p_worker_id text,p_kind text,p_id uuid,p_data jsonb)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
 declare v_client public.orders_clients; v_client_id uuid; v_position integer; v_result jsonb;
@@ -876,7 +913,7 @@ do $permissions$
 declare r record;
 begin
   for r in select p.oid::regprocedure signature from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-    where n.nspname='public' and p.proname in ('orders_bootstrap','orders_version','orders_list','orders_detail','orders_attachment','orders_save','orders_decide','orders_approve','orders_progress','orders_ship','orders_void_shipment','orders_save_master','orders_create_entry_master','orders_import_product','orders_product_photo','orders_delete_product') loop
+    where n.nspname='public' and p.proname in ('orders_bootstrap','orders_version','orders_list','orders_detail','orders_attachment','orders_save','orders_decide','orders_approve','orders_progress','orders_ship','orders_void_shipment','orders_save_master','orders_create_entry_master','orders_import_product','orders_product_photo','orders_delete_product','orders_delete_unused_products') loop
     execute format('revoke all on function %s from public,anon,authenticated',r.signature);
     execute format('grant execute on function %s to anon,authenticated',r.signature);
   end loop;

@@ -79,6 +79,42 @@ test('manual product photos can be added and only unreferenced products can be d
   }finally{await db.close();}
 });
 
+test('bulk product deletion checks permission, current references, and the confirmed snapshot',async()=>{
+  const {db,rpc}=await database();
+  try{
+    const s=await seed(rpc);
+    const saveProduct=(data,row)=>rpc('admin','orders_save_master',{
+      p_kind:'products',p_id:row?.id??null,p_revision:row?.revision??0,
+      p_data:{...row,department:'black',...data},
+    });
+    await saveProduct({name:'写真付き商品',photo_data:'/9j/AA=='});
+    await saveProduct({name:'無効の商品',active:false});
+    await saveProduct({name:'確認後に更新する商品'});
+    const archived=(await saveProduct({name:'アーカイブ済み'})).products.find(p=>p.name==='アーカイブ済み');
+    await db.query('update orders_products set active=false,archived_at=now() where id=$1',[archived.id]);
+    const {products}=await rpc('admin','orders_bootstrap');
+    const targets=products.map(({id,revision})=>({id,revision}));
+    const remove=(actor='admin')=>rpc(actor,'orders_delete_unused_products',{p_products:targets});
+    await assert.rejects(remove('sales'),/権限/);
+    await assert.rejects(remove('viewer'),/権限/);
+    const edited=products.find(p=>p.name==='確認後に更新する商品');
+    await saveProduct({notes:'更新済み'},edited);
+    await saveProduct({name:'確認後に追加した商品'});
+    const order=await rpc('sales','orders_save',{p_order_id:s.orderId,p_revision:0,p_header:s.header,p_items:s.items,p_submit:true});
+    await rpc('admin','orders_save_master',{p_kind:'clients',p_id:s.client.id,p_revision:s.client.revision,p_data:{...s.client,product_ids:[s.black.id]}});
+    const result=await remove();
+    assert.deepEqual([result.deleted,result.skipped],[2,4]);
+    assert.deepEqual(result.boot.products.map(p=>p.name).sort(),
+      ['乾燥にんにく','黒にんにく','確認後に更新する商品','確認後に追加した商品','アーカイブ済み'].sort());
+    assert.equal((await db.query('select count(*)::integer as n from orders_product_photos')).rows[0].n,0);
+    assert.deepEqual(await rpc('sales','orders_detail',{p_order_id:s.orderId}),order);
+    assert.deepEqual(result.boot.clients[0].product_ids,[s.black.id]);
+    const retried=await remove();
+    assert.deepEqual([retried.deleted,retried.skipped],[0,targets.length]);
+    assert.equal(retried.boot.version,result.boot.version);
+  }finally{await db.close();}
+});
+
 test('master packaging, customer stores, product selections and carrier defaults are persisted safely',async()=>{
   const {db,rpc}=await database();
   try{

@@ -532,14 +532,32 @@ function renderMaster(){
     ?`<details><summary>編集（${others.length+1}件）</summary>${[first,...others].map((p,index)=>
       button('edit-master',`${index+1}. ${packingMethodLabel(p.packing_method)} ${parcelLimitLabel(p.parcel_case_limit)}`,'edit','secondary',`data-id="${p.id}"`)).join('')}</details>`
     :edit(first);
+  const productActions=productList
+    ?button('import-products','梱包早見表から取込','plus')
+      +button('bulk-delete-products','未使用商品を一括削除','trash','danger',rows.some(p=>p.can_delete)?'':'disabled')
+    :'';
   $('view').removeAttribute('aria-busy');
-  $('view').innerHTML=`<div class="page-heading"><h2>マスタ</h2><div class="row">${capabilities().canMaster?(kind==='products'?button('import-products','梱包早見表から取込','plus'):'')+button('new-master','追加','plus','primary'):''}</div></div>
+  $('view').innerHTML=`<div class="page-heading"><h2>マスタ</h2><div class="row">${capabilities().canMaster?productActions+button('new-master','追加','plus','primary'):''}</div></div>
     <div class="segments" role="group" aria-label="マスタの種類">${Object.entries(masterNames).map(([key,label])=>`<button type="button" data-action="master-kind" data-kind="${key}" class="${key===kind?'active':''}" aria-pressed="${key===kind}">${label}</button>`).join('')}</div>
     <form id="master-filter" class="filters"><label class="wide">検索<input type="search" name="q" value="${esc(state.masterQuery)}" placeholder="${kind==='products'?'JANコード・商品名・カテゴリ':kind==='clients'?'名称・店舗名・納品先・取扱商品':'コード・名称'}"></label><button type="submit" class="primary">${icon('search')}検索</button></form>
     <div class="table-wrap"><table class="master-table ${kind}"><thead><tr>${columns.map(c=>`<th>${c}</th>`).join('')}<th>有効</th>${capabilities().canMaster?'<th>操作</th>':''}</tr></thead><tbody>${groups.map(group=>{
       const [r]=group;
       return `<tr class="${r.active?'':'inactive'}">${values(group).map(v=>`<td>${esc(v)}</td>`).join('')}${productList?`<td>${r.has_photo?button('product-photo','表示','search','secondary',`data-id="${esc(r.id)}" aria-label="${esc(r.name)}の写真を表示"`):'—'}</td>`:''}<td>${r.active?'有効':'無効'}</td>${capabilities().canMaster?`<td>${editGroup(group)}</td>`:''}</tr>`;
     }).join('')}</tbody></table>${groups.length?'':'<div class="empty">登録がありません</div>'}</div>`;
+}
+function bulkDeleteProductsDialog(){
+  if(!capabilities().canMaster)return;
+  const products=state.boot.products.filter(p=>!p.archived_at);
+  const targets=products.filter(p=>p.can_delete).map(({id,revision})=>({id,revision}));
+  if(!targets.length)return;
+  const count=number(targets.length);
+  actionDialog('未使用商品を一括削除',`<form id="bulk-delete-products-form">
+    <p>検索条件にかかわらず、未使用の商品 <strong>${count}件</strong>とその写真を削除します。</p>
+    <p>注文や取引先で使用中の ${number(products.length-targets.length)}件は残ります。削除は元に戻せません。</p>
+    <div class="dialog-actions"><button class="secondary" type="button" data-action="close-action" autofocus>取消</button>
+    <button class="danger" type="submit">${icon('trash')}${count}件を削除する</button></div>
+    </form>`);
+  $('bulk-delete-products-form').dataset.targets=JSON.stringify(targets);
 }
 function deliveryRow(delivery={id:crypto.randomUUID(),name:'',postal_code:'',address:'',phone:'',active:true}){
   return `<div class="delivery-row" data-delivery="${esc(delivery.id)}">
@@ -620,6 +638,7 @@ document.addEventListener('click',async event=>{
   }
   if(action==='ship-order'){shipmentDialog();return;}if(action==='void-shipment'){voidDialog(control.dataset.id);return;}
   if(action==='new-master'){masterDialog();return;}if(action==='edit-master'){masterDialog(control.dataset.id);return;}
+  if(action==='bulk-delete-products'){bulkDeleteProductsDialog();return;}
   if(action==='delete-product'){
     const form=control.closest('#master-form');
     const product=state.boot.products.find(p=>p.id===form.dataset.id);
@@ -762,6 +781,18 @@ document.addEventListener('submit',async event=>{
   }
   if(form.id==='filter-form'){const values=Object.fromEntries(new FormData(form));if(values.start&&values.end&&values.start>values.end){notice('開始日は終了日以前にしてください。',true);return;}state.filters[state.view]={...state.filters[state.view],...values,mine:values.mine==='on',open:values.open==='on',offset:0};void loadList();return;}
   if(form.id==='master-filter'){state.masterQuery=form.elements.q.value;renderMaster();return;}
+  if(form.id==='bulk-delete-products-form'){
+    await busy($('action-dialog'),async()=>{
+      const {boot,deleted,skipped}=await rpc('orders_delete_unused_products',{p_products:JSON.parse(form.dataset.targets)});
+      state.boot=boot;
+      state.version=boot.version;
+      $('action-dialog').close();
+      renderMaster();
+      const skippedMessage=skipped?` 更新・使用中などのため ${number(skipped)}件を除外しました。`:'';
+      notice(`商品を ${number(deleted)}件削除しました。${skippedMessage}`,false,skipped>0);
+    },'action-error');
+    return;
+  }
   if(form.id==='packing-import-form'){await saveProductImport(form);return;}
   if(form.id==='draft-form'||form.id==='entry-form'){
     const ctx=draftContext(form),submit=event.submitter?.value==='submit';
