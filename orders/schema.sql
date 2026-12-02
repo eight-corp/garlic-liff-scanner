@@ -823,17 +823,27 @@ end; $$;
 revoke all on all functions in schema orders_private from public,anon,authenticated;
 create or replace function public.orders_import_product(p_worker_id text,p_key text,p_data jsonb,p_photo text)
 returns boolean language plpgsql security definer set search_path=pg_catalog,public as $$
-declare v_id uuid:=gen_random_uuid(); v_photo bytea;
+declare v_id uuid:=gen_random_uuid(); v_photo bytea; v_keys text[]:=array[p_key];
 begin
   perform orders_private.require_user(p_worker_id,'admin');
   if p_key is null or p_key !~ '^[a-f0-9]{64}$' or jsonb_typeof(p_data) is distinct from 'object' then
     raise exception '商品取込データが不正です。';
   end if;
+  if p_data ? 'legacy_keys' then
+    if jsonb_typeof(p_data->'legacy_keys') is distinct from 'array' then
+      raise exception '取込済み商品の照合情報が不正です。';
+    end if;
+    if exists(select 1 from jsonb_array_elements(p_data->'legacy_keys') as old(key)
+      where jsonb_typeof(old.key)<>'string' or (old.key#>>'{}') !~ '^[a-f0-9]{64}$') then
+      raise exception '取込済み商品の照合情報が不正です。';
+    end if;
+    v_keys:=v_keys||array(select jsonb_array_elements_text(p_data->'legacy_keys'));
+  end if;
   perform pg_advisory_xact_lock(20261121,1);
   if exists(
     select 1 from public.orders_product_photos photo
     join public.orders_products product on product.id=photo.product_id
-    where photo.import_key=p_key and product.archived_at is null
+    where photo.import_key=any(v_keys) and product.archived_at is null
   ) then return false; end if;
   v_photo:=orders_private.decode_product_photo(p_photo);
   perform orders_private.save_master(p_worker_id,'products',v_id,0,jsonb_build_object(

@@ -24,3 +24,29 @@ export function formatPackedQuantity(thousandths){
   const fraction=String(thousandths%1000n).padStart(3,'0').replace(/0+$/,'');
   return fraction?whole+'.'+fraction:whole;
 }
+export function productTextKey(value){
+  return String(value??'').normalize('NFKC').toLowerCase().replace(/[\s()]/g,'')
+    .replace(/[ァ-ヶヽヾ]/g,kana=>String.fromCharCode(kana.charCodeAt(0)-0x60));
+}
+
+const productMeasure=/(?<![0-9.])([0-9]+(?:\.[0-9]+)?)(きろぐらむ|みりぐらむ|ぐらむ|みりりっとる|りっとる|kg|mg|ml|cc|g|l(?!さいず|玉|品))(?![a-wyz]|x(?![0-9]))/g;
+const productMeasureUnits={
+  'きろぐらむ':'kg','みりぐらむ':'mg','ぐらむ':'g','みりりっとる':'ml','りっとる':'l',
+};
+const caseCount=/^(?:1けーす)?([0-9]{1,6})(?:個|袋|本|ぱっく|ねっと|枚|箱|p|玉|片|かっぷ|せっと)?(?:入(?:り)?|けーす)?$/;
+
+export function productCaseKey(name,format){
+  const measureKey=(_,value,unit)=>{
+    const canonicalUnit=productMeasureUnits[unit]??unit;
+    const factor={kg:1000,mg:.001,l:1000}[canonicalUnit]??1;
+    const normalizedUnit=['kg','mg','g'].includes(canonicalUnit)?'g':'ml';
+    return normalizedUnit+Number((Number(value)*factor).toPrecision(12));
+  };
+  const measurements=new Set([...productTextKey(name).matchAll(productMeasure)].map(match=>measureKey(...match)));
+  const original=productTextKey(format);
+  const withoutRepeat=original.replace(productMeasure,(token,value,unit)=>
+    measurements.has(measureKey(token,value,unit))?'\0':token);
+  const reduced=withoutRepeat.replace(/[×x*]\0|\0[×x*]|\0/g,'');
+  const count=Number(caseCount.exec(reduced)?.[1]);
+  return count>0?{key:`count:${count}`,count}:{key:reduced||original,count:null};
+}

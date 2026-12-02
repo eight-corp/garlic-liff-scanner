@@ -1,6 +1,21 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {quantity,remaining,esc,orderNumber,packedQuantity,formatPackedQuantity} from '../model.js';
+import {quantity,remaining,esc,orderNumber,packedQuantity,formatPackedQuantity,productTextKey,productCaseKey} from '../model.js';
+
+test('product matching folds kana and omits repeated measures from simple case counts',()=>{
+  assert.equal(productTextKey('黒ニンニク（５００Ｇ）'),productTextKey('黒にんにく500g'));
+  const name='黒ニンニク500g';
+  const simple=productCaseKey(name,'12個入り');
+  assert.deepEqual(simple,{key:'count:12',count:12});
+  for(const form of ['500g×12袋','0.5ｋｇ x 12袋','12袋×500グラム','1ケース 12個入り']){
+    assert.deepEqual(productCaseKey(name,form),simple);
+  }
+  for(const form of ['300g×12袋','500g×24袋','12P×12ネット','12～24個','500g']){
+    assert.notEqual(productCaseKey(name,form).key,simple.key);
+  }
+  assert.equal(productCaseKey('ニンニク2Lサイズ','2L×12個').count,null);
+  assert.equal(productCaseKey('ソース1ℓ','1000ml×12本').count,12);
+});
 test('quantities, escaping and balances keep business values exact',()=>{
   assert.equal(quantity('１，２３４．５６７'),1234.567);
   for(const v of ['','0','-1','0.0001','Infinity','NaN'])assert.throws(()=>quantity(v));

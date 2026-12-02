@@ -290,6 +290,12 @@ try {
       await admin.getByRole('button',{name:'選択した商品を登録',exact:true}).click();
       await admin.locator('.master-table').getByText(importedName,{exact:true}).waitFor();
       await admin.locator('#packing-import-form').getByRole('button',{name:'閉じる',exact:true}).click();
+      await admin.getByRole('button',{name:'梱包早見表から取込',exact:true}).click();
+      const newerImport=JSON.parse(importFile.buffer.toString());
+      newerImport.products=[{...newerImport.products[0],key:'a'.repeat(64),legacy_keys:[key]}];
+      await admin.locator('#packing-import-file').setInputFiles({...importFile,buffer:Buffer.from(JSON.stringify(newerImport))});
+      await admin.getByText('取込済み 1件、未登録候補 0件。',{exact:false}).waitFor();
+      await admin.locator('#packing-import-form').getByRole('button',{name:'閉じる',exact:true}).click();
       await admin.getByRole('button',{name:importedName+'を編集',exact:true}).click();
       assert.equal(await admin.locator('#master-form').getByLabel('カテゴリ',{exact:true}).inputValue(),'unclassified');
       assert.equal(await admin.locator('#master-form').getByLabel('まとめ方',{exact:true}).inputValue(),'');
@@ -313,19 +319,21 @@ try {
       admin.once('dialog',dialog=>dialog.accept());
       await admin.getByRole('button',{name:'商品を削除',exact:true}).click();
       await admin.locator('.master-table').getByText(importedName,{exact:true}).waitFor({state:'hidden'});
-      const sharedProduct={name:'同じ荷姿の試験商品',department:'black',pack_size:24,case_format:'100g×24袋'};
-      const registerProduct=(limit,method,photo)=>rpc('admin','orders_save_master',{
+      const sharedProduct={name:'試験用ニンニク100g',department:'black',pack_size:24,case_format:'100g×24袋'};
+      const registerProduct=(limit,method,extra)=>rpc('admin','orders_save_master',{
         p_kind:'products',p_id:null,p_revision:0,
-        p_data:{...sharedProduct,parcel_case_limit:limit,packing_method:method,photo_data:photo},
+        p_data:{...sharedProduct,parcel_case_limit:limit,packing_method:method,...extra},
       });
       await registerProduct(3,'band');
-      await registerProduct(5,'outer_box');
-      await registerProduct(3,'band','/9j/AA==');
+      await registerProduct(5,'outer_box',{name:'試験用にんにく１００ｇ',case_format:'24個入り'});
+      await registerProduct(3,'band',{photo_data:'/9j/AA=='});
+      await registerProduct(3,'band',{case_format:'200g×24袋'});
+      await registerProduct(3,'band',{case_format:'100g×12袋',pack_size:12});
       await admin.reload();
       await admin.getByRole('button',{name:'マスタ',exact:true}).click();
       await admin.getByRole('button',{name:'商品一覧',exact:true}).click();
-      const repeated=admin.locator('.master-table tbody tr').filter({hasText:sharedProduct.name});
-      assert.equal(await repeated.count(),2);
+      const repeated=admin.locator('.master-table tbody tr').filter({hasText:/試験用(?:ニンニク|にんにく)/});
+      assert.equal(await repeated.count(),4);
       const group=repeated.filter({hasText:'編集（2件）'});
       assert.match(await group.innerText(),/3ケース.*5ケース|5ケース.*3ケース/);
       await group.getByText('編集（2件）',{exact:true}).click();

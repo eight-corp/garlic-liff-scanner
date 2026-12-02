@@ -12,6 +12,9 @@ test('packing imports preserve photos, leave classification open, and keep exist
     await assert.rejects(rpc('sales','orders_import_product',input),/権限/);
     assert.equal(await rpc('admin','orders_import_product',input),true);
     assert.equal(await rpc('admin','orders_import_product',input),false);
+    const newer={...input,p_key:'8'.repeat(64),p_data:{...input.p_data,legacy_keys:[key]}};
+    assert.equal(await rpc('admin','orders_import_product',newer),false);
+    await assert.rejects(rpc('admin','orders_import_product',{...newer,p_data:{...newer.p_data,legacy_keys:[null]}}),/照合情報/);
     let boot=await rpc('admin','orders_bootstrap');
     const product=boot.products.find(row=>row.import_key===key);
     assert.deepEqual([product.department,product.case_format,product.pack_size,product.parcel_case_limit,product.packing_method,product.has_photo],['unclassified','100g×24袋',24,3,null,true]);

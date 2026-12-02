@@ -1,4 +1,4 @@
-import {departments,statuses,workStatuses,eventNames,esc,number,remaining,orderNumber,today,date,time,quantity,matchesOrderChoice,packedQuantity,formatPackedQuantity} from './model.js?v=20261124-column-filters';
+import {departments,statuses,workStatuses,eventNames,esc,number,remaining,orderNumber,today,date,time,quantity,matchesOrderChoice,packedQuantity,formatPackedQuantity,productTextKey,productCaseKey} from './model.js?v=20261202-product-matching';
 
 const auth=window.BusinessAuth;
 auth.init(window.BusinessConfig.url,window.BusinessConfig.key);
@@ -415,6 +415,7 @@ async function loadProductImport(file){
         ||typeof row.case_format!=='string'||row.case_format.length>200||(row.pack_size!==null&&!validCount(row.pack_size))
         ||(row.photo!==null&&(!hash.test(row.photo)||!Object.hasOwn(parsed.photos,row.photo)))
         ||!Array.isArray(row.limits)||!row.limits.every(validCount)||!validPackingLimits(row.packing_limits)
+        ||(row.legacy_keys!==undefined&&(!Array.isArray(row.legacy_keys)||row.legacy_keys.some(key=>typeof key!=='string'||!hash.test(key))))
         ||!Array.isArray(row.sources)||!row.sources.every(source=>typeof source==='string')
         ||!Array.isArray(row.raw)||!row.raw.every(value=>typeof value==='string'))
       ||new Set(parsed.products.map(row=>row.key)).size!==parsed.products.length)throw new Error('梱包早見表の取込ファイル形式を確認してください。');
@@ -429,7 +430,7 @@ function renderProductImport(){
   const registered=new Set(currentProducts.map(item=>item.import_key));
   const normalizeName=value=>String(value).normalize('NFKC').replace(/\s+/g,'').toLowerCase();
   const existingNames=new Set(currentProducts.map(item=>normalizeName(item.name)));
-  const rows=productImport.products.filter(row=>!registered.has(row.key)).sort(compareProductNames);
+  const rows=productImport.products.filter(row=>!registered.has(row.key)&&!(row.legacy_keys||[]).some(key=>registered.has(key))).sort(compareProductNames);
   actionDialog('商品取込プレビュー',`<p>取込済み ${productImport.products.length-rows.length}件、未登録候補 ${rows.length}件。選んだ商品を「未分類」で登録します。</p>
     <form id="packing-import-form">
       <div class="table-wrap packing-import-wrap"><table class="packing-import-table">
@@ -462,7 +463,7 @@ async function saveProductImport(form){
       try {
         const saved=await rpc('orders_import_product',{p_key:row.key,
           p_data:{name:row.name,case_format:row.case_format,pack_size:row.pack_size,parcel_case_limit:row.limits.length===1?row.limits[0]:null,
-            packing_limits:row.packing_limits||{},
+            packing_limits:row.packing_limits||{},legacy_keys:row.legacy_keys||[],
             notes:row.limits.length>1?`早見表の上限候補：${row.limits.join('／')}ケース\n${row.raw.join('\n')}`.slice(0,2000):''},
           p_photo:row.photo?productImport.photos[row.photo]:null});
         if(saved)added++;
@@ -487,10 +488,10 @@ const parcelLimitLabel=limit=>limit==null?'—':number(limit)+'ケース';
 
 function groupProductRows(products){
   const groups=new Map();
-  const normalize=value=>String(value??'').normalize('NFKC').replace(/[\s()]/g,'').toLowerCase();
   for(const product of products){
-    const key=JSON.stringify([normalize(product.name),normalize(product.case_format),product.pack_size,
-      product.department,product.code,product.specification,product.unit,product.active,
+    const shape=productCaseKey(product.name,product.case_format);
+    const key=JSON.stringify([productTextKey(product.name),shape.key,product.pack_size??shape.count,
+      product.department,product.code,productTextKey(product.specification),product.unit,product.active,
       product.has_photo?(product.photo_digest||product.id):null]);
     if(!groups.has(key))groups.set(key,[]);
     groups.get(key).push(product);
@@ -504,9 +505,11 @@ function renderMaster(){
   const productNames=ids=>(ids||[]).map(id=>state.boot.products.find(p=>p.id===id)).filter(Boolean).map(p=>p.name).join('、');
   const carrierName=id=>state.boot.carriers.find(c=>c.id===id)?.name||'';
   const deliveryNames=r=>(r.deliveries||[]).filter(d=>d.active).map(d=>d.name).join('、');
-  const matches=r=>[r.code,r.name,r.store_name,r.postal_code,r.address,r.specification,r.case_format,r.notes,departments[r.department]??'未分類',productNames(r.product_ids),carrierName(r.default_carrier_id),...(r.deliveries||[]).filter(d=>d.active).map(d=>[d.name,d.postal_code,d.address,d.phone].join(' '))].join(' ').toLocaleLowerCase().includes(query);
-  const rows=state.boot[kind].filter(r=>!r.archived_at);
   const productList=kind==='products';
+  const productQuery=productList&&productTextKey(query);
+  const matches=r=>[r.code,r.name,r.store_name,r.postal_code,r.address,r.specification,r.case_format,r.notes,departments[r.department]??'未分類',productNames(r.product_ids),carrierName(r.default_carrier_id),...(r.deliveries||[]).filter(d=>d.active).map(d=>[d.name,d.postal_code,d.address,d.phone].join(' '))].join(' ').toLocaleLowerCase().includes(query)
+    ||(productQuery&&productTextKey(r.name).includes(productQuery));
+  const rows=state.boot[kind].filter(r=>!r.archived_at);
   if(productList)rows.sort(compareProductNames);
   const groups=(productList?groupProductRows(rows):rows.map(row=>[row])).filter(group=>group.some(matches));
   const columns=kind==='products'?['カテゴリ','商品名','規格','入数','1ケースの荷姿','1個口の上限','まとめ方','JANコード','備考','写真']:kind==='clients'?['コード','名称','店舗名','担当者','電話番号','郵便番号','住所','納品先','取扱商品','基本の配送業者']:['コード','名称'];
