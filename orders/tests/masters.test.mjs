@@ -319,6 +319,31 @@ test('optional JAN and band box counts preserve order snapshots and master prote
   }finally{await db.close();}
 });
 
+test('an unused client and its settings can be deleted without reusing its code',async()=>{
+  const {db,rpc}=await database();
+  try{
+    const s=await seed(rpc);
+    const save=data=>rpc('admin','orders_save_master',{p_kind:'clients',p_id:null,p_revision:0,p_data:data});
+    const fresh=await save({name:'削除対象',product_ids:[s.black.id],deliveries:[{id:crypto.randomUUID(),name:'別倉庫'}]});
+    const client=fresh.clients.find(c=>c.name==='削除対象');
+    assert.equal(client.can_delete,true);
+    assert.equal(client.code,'0002');
+    const remove=(row,actor='admin')=>rpc(actor,'orders_delete_client',{p_client_id:row.id,p_revision:row.revision});
+    await assert.rejects(remove(client,'sales'),/権限/);
+    await assert.rejects(remove({...client,revision:0}),/更新/);
+    const order=await rpc('sales','orders_save',{p_order_id:s.orderId,p_revision:0,p_header:s.header,p_items:s.items,p_submit:false});
+    assert.equal((await rpc('admin','orders_bootstrap')).clients.find(c=>c.id===s.client.id).can_delete,false);
+    await assert.rejects(remove(s.client),/注文で使用/);
+    const result=await remove(client);
+    assert.equal(result.clients.some(c=>c.id===client.id),false);
+    assert.equal(result.products.some(p=>p.id===s.black.id),true);
+    assert.deepEqual((await db.query('select (select count(*)::int from orders_client_products where client_id=$1) products,(select count(*)::int from orders_client_deliveries where client_id=$1) deliveries',[client.id])).rows[0],{products:0,deliveries:0});
+    assert.deepEqual(await rpc('sales','orders_detail',{p_order_id:s.orderId}),order);
+    await db.exec(deploymentSql());
+    assert.equal((await save({name:'次の取引先'})).clients.find(c=>c.name==='次の取引先').code,'0003');
+  }finally{await db.close();}
+});
+
 test('client codes increment automatically, survive edits and expand beyond four digits',async()=>{
   const {db,rpc}=await database();
   try{

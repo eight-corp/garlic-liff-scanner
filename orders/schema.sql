@@ -12,6 +12,14 @@ create table if not exists public.orders_clients (
   active boolean not null default true, revision integer not null default 1,
   updated_at timestamptz not null default now(), check(length(code) between 1 and 40), check(length(name) between 1 and 160)
 );
+create table if not exists orders_private.client_code_counter (
+  singleton boolean primary key check(singleton),
+  last_code numeric not null check(last_code>=0)
+);
+revoke all on orders_private.client_code_counter from public,anon,authenticated;
+insert into orders_private.client_code_counter(singleton,last_code)
+select true,coalesce(max(case when code~'^[0-9]+$' then code::numeric end),0) from public.orders_clients
+on conflict(singleton) do update set last_code=greatest(client_code_counter.last_code,excluded.last_code);
 create table if not exists public.orders_products (
   id uuid primary key default gen_random_uuid(), code text not null unique, name text not null,
   specification text not null default '', department text not null check(department in ('dry','black','processed')),
@@ -137,6 +145,8 @@ create index if not exists orders_orders_created_by on public.orders_orders(crea
 create index if not exists orders_items_order on public.orders_items(order_id,position);
 create index if not exists orders_items_product on public.orders_items(product_id);
 create index if not exists orders_client_products_product on public.orders_client_products(product_id);
+create index if not exists orders_orders_client on public.orders_orders(client_id);
+create index if not exists orders_orders_delivery on public.orders_orders(delivery_id);
 create index if not exists orders_shipments_order on public.orders_shipments(order_id);
 create index if not exists orders_shipment_item on public.orders_shipment_items(item_id);
 create index if not exists orders_events_order on public.orders_events(order_id,event_no);
@@ -230,6 +240,13 @@ returns jsonb language sql stable security definer set search_path=pg_catalog,pu
   from public.orders_clients c where c.id=p_client_id;
 $$;
 
+create or replace function orders_private.client_in_use(p_client_id uuid)
+returns boolean language sql stable set search_path=pg_catalog,public as $$
+  select exists(select 1 from public.orders_orders where client_id=p_client_id)
+    or exists(select 1 from public.orders_client_deliveries d
+      join public.orders_orders o on o.delivery_id=d.id where d.client_id=p_client_id);
+$$;
+
 create or replace function public.orders_bootstrap(p_worker_id text)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
 begin
@@ -237,6 +254,7 @@ begin
   return jsonb_build_object('canOperate',public.business_can('black_garlic_shipping','operator'),
     'canApprove',orders_private.can_approve(),'canMaster',public.business_can('black_garlic_shipping','admin'),
     'clients',coalesce((select jsonb_agg(to_jsonb(c)||jsonb_build_object(
+      'can_delete',not orders_private.client_in_use(c.id),
       'product_ids',coalesce((select jsonb_agg(cp.product_id order by cp.product_id) from public.orders_client_products cp where cp.client_id=c.id),'[]'),
       'product_packing',coalesce((select jsonb_object_agg(cp.product_id,cp.packing) from public.orders_client_products cp where cp.client_id=c.id and cp.packing is not null),'{}'),
       'deliveries',jsonb_build_array(orders_private.client_destination(c.id))||coalesce((select jsonb_agg(to_jsonb(d) order by d.position,d.id) from public.orders_client_deliveries d where d.client_id=c.id and d.id<>c.id),'[]')) order by length(c.code),c.code) from public.orders_clients c),'[]'),
@@ -678,8 +696,10 @@ begin
       v_code:=c.code;
     else
       -- All client creation paths hold the same transaction lock, so a failed save does not consume a number.
-      select (coalesce(max(case when client.code~'^[0-9]+$' then client.code::numeric end),0)+1)::text
-        into v_code from public.orders_clients client;
+      update orders_private.client_code_counter counter
+        set last_code=greatest(counter.last_code,(select coalesce(max(case when client.code~'^[0-9]+$'
+          then client.code::numeric end),0) from public.orders_clients client))+1
+        where singleton returning last_code::text into v_code;
       v_code:=lpad(v_code,greatest(4,length(v_code)),'0');
     end if;
     v_carrier:=case when p_data?'default_carrier_id' then nullif(p_data->>'default_carrier_id','')::uuid else c.default_carrier_id end;
@@ -826,6 +846,29 @@ begin
   delete from public.orders_product_photos where product_id=p_product_id;
   delete from public.orders_products where id=p_product_id;
   perform orders_private.event(null,p_worker_id,'master',jsonb_build_object('kind','products','id',p_product_id,'action','deleted'));
+  return public.orders_bootstrap(p_worker_id);
+end; $$;
+
+create or replace function public.orders_delete_client(p_worker_id text,p_client_id uuid,p_revision integer)
+returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
+declare v_client public.orders_clients;
+begin
+  perform orders_private.require_user(p_worker_id,'admin');
+  perform pg_advisory_xact_lock(20261121,1);
+  select * into v_client from public.orders_clients where id=p_client_id for update;
+  if not found then raise exception '対象の取引先が見つかりません。取引先一覧を更新してください。'; end if;
+  if v_client.revision is distinct from p_revision then
+    raise exception '取引先が更新されています。開き直してください。' using errcode='40001';
+  end if;
+  if orders_private.client_in_use(p_client_id) then raise exception '注文で使用されている取引先は削除できません。'; end if;
+  if v_client.code~'^[0-9]+$' then
+    update orders_private.client_code_counter set last_code=greatest(last_code,v_client.code::numeric) where singleton;
+  end if;
+  delete from public.orders_client_products where client_id=p_client_id;
+  delete from public.orders_client_deliveries where client_id=p_client_id;
+  delete from public.orders_clients where id=p_client_id;
+  perform orders_private.event(null,p_worker_id,'master',
+    jsonb_build_object('kind','clients','id',p_client_id,'code',v_client.code,'action','deleted'));
   return public.orders_bootstrap(p_worker_id);
 end; $$;
 
@@ -1082,7 +1125,7 @@ do $permissions$
 declare r record;
 begin
   for r in select p.oid::regprocedure signature from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-    where n.nspname='public' and p.proname in ('orders_bootstrap','orders_version','orders_list','orders_detail','orders_attachment','orders_save','orders_decide','orders_approve','orders_progress','orders_ship','orders_void_shipment','orders_save_master','orders_create_entry_master','orders_import_product','orders_import_products','orders_import_clients','orders_product_photo','orders_delete_product','orders_delete_unused_products') loop
+    where n.nspname='public' and p.proname in ('orders_bootstrap','orders_version','orders_list','orders_detail','orders_attachment','orders_save','orders_decide','orders_approve','orders_progress','orders_ship','orders_void_shipment','orders_save_master','orders_create_entry_master','orders_import_product','orders_import_products','orders_import_clients','orders_product_photo','orders_delete_product','orders_delete_client','orders_delete_unused_products') loop
     execute format('revoke all on function %s from public,anon,authenticated',r.signature);
     execute format('grant execute on function %s to anon,authenticated',r.signature);
   end loop;
