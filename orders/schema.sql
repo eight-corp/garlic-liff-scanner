@@ -434,7 +434,7 @@ returns jsonb language plpgsql security definer set search_path=pg_catalog,publi
 declare r public.orders_orders; c public.orders_clients; p public.orders_products; d public.orders_client_deliveries;
   x jsonb; n integer:=0; q numeric; v_id uuid; v_new boolean; v_before jsonb;
   v_delivery_id uuid; v_delivery_name text; v_delivery_address text; v_delivery_phone text; v_ordered_on date;
-  v_department text; v_packing jsonb;
+  v_department text; v_packing jsonb; v_saved_item boolean;
 begin
   perform orders_private.require_user(p_worker_id,'operator');
   if p_order_id is null or p_submit is null or p_header is null or jsonb_typeof(p_header)<>'object'
@@ -490,8 +490,14 @@ begin
     if v_id is null or q is null or q<=0 or q<>round(q,3) or q>99999999999.999 then raise exception '数量は0より大きい数値（小数3桁まで）で入力してください。'; end if;
     if exists(select 1 from public.orders_items where id=v_id and order_id<>p_order_id) then raise exception '明細IDが不正です。'; end if;
     select * into p from public.orders_products where id=(x->>'product_id')::uuid for share;
-    if not found or p.department<>v_department or (not p.active and not exists(select 1 from public.orders_items where order_id=p_order_id and id=v_id and product_id=p.id)) then
+    if not found or p.department<>v_department then
       raise exception '選択したカテゴリの商品を指定してください。';
+    end if;
+    v_saved_item:=not v_new and c.id=r.client_id and exists(
+      select 1 from public.orders_items where order_id=p_order_id and id=v_id and product_id=p.id);
+    if not v_saved_item and (not p.active or p.archived_at is not null or not exists(
+      select 1 from public.orders_client_products where client_id=c.id and product_id=p.id)) then
+      raise exception '取引先に登録されている取扱商品を選択してください。';
     end if;
     n:=n+1;
   end loop;

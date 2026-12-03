@@ -33,7 +33,7 @@ test('progress is sorted by ship date and total order quantity before pagination
   const {db,rpc}=await database();
   try{
     await db.exec(progressSortingDeploymentSql());
-    const s=await seed(rpc);
+    const s=await seed(rpc,{linkBlack:true});
     const save=async(date,quantities)=>{
       const id=crypto.randomUUID();
       await rpc('sales','orders_save',{p_order_id:id,p_revision:0,

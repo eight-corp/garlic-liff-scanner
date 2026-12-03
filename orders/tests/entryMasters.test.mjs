@@ -1,3 +1,4 @@
+import {deploymentSql} from './deployment.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {database,seed} from './database.mjs';
@@ -52,6 +53,8 @@ test('order entry adds new masters only, with isolated destinations and retry sa
     await assert.rejects(add('deliveries',destData),/登録済み/);
     assert.equal((await add('deliveries',destData,destId)).version,withDestination.version);
     await assert.rejects(rpc('admin','orders_save_master',{p_kind:'clients',p_id:clientId,p_revision:client.revision,p_data:client}),/更新されています/);
+    await rpc('admin','orders_save_master',{p_kind:'clients',p_id:clientId,p_revision:updated.revision,
+      p_data:{...updated,product_ids:[productId]}});
     const order=await rpc('sales','orders_save',{p_order_id:s.orderId,p_revision:0,p_submit:false,
       p_header:{...s.header,client_id:clientId,delivery_id:destId},p_items:[{...s.items[0],product_id:productId}]});
     assert.equal(order.header.delivery_name,destData.name);
@@ -59,5 +62,27 @@ test('order entry adds new masters only, with isolated destinations and retry sa
     for(const role of ['anon','authenticated']){
       assert.equal((await db.query("select has_function_privilege($1,'orders_private.save_master(text,text,uuid,integer,jsonb)','EXECUTE') ok",[role])).rows[0].ok,false);
     }
+  }finally{await db.close();}
+});
+
+test('new order lines require a client product link and past lines survive unlinking',async()=>{
+  const {db,rpc}=await database();
+  try{
+    await db.exec(deploymentSql({orderSaveOnly:true}));
+    const s=await seed(rpc);
+    const save=(p_items,p_revision=0,p_header=s.header)=>rpc('sales','orders_save',{
+      p_order_id:s.orderId,p_revision,p_header,p_items
+    });
+    await assert.rejects(save([{...s.items[0],department:'black',product_id:s.black.id}]),/取扱商品/);
+    const order=await save(s.items);
+    await rpc('admin','orders_save_master',{p_kind:'clients',p_id:s.client.id,p_revision:s.client.revision,
+      p_data:{...s.client,product_ids:[]}});
+    const edited=await save(s.items,order.header.revision,{...s.header,notes:'変更'});
+    assert.equal(edited.items[0].product_id,s.product.id);
+    const extra={...s.items[0],id:crypto.randomUUID()};
+    await assert.rejects(save([...s.items,extra],edited.header.revision),/取扱商品/);
+    const boot=await rpc('admin','orders_save_master',{p_kind:'clients',p_id:null,p_revision:0,p_data:{name:'別の取引先'}});
+    const other=boot.clients.find(client=>client.name==='別の取引先');
+    await assert.rejects(save(s.items,edited.header.revision,{...s.header,client_id:other.id,delivery_id:other.id}),/取扱商品/);
   }finally{await db.close();}
 });

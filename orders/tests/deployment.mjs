@@ -7,8 +7,11 @@ function schemaSection(schema,start,end){
   return schema.slice(from,to).trim();
 }
 
-export function deploymentSql(){
-  const schema=readSchema().trim().replace(/^begin;\s*/i,'').replace(/commit;$/i,'');
+export function deploymentSql({orderSaveOnly=false}={}){
+  const source=readSchema();
+  const schema=orderSaveOnly
+    ?schemaSection(source,'create or replace function public.orders_save(','create or replace function orders_private.decide')
+    :source.trim().replace(/^begin;\s*/i,'').replace(/commit;$/i,'');
   return `begin;
 set local lock_timeout='5s';
 set local statement_timeout='90s';
@@ -135,6 +138,6 @@ select 'Order shipment totals applied' as result,
 }
 
 if(process.argv[2]){
-  const generate={office:officeDeploymentSql,progress:progressFiltersDeploymentSql,categories:lineCategoriesDeploymentSql,sorting:progressSortingDeploymentSql,shippedTotal:shippedTotalDeploymentSql}[process.argv[3]]||deploymentSql;
+  const generate={office:officeDeploymentSql,progress:progressFiltersDeploymentSql,categories:lineCategoriesDeploymentSql,sorting:progressSortingDeploymentSql,shippedTotal:shippedTotalDeploymentSql,inputTabs:()=>deploymentSql({orderSaveOnly:true})}[process.argv[3]]||deploymentSql;
   fs.writeFileSync(process.argv[2],generate());
 }

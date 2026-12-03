@@ -6,7 +6,7 @@ import {lineCategoriesDeploymentSql,shippedTotalDeploymentSql} from './deploymen
 test('mixed product categories are not stored on the order and work in lists, updates and split shipments',async()=>{
   const {db,rpc}=await database();
   try{
-    const s=await seed(rpc);
+    const s=await seed(rpc,{linkBlack:true});
     const legacy=await rpc('sales','orders_save',{p_order_id:s.orderId,p_revision:0,p_header:s.header,p_items:s.items});
     await db.query("update orders_orders set department='dry' where id=$1",[s.orderId]);
     await db.exec('alter table orders_orders alter column department set not null');

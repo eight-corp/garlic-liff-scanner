@@ -55,6 +55,17 @@ try {
       const order=sales.locator('#order-dialog');
       assert.equal(await entry.getByLabel('数量',{exact:true}).evaluate(el=>getComputedStyle(el).fontSize),'17px');
       assert.equal(await entry.getByLabel('出荷希望日',{exact:true}).inputValue(),databaseDay);
+      const date=entry.getByLabel('出荷希望日',{exact:true});
+      await date.evaluate(input=>{input.dataset.opens='0';input.showPicker=()=>input.dataset.opens=String(Number(input.dataset.opens)+1);});
+      await date.click({position:{x:8,y:12}});
+      await date.click({position:{x:(await date.boundingBox()).width-12,y:12}});
+      await entry.locator('[data-order-date]').click({position:{x:8,y:8}});
+      assert.equal(await date.getAttribute('data-opens'),'3');
+      await date.evaluate(input=>{delete input.showPicker;});
+      await sales.getByRole('button',{name:'配送業者一覧',exact:true}).click();
+      await sales.getByRole('heading',{name:'配送業者一覧',exact:true}).waitFor();
+      assert.deepEqual(await sales.locator('.main-nav [aria-current=page]').allTextContents(),['配送業者一覧']);
+      await sales.getByRole('button',{name:'注文入力',exact:true}).click();
       assert.equal(await entry.locator('[name=ordered_on], [name=carrier_id]').count(),0);
       assert.deepEqual(await entry.locator('.draft-table th').allTextContents(),['カテゴリ','品名','数量','入数','合計数','']);
       assert.equal(await entry.locator('.form-grid').getByLabel('カテゴリ',{exact:true}).count(),0);
@@ -92,7 +103,21 @@ try {
       await picker.getByRole('button',{name:'追加して選択'}).click();
       await picker.waitFor({state:'hidden'});
       assert.equal(await entry.locator('select[name=delivery_id] option:checked').textContent(),'弘前倉庫');
-      await entry.getByRole('button',{name:'商品を検索・追加',exact:true}).click();
+      assert.equal(await entry.getByLabel('品名',{exact:true}).isDisabled(),true);
+      await entry.getByRole('button',{name:'商品を検索',exact:true}).click();
+      await picker.getByText('該当する候補はありません').waitFor();
+      assert.equal(await picker.getByRole('button',{name:'商品を新規追加',exact:true}).count(),0);
+      await picker.getByRole('button',{name:'閉じる',exact:true}).click();
+      const masters=await rpc('admin','orders_save_master',{p_kind:'products',p_id:null,p_revision:0,
+        p_data:{name:'新規大袋',department:'dry'}});
+      const quickProduct=masters.products.find(p=>p.name==='新規大袋');
+      const latestQuickClient=masters.clients.find(c=>c.id===quickClient.id);
+      await rpc('admin','orders_save_master',{p_kind:'clients',p_id:quickClient.id,p_revision:latestQuickClient.revision,
+        p_data:{...latestQuickClient,product_ids:[s.product.id,quickProduct.id],product_packing:{[quickProduct.id]:{pack_size:12}}}});
+      const quickRefresh=sales.waitForResponse(response=>response.url().endsWith('/rpc/orders_bootstrap'));
+      await sales.getByRole('button',{name:'再読み込み',exact:true}).click();
+      await (await quickRefresh).finished();
+      await entry.getByRole('button',{name:'商品を検索',exact:true}).click();
       await picker.getByRole('searchbox').fill('黒にんにく');
       assert.equal(await picker.locator('.choice-results button').count(),0,'Other categories cannot be selected');
       await picker.getByRole('searchbox').fill('乾燥 １ｋｇ');
@@ -103,20 +128,10 @@ try {
       assert.equal(await entry.locator('[data-pack-size]').innerText(),'未設定');
       assert.equal(await entry.locator('[data-line-total]').innerText(),'—');
       assert.equal(await entry.locator('[data-pack-total]').innerText(),'未確定');
-      await entry.getByRole('button',{name:'商品を検索・追加',exact:true}).click();
+      await entry.getByRole('button',{name:'商品を検索',exact:true}).click();
       await picker.getByRole('searchbox').fill('新規大袋');
-      await picker.getByRole('button',{name:'商品を新規追加',exact:true}).click();
-      assert.equal(await picker.getByLabel('入数',{exact:true}).inputValue(),'');
-      if(artifacts)await sales.screenshot({path:path.join(artifacts,`orders-product-add-${width}.png`)});
-      await picker.getByRole('button',{name:'追加して選択'}).click();
-      await picker.waitFor({state:'hidden'});
-      const afterCreate=await rpc('sales','orders_bootstrap');
-      const quickProduct=afterCreate.products.find(p=>p.name==='新規大袋');
+      await picker.locator('.choice-results button').click();
       assert.equal(await entry.getByLabel('品名',{exact:true}).inputValue(),quickProduct.id);
-      assert.equal(quickProduct.pack_size,null);
-      const latestQuickClient=afterCreate.clients.find(c=>c.id===quickClient.id);
-      await rpc('admin','orders_save_master',{p_kind:'clients',p_id:quickClient.id,p_revision:latestQuickClient.revision,
-        p_data:{...latestQuickClient,product_ids:[quickProduct.id],product_packing:{[quickProduct.id]:{pack_size:12}}}});
       await entry.locator('[data-pack-size]').filter({hasText:/^12$/}).waitFor();
       assert.equal(await entry.getByLabel('数量',{exact:true}).inputValue(),'7');
       assert.equal(await entry.locator('[data-pack-size]').innerText(),'12');
@@ -136,6 +151,9 @@ try {
       await entry.getByRole('button',{name:'明細を削除',exact:true}).nth(1).click();
       assert.equal(await entry.locator('[data-pack-total]').innerText(),'84');
       assert.equal(await entry.getByLabel('備考',{exact:true}).inputValue(),'追加中も保持');
+      await entry.getByLabel('取引先名',{exact:true}).selectOption(emptyClient.id);
+      assert.equal(await entry.getByLabel('品名',{exact:true}).inputValue(),'');
+      assert.equal(await entry.getByLabel('品名',{exact:true}).isDisabled(),true);
       assert.equal((await rpc('sales','orders_list')).total,0,'Creating masters does not submit the order');
       sales.once('dialog',dialog=>dialog.accept());
       await entry.getByRole('button',{name:'クリア',exact:true}).click();
@@ -190,7 +208,7 @@ try {
       assert.equal(await entry.getByLabel('取引先名',{exact:true}).inputValue(),'');
       await sales.getByRole('button',{name:'注文検索',exact:true}).click();
       const office=await pageFor('office');
-      assert.deepEqual(await office.locator('.main-nav button').allTextContents(),['注文入力','進捗一覧','注文検索','マスタ']);
+      assert.deepEqual(await office.locator('.main-nav button').allTextContents(),['注文入力','進捗一覧','注文検索','商品一覧','取引先一覧','配送業者一覧']);
       await office.getByRole('button',{name:'進捗一覧',exact:true}).click();
       await office.getByRole('heading',{name:'進捗一覧',exact:true}).waitFor();
       assert.deepEqual(await office.locator('.list-table thead th span').allTextContents(),['状態','取引先','納品先','出荷希望日','商品名','合計数量','更新日時']);
@@ -280,7 +298,7 @@ try {
       await viewer.locator('#order-dialog').waitFor();
       assert.equal(await viewer.locator('#order-dialog').getByRole('button',{name:'出荷を登録',exact:true}).count(),0);
       const admin=await pageFor('admin');
-      await admin.getByRole('button',{name:'マスタ',exact:true}).click();
+      await admin.getByRole('button',{name:'商品一覧',exact:true}).click();
       await admin.getByRole('button',{name:'梱包早見表から取込',exact:true}).click();
       const key='8'.repeat(64);
       const importedName='早見表の試験商品';
@@ -370,7 +388,6 @@ try {
       await registerProduct(6,'band',{name:'にんにく2Lサイズ(1玉入)',case_format:'',pack_size:null,photo_data:'/9j/AA=='});
       await registerProduct(6,'band',{name:'にんにく2Lサイズ(1玉入)',case_format:'12P×10ネット',pack_size:10});
       await admin.reload();
-      await admin.getByRole('button',{name:'マスタ',exact:true}).click();
       await admin.getByRole('button',{name:'商品一覧',exact:true}).click();
       const repeated=admin.locator('.master-table tbody tr').filter({hasText:/試験用】?(?:ニンニク|にんにく)/});
       assert.equal(await repeated.count(),5);
@@ -522,6 +539,12 @@ try {
       office.once('dialog',dialog=>dialog.accept());
       await officeOrder.getByRole('button',{name:'注文を閉じる',exact:true}).click();
       await office.getByRole('button',{name:'注文入力',exact:true}).click();
+      const officeClient=(await rpc('admin','orders_bootstrap')).clients.find(c=>c.id===s.client.id);
+      await rpc('admin','orders_save_master',{p_kind:'clients',p_id:officeClient.id,p_revision:officeClient.revision,
+        p_data:{...officeClient,product_ids:[s.product.id,s.black.id]}});
+      const officeRefresh=office.waitForResponse(response=>response.url().endsWith('/rpc/orders_bootstrap'));
+      await office.getByRole('button',{name:'再読み込み',exact:true}).click();
+      await (await officeRefresh).finished();
       const officeEntry=office.locator('#entry-form');
       await officeEntry.getByLabel('取引先名',{exact:true}).selectOption(s.client.id);
       await officeEntry.getByLabel('品名',{exact:true}).selectOption(s.product.id);
@@ -531,7 +554,7 @@ try {
       assert.equal(await officeEntry.getByLabel('品名',{exact:true}).first().inputValue(),s.product.id);
       assert.equal(await officeEntry.getByLabel('数量',{exact:true}).nth(1).inputValue(),'15');
       assert.equal(await officeEntry.getByLabel('品名',{exact:true}).nth(1).locator('option').filter({hasText:'乾燥にんにく'}).count(),0);
-      await officeEntry.getByRole('button',{name:'商品を検索・追加',exact:true}).nth(1).click();
+      await officeEntry.getByRole('button',{name:'商品を検索',exact:true}).nth(1).click();
       await approval.getByRole('searchbox').fill('黒にんにく');
       await approval.locator('.choice-results button').getByText('黒にんにく',{exact:true}).click();
       assert.equal(await officeEntry.getByLabel('品名',{exact:true}).nth(1).inputValue(),s.black.id);
@@ -628,7 +651,6 @@ try {
       await menu.getByRole('searchbox').press('Escape');
       assert.equal((await rpc('admin','orders_bootstrap')).canApprove,false,'Master admin does not inherit approval');
       await viewer.getByRole('button',{name:'注文を閉じる',exact:true}).click();
-      await viewer.getByRole('button',{name:'マスタ',exact:true}).click();
       await viewer.getByRole('button',{name:'商品一覧',exact:true}).click();
       const bulkButton={name:'未使用商品を一括削除',exact:true};
       assert.equal(await viewer.getByRole('button',bulkButton).count(),0);

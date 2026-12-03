@@ -21,7 +21,7 @@ test('packing imports preserve photos, leave classification open, and keep exist
     assert.deepEqual(product.packing_limits,{outer_box:[6],band:[3]});
     assert.equal(await rpc('viewer','orders_product_photo',{p_product_id:product.id}),input.p_photo);
     assert.equal((await db.query("select has_table_privilege('anon','orders_product_photos','select') allowed")).rows[0].allowed,false);
-    assert.deepEqual(boot.clients[0].product_ids,[]);
+    assert.deepEqual(boot.clients[0].product_ids,[s.product.id]);
     const save=(row,change)=>rpc('admin','orders_save_master',{p_kind:'products',p_id:row.id,p_revision:row.revision,p_data:{...row,...change}});
     boot=await save(product,{department:'black',packing_method:'band'});
     assert.equal(boot.products.find(row=>row.id===product.id).department,'black');
@@ -304,6 +304,8 @@ test('optional JAN and band box counts preserve order snapshots and master prote
     boot=await rpc('admin','orders_save_master',{p_kind:'products',p_id:product.id,p_revision:product.revision,p_data:{...legacy,name:'旧クライアント編集'}});
     product=boot.products.find(p=>p.id===product.id);
     assert.equal(product.band_box_count,band_box_count);assert.equal(product.notes,notes);
+    await rpc('admin','orders_save_master',{p_kind:'clients',p_id:s.client.id,p_revision:s.client.revision,
+      p_data:{...s.client,product_ids:[s.product.id,product.id]}});
     const items=[{id:crypto.randomUUID(),product_id:product.id,quantity:48}];
     const order=await rpc('sales','orders_save',{p_order_id:s.orderId,p_revision:0,p_header:s.header,p_items:items,p_submit:true});
     assert.equal(order.items[0].product_code,'');assert.equal(order.items[0].quantity,48);
