@@ -1,0 +1,94 @@
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { createRequire } = require('node:module');
+const path = require('node:path');
+const test = require('node:test');
+
+const requireDependency = createRequire(path.join(__dirname, '../orders/package.json'));
+const { PGlite } = requireDependency(process.env.PGLITE_PACKAGE || '@electric-sql/pglite');
+const sql = name => readFileSync(path.join(__dirname, '../supabase', name), 'utf8');
+
+test('the migration preserves stock and supports levels four and five with the existing roles and stacking rules', async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`create role anon; create role authenticated; create schema business_private;
+      create table business_private.users(worker_id text primary key, system_admin boolean, enabled boolean, pin_hash text);
+      create table business_private.permissions(worker_id text, app_id text, role text);
+      create table business_private.apps(app_id text, migrated boolean);
+      create table business_private.audit(action text, detail jsonb);
+      insert into business_private.users values ('W001', true, true, 'test'), ('W002', false, true, 'test');
+      insert into business_private.permissions values ('W001','garlic_fridge','admin'), ('W002','garlic_fridge','operator');
+      insert into business_private.apps values ('garlic_fridge', false);
+      create function public.business_can(app text, required text) returns boolean language sql as $$
+        select exists(select 1 from business_private.permissions where app_id=app
+          and worker_id=current_setting('fixture.actor',true) and (role='admin' or required<>'admin'));
+      $$;
+      create function business_private.require_app(app text, required text, worker text) returns void language plpgsql as $$
+        begin
+          if worker is distinct from current_setting('fixture.actor',true) or not public.business_can(app,required) then
+            raise exception 'Permission denied' using errcode='42501';
+          end if;
+        end;
+      $$;`);
+    await db.exec(sql('schema.sql').replace('create extension if not exists pgcrypto;', '')
+      .replace(/(max_levels|level_no) between 1 and 5/g, '$1 between 1 and 3'));
+    await db.exec(sql('rpc.sql').replace('v_max_levels > 5', 'v_max_levels > 3').replace('最大段数は1〜5', '最大段数は1〜3'));
+    await db.exec(sql('common-users-002-fridge.sql'));
+
+    const as = (actor, query, params) => db.transaction(async tx => {
+      await tx.exec(`set local role anon; set local request.jwt.claims = '{"role":"anon"}';`);
+      await tx.query(`select set_config('fixture.actor',$1,true)`, [actor]);
+      return tx.query(query, params);
+    });
+    const coolerRows = maxLevel => JSON.stringify([
+      { coolerId: 'COLD-A', coolerName: '1号冷蔵庫', maxLevel, rowCount: 4, colCount: 5, active: true },
+      { coolerId: 'COLD-B', coolerName: '2号冷蔵庫', maxLevel: 2, rowCount: 3, colCount: 4, active: true }
+    ]);
+    const saveCoolers = (actor, maxLevel) => as(actor, 'select public.save_coolers($1,$2)', [actor, coolerRows(maxLevel)]);
+    const inbound = level => as('W002', 'select public.record_inbound($1,$2,$3,$4)', ['W002', `P${level}`, `COLD-A-${level}-R01-C01`, '']);
+    const outbound = level => as('W002', 'select public.record_outbound($1,$2,$3)', ['W002', `P${level}`, '']);
+    const setGrid = level => as('W001', 'select public.save_location_grid($1,$2,$3,$4)', ['W001', 'COLD-A', level,
+      JSON.stringify([{row: 1, col: 1, available: true}, {row: 1, col: 2, available: false}])]);
+
+    await db.exec(`insert into public.pallets(pallet_no,crop_year,serial_no)
+      select 'P'||n, 2026, n from generate_series(1,5) as g(n)`);
+    await inbound(1);
+    await assert.rejects(saveCoolers('W001', 5), /最大段数は1〜3/);
+    const read = table => db.query(`select * from public.${table} order by 1`);
+    const tables = ['coolers', 'locations', 'pallets', 'placements'];
+    const before = await Promise.all(tables.map(read));
+    const wrapper = () => db.query(`select pg_get_functiondef('public.save_coolers(text,jsonb)'::regprocedure) as definition`);
+    const beforeWrapper = await wrapper();
+
+    await db.exec(sql('allow-five-fridge-levels.sql'));
+    assert.deepEqual(await Promise.all(tables.map(read)), before);
+    assert.deepEqual(await wrapper(), beforeWrapper);
+    await assert.rejects(saveCoolers('W002', 5), { code: '42501' });
+    await assert.rejects(saveCoolers('W001', 0), /最大段数は1〜5/);
+    await assert.rejects(saveCoolers('W001', 6), /最大段数は1〜5/);
+    await assert.rejects(db.query(`update public.coolers set max_levels=6 where cooler_id='COLD-A'`), { code: '23514' });
+    await assert.rejects(db.query(`insert into public.locations(location_id,cooler_id,level_no,row_no,col_no)
+      values ('six','COLD-A',6,1,1)`), { code: '23514' });
+    await assert.rejects(setGrid(4), /冷蔵庫の最大段数/);
+    await saveCoolers('W001', 4);
+    await setGrid(4);
+    await assert.rejects(setGrid(5), /冷蔵庫の最大段数/);
+    await saveCoolers('W001', 5);
+    await setGrid(4);
+    await assert.rejects(setGrid(6), /冷蔵庫の最大段数/);
+    assert.deepEqual((await db.query(`select level_no, usable from public.locations
+      where cooler_id='COLD-A' and level_no>3 order by level_no, col_no`)).rows,
+    [{ level_no: 4, usable: true }, { level_no: 4, usable: false },
+      { level_no: 5, usable: true }, { level_no: 5, usable: false }]);
+
+    await assert.rejects(inbound(4), /4段目.*3段目にパレットが必要/);
+    await assert.rejects(inbound(5), /5段目.*4段目にパレットが必要/);
+    for (const level of [2, 3, 4, 5]) await inbound(level);
+    await assert.rejects(outbound(4), /4段目.*5段目を先に空けて/);
+    await outbound(5);
+    await outbound(4);
+    assert.equal((await read('placements')).rows.length, 3);
+  } finally {
+    await db.close();
+  }
+});

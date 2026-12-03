@@ -4348,7 +4348,7 @@
       return `<tr>
         <td><input data-field="coolerId" value="${esc(row.coolerId || '')}"></td>
         <td><input data-field="coolerName" value="${esc(row.coolerName || '')}"></td>
-        <td><input data-field="maxLevel" inputmode="numeric" value="${esc(row.maxLevel || 1)}"></td>
+        <td><select data-field="maxLevel" aria-label="最大段数">${[1, 2, 3, 4, 5].map(level => `<option value="${level}" ${level === Number(row.maxLevel || 1) ? 'selected' : ''}>${level}</option>`).join('')}</select></td>
         <td><input data-field="rowCount" inputmode="numeric" value="${esc(row.rowCount || 1)}"></td>
         <td><input data-field="colCount" inputmode="numeric" value="${esc(row.colCount || 1)}"></td>
         <td><input data-field="active" type="checkbox" ${row.active !== false ? 'checked' : ''}></td>

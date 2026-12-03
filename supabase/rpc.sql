@@ -731,8 +731,8 @@ begin
       then (v_row->>'colCount')::integer else 1 end;
     v_active := coalesce((v_row->>'active')::boolean, true);
 
-    if v_max_levels < 1 or v_max_levels > 3 then
-      raise exception '最大段数は1〜3で入力してください: %', v_id;
+    if v_max_levels < 1 or v_max_levels > 5 then
+      raise exception '最大段数は1〜5で入力してください: %', v_id;
     end if;
     if v_row_count < 1 or v_row_count > 30 or v_col_count < 1 or v_col_count > 30 then
       raise exception '行数・列数は1〜30で入力してください: %', v_id;

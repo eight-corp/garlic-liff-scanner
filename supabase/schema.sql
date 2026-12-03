@@ -37,7 +37,7 @@ create table if not exists public.standards (
 create table if not exists public.coolers (
   cooler_id text primary key,
   cooler_name text not null,
-  max_levels integer not null check (max_levels between 1 and 3),
+  max_levels integer not null check (max_levels between 1 and 5),
   row_count integer not null check (row_count between 1 and 30),
   col_count integer not null check (col_count between 1 and 30),
   active boolean not null default true,
@@ -48,7 +48,7 @@ create table if not exists public.coolers (
 create table if not exists public.locations (
   location_id text primary key,
   cooler_id text not null references public.coolers(cooler_id) on delete cascade,
-  level_no integer not null check (level_no between 1 and 3),
+  level_no integer not null check (level_no between 1 and 5),
   row_no integer not null check (row_no between 1 and 30),
   col_no integer not null check (col_no between 1 and 30),
   display_name text not null default '',
