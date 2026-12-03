@@ -20,10 +20,10 @@ test('orders follow approval, progress and partial shipment rules without changi
       await assert.rejects(rpc('sales','orders_bootstrap',{p_worker_id:'office'}),/権限/)
       await assert.rejects(save('viewer'),/権限/)
     })
-    await t.test('department validation, owner checks and concurrent edit protection are atomic',async()=>{
+    await t.test('client product validation, owner checks and concurrent edit protection are atomic',async()=>{
       detail=await save()
       const before=await snapshot()
-      await assert.rejects(save('sales',{p_items:[{...s.items[0],product_id:s.black.id}]}),/カテゴリ/)
+      await assert.rejects(save('sales',{p_items:[{...s.items[0],product_id:s.black.id}]}),/取扱商品/)
       await assert.rejects(save('other'),/登録担当者/)
       await assert.rejects(save('sales',{p_revision:0}),/更新/)
       await assert.rejects(save('sales',{p_items:[{...s.items[0],quantity:0}]}),/数量/)

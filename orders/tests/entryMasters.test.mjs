@@ -68,7 +68,7 @@ test('order entry adds new masters only, with isolated destinations and retry sa
 test('new order lines require a client product link and past lines survive unlinking',async()=>{
   const {db,rpc}=await database();
   try{
-    await db.exec(deploymentSql({orderSaveOnly:true}));
+    await db.exec(deploymentSql({orderSaveOnly:true,includeProductMaster:true}));
     const s=await seed(rpc);
     const save=(p_items,p_revision=0,p_header=s.header)=>rpc('sales','orders_save',{
       p_order_id:s.orderId,p_revision,p_header,p_items
@@ -84,5 +84,16 @@ test('new order lines require a client product link and past lines survive unlin
     const boot=await rpc('admin','orders_save_master',{p_kind:'clients',p_id:null,p_revision:0,p_data:{name:'別の取引先'}});
     const other=boot.clients.find(client=>client.name==='別の取引先');
     await assert.rejects(save(s.items,edited.header.revision,{...s.header,client_id:other.id,delivery_id:other.id}),/取扱商品/);
+    const withProduct=await rpc('admin','orders_save_master',{p_kind:'products',p_id:null,p_revision:0,
+      p_data:{name:'分類前の商品',department:'unclassified'}});
+    const product=withProduct.products.find(row=>row.name==='分類前の商品');
+    const client=withProduct.clients.find(row=>row.id===s.client.id);
+    await rpc('admin','orders_save_master',{p_kind:'clients',p_id:client.id,p_revision:client.revision,
+      p_data:{...client,product_ids:[product.id]}});
+    const mixed=await save([...s.items,{...extra,product_id:product.id}],edited.header.revision);
+    assert.deepEqual(mixed.items.map(item=>item.department),['dry','unclassified']);
+    const renamed=await rpc('admin','orders_save_master',{p_kind:'products',p_id:product.id,p_revision:product.revision,
+      p_data:{...product,name:'名称変更'}});
+    assert.equal(renamed.products.find(row=>row.id===product.id).name,'名称変更');
   }finally{await db.close();}
 });

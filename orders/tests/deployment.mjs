@@ -7,7 +7,7 @@ function schemaSection(schema,start,end){
   return schema.slice(from,to).trim();
 }
 
-export function deploymentSql({orderSaveOnly=false}={}){
+export function deploymentSql({orderSaveOnly=false,includeProductMaster=false}={}){
   const source=readSchema();
   const schema=orderSaveOnly
     ?schemaSection(source,'create or replace function public.orders_save(','create or replace function orders_private.decide')
@@ -32,6 +32,7 @@ begin
   end loop;
 end; $guard$;
 ${schema}
+${orderSaveOnly&&includeProductMaster?schemaSection(source,'create or replace function orders_private.save_master(','create or replace function orders_private.decode_product_photo'):''}
 do $verify$
 declare r record; n bigint; h text; filter_sql text;
 begin
@@ -138,6 +139,6 @@ select 'Order shipment totals applied' as result,
 }
 
 if(process.argv[2]){
-  const generate={office:officeDeploymentSql,progress:progressFiltersDeploymentSql,categories:lineCategoriesDeploymentSql,sorting:progressSortingDeploymentSql,shippedTotal:shippedTotalDeploymentSql,inputTabs:()=>deploymentSql({orderSaveOnly:true})}[process.argv[3]]||deploymentSql;
+  const generate={office:officeDeploymentSql,progress:progressFiltersDeploymentSql,categories:lineCategoriesDeploymentSql,sorting:progressSortingDeploymentSql,shippedTotal:shippedTotalDeploymentSql,inputTabs:()=>deploymentSql({orderSaveOnly:true}),productCategory:()=>deploymentSql({orderSaveOnly:true,includeProductMaster:true})}[process.argv[3]]||deploymentSql;
   fs.writeFileSync(process.argv[2],generate());
 }

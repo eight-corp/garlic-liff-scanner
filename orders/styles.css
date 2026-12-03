@@ -36,7 +36,7 @@
 @media(max-width:760px){
   .draft-table tr{grid-template-columns:minmax(0,1.1fr) minmax(0,.8fr) minmax(0,1fr) 40px;align-items:end}
   .draft-table .draft-category,.draft-table .draft-product{grid-column:1/-1}
-  .draft-table .draft-category select{margin-top:4px}
+  .draft-table .draft-category [data-item-category]{margin-inline-start:8px}
   .draft-table .draft-product .choice-field{margin-top:4px}
   .draft-table .quantity-cell,.draft-table .pack-cell{display:grid;gap:4px;text-align:left;align-self:stretch;align-content:start}
   .draft-table .pack-cell{grid-template-rows:auto minmax(37px,auto);align-items:center}

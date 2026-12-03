@@ -19,10 +19,8 @@ test('mixed product categories are not stored on the order and work in lists, up
     const {department,...header}=s.header,id=crypto.randomUUID();
     const items=[{...s.items[0],id:crypto.randomUUID(),department:'dry'},{id:crypto.randomUUID(),product_id:s.black.id,department:'black',quantity:6}];
     const save=(p_items,p_revision=0,p_submit=false)=>rpc('sales','orders_save',{p_order_id:id,p_revision,p_header:header,p_items,p_submit});
-    await assert.rejects(save([items[0],{...items[1],department:'dry'}]),/カテゴリ/);
-    await assert.rejects(save([items[0],{...items[1],department:undefined}]),/カテゴリ/);
     assert.equal((await rpc('viewer','orders_list')).total,1);
-    let mixed=await save(items);
+    let mixed=await save([{...items[0],department:undefined},{...items[1],department:'dry'}]);
     assert.deepEqual(mixed.items.map(i=>i.department),['dry','black']);
     assert.deepEqual(mixed.header.departments,['dry','black']);
     assert.equal((await db.query('select department from orders_orders where id=$1',[id])).rows[0].department,null);
