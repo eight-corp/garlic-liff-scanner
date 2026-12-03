@@ -224,6 +224,11 @@ def packing_variants(sources, customer_packing):
     if unknown in variants and len(variants) == 2:
         missing = variants.pop(unknown)
         next(iter(variants.values()))['sources'].extend(missing['sources'])
+    for variant in variants.values():
+        limits = sorted({limit for source in variant['sources']
+                         for limit in customer_packing[source]['parcel_case_limit_candidates']})
+        variant['parcel_case_limit'] = limits[0] if len(limits) == 1 else None
+        variant['parcel_case_limit_candidates'] = limits
     return sorted(variants.items(), key=lambda entry: (
         entry[0][0] is None, entry[0][0] or 0, not entry[0][1], entry[0][1]))
 

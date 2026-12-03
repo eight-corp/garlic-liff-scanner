@@ -307,7 +307,7 @@ try {
       const importedName='早見表の試験商品';
       const importFile={name:'packing.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({
         version:1,photos:{},products:[
-          {key,name:importedName,case_format:'100g×24袋',pack_size:24,photo:null,limits:[2,3],sources:['試験!G5']},
+          {key,name:importedName,case_format:'100g×24袋',pack_size:24,parcel_case_limit:6,parcel_case_limit_candidates:[6],photo:null,sources:['試験!G5']},
           {key:'9'.repeat(64),name:'AAA 確認候補',photo:null,sources:['試験!G15']},
         ],
       }))};
@@ -316,11 +316,13 @@ try {
       await importedRow.waitFor();
       assert.deepEqual(await admin.locator('#packing-import-form tbody tr td:nth-child(3)').allTextContents(),['AAA 確認候補',importedName]);
       assert.match(await importedRow.innerText(),/100g×24袋/);
+      assert.match(await importedRow.innerText(),/6ケース/);
       assert.doesNotMatch(await importedRow.innerText(),/上限候補/);
       await importedRow.getByRole('checkbox').check();
       await admin.getByRole('button',{name:'選択した商品を登録',exact:true}).click();
       await admin.locator('.master-table').getByText(importedName,{exact:true}).waitFor();
-      assert.equal((await rpc('admin','orders_bootstrap')).products.find(p=>p.import_key===key).pack_size,24);
+      const imported=(await rpc('admin','orders_bootstrap')).products.find(p=>p.import_key===key);
+      assert.deepEqual([imported.pack_size,imported.parcel_case_limit,imported.packing_method],[24,6,null]);
       await admin.locator('#packing-import-form').getByRole('button',{name:'閉じる',exact:true}).click();
       await admin.getByRole('button',{name:'梱包早見表から取込',exact:true}).click();
       const newerImport=JSON.parse(importFile.buffer.toString());

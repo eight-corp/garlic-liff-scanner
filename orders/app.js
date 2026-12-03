@@ -477,6 +477,9 @@ async function loadProductImport(file){
         ||(row.photo!==null&&(!hash.test(row.photo)||!Object.hasOwn(parsed.photos,row.photo)))
         ||(row.photo_edition!=null&&!['新','旧'].includes(row.photo_edition))
         ||(row.pack_size!=null&&(!Number.isInteger(row.pack_size)||row.pack_size<1||row.pack_size>999999))
+        ||(row.parcel_case_limit!=null&&(!Number.isInteger(row.parcel_case_limit)||row.parcel_case_limit<1||row.parcel_case_limit>999999))
+        ||(row.parcel_case_limit_candidates!==undefined&&(!Array.isArray(row.parcel_case_limit_candidates)
+          ||row.parcel_case_limit_candidates.some(limit=>!Number.isInteger(limit)||limit<1||limit>999999)))
         ||(row.case_format!==undefined&&(typeof row.case_format!=='string'||row.case_format.length>200))
         ||(row.legacy_keys!==undefined&&(!Array.isArray(row.legacy_keys)||row.legacy_keys.some(key=>typeof key!=='string'||!hash.test(key))))
         ||!Array.isArray(row.sources)||!row.sources.every(source=>typeof source==='string')
@@ -500,15 +503,17 @@ function renderProductImport(){
   actionDialog('商品取込プレビュー',`<p>取込済み ${productImport.products.length-rows.length}件、未登録候補 ${rows.length}件。商品は「未分類」で登録されます。</p>
     <form id="packing-import-form">
       <div class="table-wrap packing-import-wrap"><table class="packing-import-table">
-        <thead><tr><th>登録</th><th>写真</th><th>商品名</th><th>入数</th><th>1ケースの荷姿</th><th>確認事項</th></tr></thead>
+        <thead><tr><th>登録</th><th>写真</th><th>商品名</th><th>入数</th><th>ケース内の荷姿</th><th>1個口の上限</th><th>確認事項</th></tr></thead>
         <tbody>${rows.map(row=>{
           const issues=[];
           if(row.photo_edition)issues.push(row.photo_edition);
           if(!row.photo)issues.push('写真を特定できません');
           if(existingNames.has(productNameKey(row.name)))issues.push('同名の商品が登録済み');
+          if(row.parcel_case_limit_candidates?.length>1)issues.push('1個口の上限に複数の記載があります');
           return `<tr><td><input type="checkbox" name="products" value="${row.key}" aria-label="${esc(row.name)}を登録"></td>
             <td>${row.photo?`<button type="button" class="secondary packing-thumb" data-action="import-product-photo" data-photo="${row.photo}" aria-label="${esc(row.name)}の取込写真を表示"><img loading="lazy" src="${importPhotoUrl(row.photo)}" alt=""></button>`:'—'}</td>
             <td>${esc(row.name)}</td><td>${row.pack_size==null?'—':number(row.pack_size)}</td><td>${esc(row.case_format||'—')}</td>
+            <td>${row.parcel_case_limit==null?'—':number(row.parcel_case_limit)+'ケース'}</td>
             <td>${esc(issues.join('、'))}<details><summary>早見表の参照元（${row.sources.length}件）</summary><small>${esc(row.sources.join('、'))}</small></details></td></tr>`;
         }).join('')}</tbody></table></div>
       <p id="packing-import-progress" role="status" hidden></p>
@@ -544,7 +549,8 @@ async function saveProductImport(form,all){
     try {
       for(const row of selected){
         const request={key:row.key,data:{name:row.name,photo_edition:row.photo_edition??null,
-          pack_size:row.pack_size??null,case_format:row.case_format??'',legacy_keys:row.legacy_keys||[]},
+          pack_size:row.pack_size??null,case_format:row.case_format??'',
+          parcel_case_limit:row.parcel_case_limit??null,legacy_keys:row.legacy_keys||[]},
           photo:row.photo?productImport.photos[row.photo]:null};
         const bytes=encoder.encode(JSON.stringify(request)).length;
         if(batch.length&&(batch.length===20||batchBytes+bytes>1_500_000))await sendBatch();
