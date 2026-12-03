@@ -71,6 +71,13 @@
   .ship-table .quantity-input{width:100%;padding-inline:5px}
 }
 .master-table.products { min-width: 840px; }
+.master-table.clients { min-width: 600px; }
+.delivery-editor .delivery-row { grid-template-columns: minmax(0,1fr) auto; align-items: end; }
+.product-choice-list details { margin: 0 4px 12px 30px; }
+.product-choice-list summary { cursor: pointer; }
+.client-packing-values { margin: 8px 0 0; gap: 12px 24px; }
+.client-packing-values dt { color: var(--muted); font-size: 14px; }
+.client-packing-values dd { margin: 0; overflow-wrap: anywhere; }
 .master-table.products td:nth-child(5) { max-width: 300px; white-space: pre-wrap; }
 .master-table.products td:nth-child(7) { max-width: 300px; white-space: pre-wrap; }
 .master-table.products td:nth-child(8) { min-width: 72px; }

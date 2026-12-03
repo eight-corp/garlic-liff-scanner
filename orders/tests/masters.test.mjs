@@ -48,6 +48,35 @@ test('packing imports preserve photos, leave classification open, and keep exist
   }finally{await db.close();}
 });
 
+test('workbook client import keeps independent product settings and is safe to repeat',async()=>{
+  const {db,rpc}=await database();
+  try{
+    const importProduct=key=>rpc('admin','orders_import_product',{p_key:key,p_data:{name:'共通商品',pack_size:12},p_photo:null});
+    const keys=['a'.repeat(64),'b'.repeat(64)];
+    for(const key of keys)await importProduct(key);
+    const entry={name:'取込取引先',products:[
+      {product_key:keys[0],carrier_name:'福山通運',shipping_instructions:'午前着',handling_notes:'休日不可',delivery_slip:'貼付け'},
+      {product_key:keys[1],carrier_name:'佐川急便'},
+      {product_key:'c'.repeat(64),carrier_name:'佐川急便'},
+    ]};
+    const run=actor=>rpc(actor,'orders_import_clients',{p_rows:[entry]});
+    await assert.rejects(run('sales'),/権限/);
+    assert.deepEqual(await run('admin'),{added:1,links:2,missing:1,failures:[]});
+    let boot=await rpc('admin','orders_bootstrap');
+    const client=boot.clients[0],id=boot.products.find(p=>p.import_key===keys[0]).id;
+    assert.equal(client.deliveries[0].name,entry.name);
+    assert.equal(client.product_packing[id].delivery_slip,'貼付け');
+    assert.equal(boot.carriers.find(c=>c.id===client.product_packing[id].carrier_id).name,'福山通運');
+    assert.notEqual(client.product_packing[client.product_ids.find(p=>p!==id)].carrier_id,client.product_packing[id].carrier_id);
+    await rpc('admin','orders_save_master',{p_kind:'clients',p_id:client.id,p_revision:client.revision,
+      p_data:{...client,product_packing:{[id]:{handling_notes:'手入力'}}}});
+    assert.deepEqual(await run('admin'),{added:0,links:0,missing:1,failures:[]});
+    boot=await rpc('admin','orders_bootstrap');
+    assert.equal(boot.clients[0].product_packing[id].handling_notes,'手入力');
+    assert.equal(boot.clients[0].product_packing[id].shipping_instructions,'午前着');
+  }finally{await db.close();}
+});
+
 test('photo editions import as separate products and populate the notes',async()=>{
   const {db,rpc}=await database();
   try{

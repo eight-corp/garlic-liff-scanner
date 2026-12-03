@@ -228,6 +228,15 @@ def packing_variants(sources, customer_packing):
         entry[0][0] is None, entry[0][0] or 0, not entry[0][1], entry[0][1]))
 
 
+def shipping_carrier(value):
+    value = normalize(value)
+    carriers = [name for term, name in (
+        ('福山', '福山通運'), ('佐川', '佐川急便'), ('ヤマト', 'ヤマト運輸'),
+        ('ゆうパック|日本郵便', '日本郵便'),
+    ) if re.search(term, value)]
+    return carriers[0] if len(carriers) == 1 else None
+
+
 def extract(workbook):
     groups, pictures, cache = {}, {}, {}
     photo_families = {}
@@ -261,12 +270,19 @@ def extract(workbook):
                 end = min(row + 8, blocks[index + 1] - 2) if index + 1 < len(blocks) else row + 8
                 raw = next((cells.get(f'G{r}', '') for r in range(row + 1, end + 1)
                             if match_key(cells.get(f'F{r}', '')) == '1ケース'), '')
+                instructions = {match_key(cells.get(f'F{r}', '')): cells.get(f'G{r}', '').strip()
+                                for r in range(row + 1, end + 1)}
+                shipping = instructions.get('配送方法', '')
                 case_format, size, limits, methods = case_values(raw)
                 source = f'{title}!G{row}'
                 # The merged photo area B:E stores its text in the upper-left cell on the product row.
                 label = product_match_key(cells.get(f'B{row}', ''))
                 customer_packing[source] = {
                     'client_source_name': title, 'source': source, 'source_product_name': name,
+                    'client_name': normalize(cells.get('B2', '')) or title,
+                    'delivery_slip': instructions.get('納品書', ''),
+                    'carrier_name': shipping_carrier(shipping), 'shipping_instructions': shipping,
+                    'handling_notes': instructions.get('注意事項', ''),
                     'photo_edition': label if label in ('新', '旧') else None,
                     'case_format': case_format, 'pack_size': size,
                     'parcel_case_limit': next(iter(limits)) if len(limits) == 1 else None,
@@ -335,6 +351,31 @@ def extract(workbook):
             {'version': 1, 'client_products': list(customer_packing.values())})
 
 
+def client_manifest(customer_packing):
+    clients = {}
+    for row in customer_packing['client_products']:
+        client = clients.setdefault(match_key(row['client_name']), {
+            'name': row['client_name'], 'products': {},
+        })
+        entries = client['products'].setdefault(row['product_key'], [])
+        entries.append(row)
+    result = []
+    for client in clients.values():
+        products = []
+        for key, entries in client['products'].items():
+            source_values = lambda field: list(dict.fromkeys(row[field] for row in entries if row[field]))
+            carriers = source_values('carrier_name')
+            ambiguous = any(row['shipping_instructions'] and not row['carrier_name'] for row in entries)
+            products.append({
+                'product_key': key, 'name': entries[0]['product_name'],
+                'carrier_name': carriers[0] if len(carriers) == 1 and not ambiguous else None,
+                **{field: '\n'.join(source_values(field))
+                   for field in ('delivery_slip', 'shipping_instructions', 'handling_notes')},
+            })
+        result.append({'name': client['name'], 'products': products})
+    return {'version': 1, 'kind': 'orders-clients', 'clients': result}
+
+
 def include_previous_keys(products, previous_paths):
     # Old candidates are aliases only if every source row belongs to the same new candidate.
     by_source = {source: item for item in products for source in item['sources']}
@@ -363,6 +404,7 @@ if __name__ == '__main__':
     args.add_argument('workbook', type=Path)
     args.add_argument('output', type=Path)
     args.add_argument('--customer-output', type=Path, help='Export customer-specific packing separately')
+    args.add_argument('--client-import-output', type=Path, help='Export an order-management client import file')
     args.add_argument('--previous', action='append', type=Path, default=[],
                       help='Earlier JSON generated from the same workbook snapshot (repeatable)')
     options = args.parse_args()
@@ -373,6 +415,9 @@ if __name__ == '__main__':
     if options.customer_output:
         with options.customer_output.open('x', encoding='utf-8') as output:
             json.dump(customer_packing, output, ensure_ascii=False, separators=(',', ':'))
+    if options.client_import_output:
+        with options.client_import_output.open('x', encoding='utf-8') as output:
+            json.dump(client_manifest(customer_packing), output, ensure_ascii=False, separators=(',', ':'))
     products = result['products']
     print(f"Source rows: {sum(len(item['sources']) for item in products)}; candidates: {len(products)}; "
           f"missing or ambiguous photos: {sum(not item['photo'] for item in products)}")

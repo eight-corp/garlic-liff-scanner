@@ -482,6 +482,9 @@ begin
   for x in select value from jsonb_array_elements(p_items) loop
     select * into p from public.orders_products where id=(x->>'product_id')::uuid;
     select cp.packing into v_packing from public.orders_client_products cp where cp.client_id=c.id and cp.product_id=p.id;
+    if p.pack_size is not null then
+      v_packing:=coalesce(v_packing,'{}'::jsonb)||jsonb_build_object('pack_size',p.pack_size);
+    end if;
     if not v_new and c.id=r.client_id then
       v_packing:=coalesce((select coalesce(nullif(old.item->'packing_snapshot','null'::jsonb),v_packing,
           jsonb_build_object('pack_size',p.pack_size))
@@ -682,7 +685,7 @@ begin
         where p.id is null or (not p.active and not exists(select 1 from public.orders_client_products cp where cp.client_id=v_id and cp.product_id=p.id))) then raise exception '取扱商品に利用できない商品があります。'; end if;
     end if;
     insert into public.orders_clients(id,code,name,store_name,contact_name,phone,postal_code,address,default_carrier_id,active)
-      values(v_id,v_code,v_name,left(coalesce(p_data->>'store_name',c.store_name,''),160),left(coalesce(p_data->>'contact_name',''),100),left(coalesce(p_data->>'phone',''),60),v_postal,left(coalesce(p_data->>'address',''),500),v_carrier,coalesce((p_data->>'active')::boolean,true))
+      values(v_id,v_code,v_name,left(coalesce(p_data->>'store_name',c.store_name,''),160),left(coalesce(p_data->>'contact_name',c.contact_name,''),100),left(coalesce(p_data->>'phone',c.phone,''),60),v_postal,left(coalesce(p_data->>'address',c.address,''),500),v_carrier,coalesce((p_data->>'active')::boolean,true))
       on conflict(id) do update set code=excluded.code,name=excluded.name,store_name=excluded.store_name,contact_name=excluded.contact_name,phone=excluded.phone,postal_code=excluded.postal_code,address=excluded.address,default_carrier_id=excluded.default_carrier_id,active=excluded.active,revision=orders_clients.revision+1,updated_at=now();
     if p_data?'product_ids' then
       delete from public.orders_client_products where client_id=v_id and not (product_id=any(v_products));
@@ -703,8 +706,18 @@ begin
           or (v_method is not null and (v_method not in ('outer_box','band') or v_limit is null)) then
           raise exception '取扱商品の荷姿・1個口の上限・まとめ方を確認してください。';
         end if;
-        update public.orders_client_products set packing=jsonb_build_object(
-          'pack_size',v_pack,'parcel_case_limit',v_limit,'packing_method',v_method,'case_format',v_format)
+        v_carrier:=nullif(v_link->>'carrier_id','')::uuid;
+        if v_carrier is not null and not exists(select 1 from public.orders_carriers where id=v_carrier) then
+          raise exception '取扱商品の配送業者を選び直してください。';
+        end if;
+        if greatest(length(v_link->>'delivery_slip'),length(v_link->>'handling_notes'),length(v_link->>'shipping_instructions'))>2000 then
+          raise exception '納品書・注意事項・配送方法の補足は各2000文字以内で入力してください。';
+        end if;
+        update public.orders_client_products set packing=coalesce(packing,'{}'::jsonb)
+          ||(case when v_link?|array['pack_size','parcel_case_limit','packing_method','case_format'] then jsonb_build_object(
+            'pack_size',v_pack,'parcel_case_limit',v_limit,'packing_method',v_method,'case_format',v_format) else '{}'::jsonb end)
+          ||(select coalesce(jsonb_object_agg(key,case when key='carrier_id' then to_jsonb(v_carrier) else to_jsonb(value) end),'{}')
+            from jsonb_each_text(v_link) where key in ('carrier_id','delivery_slip','handling_notes','shipping_instructions'))
           where client_id=v_id and product_id=v_product_id;
         if not found then raise exception '梱包情報を設定する商品を取扱商品に追加してください。'; end if;
       end loop;
@@ -733,7 +746,11 @@ begin
         v_position:=v_position+1; v_delivery_ids:=array_append(v_delivery_ids,v_delivery_id);
         insert into public.orders_client_deliveries(id,client_id,name,postal_code,address,phone,active,position)
           values(v_delivery_id,v_id,btrim(v_delivery->>'name'),v_postal,btrim(coalesce(v_delivery->>'address','')),btrim(coalesce(v_delivery->>'phone','')),coalesce((v_delivery->>'active')::boolean,true),v_position)
-          on conflict(id) do update set name=excluded.name,postal_code=excluded.postal_code,address=excluded.address,phone=excluded.phone,active=excluded.active,position=excluded.position,updated_at=now()
+          on conflict(id) do update set name=excluded.name,
+            postal_code=case when v_delivery?'postal_code' then excluded.postal_code else orders_client_deliveries.postal_code end,
+            address=case when v_delivery?'address' then excluded.address else orders_client_deliveries.address end,
+            phone=case when v_delivery?'phone' then excluded.phone else orders_client_deliveries.phone end,
+            active=excluded.active,position=excluded.position,updated_at=now()
           where orders_client_deliveries.client_id=excluded.client_id;
         if not found then raise exception '別の取引先の納品先は登録できません。'; end if;
       end loop;
@@ -966,6 +983,84 @@ begin
   return jsonb_build_object('added',v_added,'failures',v_failures);
 end; $$;
 
+create or replace function public.orders_import_clients(p_worker_id text,p_rows jsonb)
+returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
+declare entry jsonb; item jsonb; client_ids uuid[]; item_ids uuid[];
+  client_id_value uuid; carrier_id_value uuid; client_name_value text; carrier_name_value text;
+  created boolean; changed integer; client_links integer; client_missing integer;
+  added integer:=0; links integer:=0; missing integer:=0; failures jsonb:='[]';
+begin
+  perform orders_private.require_user(p_worker_id,'admin');
+  if jsonb_typeof(p_rows) is distinct from 'array' then raise exception '取引先取込データが不正です。'; end if;
+  if jsonb_array_length(p_rows) not between 1 and 20 then raise exception '1回の処理は1～20件です。'; end if;
+  perform pg_advisory_xact_lock(20261121,1);
+  for entry in select value from jsonb_array_elements(p_rows) loop
+    begin
+      client_name_value:=btrim(entry->>'name');
+      if nullif(client_name_value,'') is null or length(client_name_value)>160
+        or jsonb_typeof(entry->'products') is distinct from 'array' or jsonb_array_length(entry->'products')>500 then
+        raise exception '取引先名または取扱商品の形式が不正です。';
+      end if;
+      select array_agg(c.id) into client_ids from public.orders_clients c
+        where lower(regexp_replace(normalize(c.name,NFKC),'[[:space:]]','','g'))=
+          lower(regexp_replace(normalize(client_name_value,NFKC),'[[:space:]]','','g'));
+      if cardinality(client_ids)>1 then raise exception '同名の取引先が複数あるため、紐付け先を特定できません。'; end if;
+      client_id_value:=client_ids[1];
+      created:=client_id_value is null;
+      if created then
+        client_id_value:=gen_random_uuid();
+        perform orders_private.save_master(p_worker_id,'clients',client_id_value,0,
+          jsonb_build_object('name',client_name_value,'code','XLS-'||md5(client_name_value)));
+      elsif not exists(select 1 from public.orders_clients where id=client_id_value and active) then
+        raise exception '同名の取引先が無効になっています。';
+      end if;
+      client_links:=0; client_missing:=0;
+      for item in select value from jsonb_array_elements(entry->'products') loop
+        if coalesce(item->>'product_key','') !~ '^[0-9a-f]{64}$'
+          or greatest(length(item->>'delivery_slip'),length(item->>'handling_notes'),length(item->>'shipping_instructions'))>2000 then
+          raise exception '取扱商品の形式が不正です。';
+        end if;
+        select array_agg(p.id) into item_ids from public.orders_product_photos f
+          join public.orders_products p on p.id=f.product_id
+          where f.import_key=item->>'product_key' and p.archived_at is null and p.active;
+        if coalesce(cardinality(item_ids),0)<>1 then
+          client_missing:=client_missing+1;
+          continue;
+        end if;
+        carrier_id_value:=null;
+        carrier_name_value:=nullif(btrim(item->>'carrier_name'),'');
+        if carrier_name_value is not null then
+          if length(carrier_name_value)>160 then raise exception '配送業者名が長すぎます。'; end if;
+          select c.id into carrier_id_value from public.orders_carriers c
+            where c.active and normalize(c.name,NFKC)=normalize(carrier_name_value,NFKC) order by c.code limit 1;
+          if carrier_id_value is null and not exists(select 1 from public.orders_carriers c
+            where normalize(c.name,NFKC)=normalize(carrier_name_value,NFKC)) then
+            carrier_id_value:=gen_random_uuid();
+            perform orders_private.save_master(p_worker_id,'carriers',carrier_id_value,0,
+              jsonb_build_object('name',carrier_name_value,'code','XLS-'||md5(carrier_name_value)));
+          end if;
+        end if;
+        insert into public.orders_client_products as cp(client_id,product_id,packing)
+          values(client_id_value,item_ids[1],jsonb_build_object('carrier_id',carrier_id_value,
+            'delivery_slip',coalesce(item->>'delivery_slip',''),'shipping_instructions',coalesce(item->>'shipping_instructions',''),
+            'handling_notes',coalesce(item->>'handling_notes','')))
+          on conflict(client_id,product_id) do update set packing=excluded.packing||coalesce(cp.packing,'{}')
+            where cp.packing is distinct from (excluded.packing||coalesce(cp.packing,'{}'));
+        get diagnostics changed=row_count;
+        client_links:=client_links+changed;
+      end loop;
+      if client_links>0 then
+        update public.orders_clients set revision=revision+1,updated_at=now() where id=client_id_value;
+        perform orders_private.event(null,p_worker_id,'master',jsonb_build_object('kind','clients','id',client_id_value));
+      end if;
+      added:=added+created::int; links:=links+client_links; missing:=missing+client_missing;
+    exception when others then
+      failures:=failures||jsonb_build_array(jsonb_build_object('name',entry->>'name','message',SQLERRM));
+    end;
+  end loop;
+  return jsonb_build_object('added',added,'links',links,'missing',missing,'failures',failures);
+end; $$;
+
 create or replace function public.orders_product_photo(p_worker_id text,p_product_id uuid)
 returns text language plpgsql security definer set search_path=pg_catalog,public as $$
 begin
@@ -977,7 +1072,7 @@ do $permissions$
 declare r record;
 begin
   for r in select p.oid::regprocedure signature from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-    where n.nspname='public' and p.proname in ('orders_bootstrap','orders_version','orders_list','orders_detail','orders_attachment','orders_save','orders_decide','orders_approve','orders_progress','orders_ship','orders_void_shipment','orders_save_master','orders_create_entry_master','orders_import_product','orders_import_products','orders_product_photo','orders_delete_product','orders_delete_unused_products') loop
+    where n.nspname='public' and p.proname in ('orders_bootstrap','orders_version','orders_list','orders_detail','orders_attachment','orders_save','orders_decide','orders_approve','orders_progress','orders_ship','orders_void_shipment','orders_save_master','orders_create_entry_master','orders_import_product','orders_import_products','orders_import_clients','orders_product_photo','orders_delete_product','orders_delete_unused_products') loop
     execute format('revoke all on function %s from public,anon,authenticated',r.signature);
     execute format('grant execute on function %s to anon,authenticated',r.signature);
   end loop;
