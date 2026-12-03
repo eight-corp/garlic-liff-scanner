@@ -296,6 +296,11 @@ try {
       await viewer.locator('#order-dialog').waitFor();
       assert.equal(await viewer.locator('#order-dialog').getByRole('button',{name:'出荷を登録',exact:true}).count(),0);
       const admin=await pageFor('admin');
+      await admin.getByRole('button',{name:'配送業者一覧',exact:true}).click();
+      const carrierRow=admin.locator('.master-table tbody tr').filter({hasText:s.carrier.name});
+      await carrierRow.getByRole('cell',{name:'有効',exact:true}).click();
+      assert.equal(await admin.locator('#master-form').getByLabel('名称',{exact:true}).inputValue(),s.carrier.name);
+      await admin.locator('#action-dialog').getByRole('button',{name:'取消',exact:true}).click();
       await admin.getByRole('button',{name:'商品一覧',exact:true}).click();
       await admin.getByRole('button',{name:'梱包早見表から取込',exact:true}).click();
       const key='8'.repeat(64);
@@ -323,7 +328,7 @@ try {
       await admin.locator('#packing-import-file').setInputFiles({...importFile,buffer:Buffer.from(JSON.stringify(newerImport))});
       await admin.getByText('取込済み 1件、未登録候補 0件。',{exact:false}).waitFor();
       await admin.locator('#packing-import-form').getByRole('button',{name:'閉じる',exact:true}).click();
-      await admin.getByRole('button',{name:importedName+'を編集',exact:true}).click();
+      await admin.getByRole('button',{name:importedName+'を編集',exact:true}).press('Enter');
       assert.equal(await admin.locator('#master-form').getByLabel('カテゴリ',{exact:true}).inputValue(),'unclassified');
       assert.equal(await admin.locator('#master-form').getByLabel('まとめ方',{exact:true}).count(),0);
       await admin.locator('#master-form').getByLabel('カテゴリ',{exact:true}).selectOption('black');
@@ -335,6 +340,10 @@ try {
       await admin.getByLabel('商品写真を追加',{exact:true}).setInputFiles({name:'product.png',mimeType:'image/png',buffer:Buffer.from(image,'base64')});
       await admin.locator('#master-form').getByRole('button',{name:'保存',exact:true}).click();
       await admin.locator('#action-dialog').waitFor({state:'hidden'});
+      await admin.getByRole('button',{name:importedName+'の写真を表示',exact:true}).click();
+      await admin.locator('#image-dialog img').waitFor();
+      assert.equal(await admin.locator('#master-form').isVisible(),false);
+      await admin.locator('#image-dialog [data-action="close-image"]').first().click();
       await admin.getByRole('button',{name:importedName+'を編集',exact:true}).click();
       await admin.getByLabel('商品写真を差し替え',{exact:true}).waitFor();
       await admin.getByRole('button',{name:'商品写真を表示',exact:true}).click();
@@ -394,10 +403,10 @@ try {
       assert.equal(await example.count(),3);
       assert.equal(await example.filter({hasText:'12P×2ネット'}).count(),1);
       assert.equal(await example.filter({hasText:'12P×10ネット'}).count(),1);
-      const group=repeated.filter({hasText:'編集（3件）'});
+      const group=repeated.filter({hasText:'（3件）'});
       assert.doesNotMatch(await group.innerText(),/化粧箱|木箱/);
       assert.equal(await group.getByRole('button',{name:'試験用ニンニク100gの写真を表示',exact:true}).count(),1);
-      await group.getByRole('button',{name:'編集（3件）',exact:true}).click();
+      await group.locator('td').first().click();
       const chooseRecord=admin.getByRole('dialog',{name:'編集する商品を選択'});
       const recordButtons=chooseRecord.locator('.product-record-choice');
       assert.equal(await recordButtons.count(),3);
@@ -419,7 +428,7 @@ try {
       if(artifacts)await admin.screenshot({path:path.join(artifacts,`orders-product-edit-${width}.png`)});
       await master.getByRole('button',{name:'保存',exact:true}).click();
       await admin.locator('.master-table').getByText('にんにくペースト',{exact:true}).waitFor();
-      assert.deepEqual(await admin.locator('.master-table thead th').allTextContents(),['カテゴリ','商品名','規格','入数','1ケースの荷姿','JANコード','備考','写真','有効','操作']);
+      assert.deepEqual(await admin.locator('.master-table thead th').allTextContents(),['カテゴリ','商品名','規格','入数','1ケースの荷姿','JANコード','備考','写真','有効']);
       const productRow=admin.locator('.master-table tbody tr').filter({hasText:'にんにくペースト'});
       assert.equal(await productRow.locator('td').nth(3).innerText(),'12');
       assert.equal(await productRow.locator('td').nth(4).innerText(),'袋');
@@ -443,14 +452,14 @@ try {
         await admin.locator('.master-table').getByText(name,{exact:true}).waitFor();
         assert.equal(await admin.locator('.master-table tbody tr').filter({hasText:name}).locator('td').nth(5).innerText(),'');
       }
-      await admin.getByRole('button',{name:'にんにくペーストを編集',exact:true}).click();
+      await productRow.getByRole('cell',{name:'試験用の備考',exact:true}).click();
       assert.equal(await master.getByLabel('まとめ方',{exact:true}).count(),0);
       await master.getByLabel('JANコード',{exact:true}).fill('');
       await master.getByRole('button',{name:'保存',exact:true}).click();
       await master.waitFor({state:'hidden'});
       assert.equal(await productRow.locator('td').nth(5).innerText(),'');
       await admin.getByRole('button',{name:'取引先一覧',exact:true}).click();
-      await admin.getByRole('button',{name:'テスト取引先を編集',exact:true}).click();
+      await admin.locator('.master-table').getByRole('cell',{name:'0001',exact:true}).click();
       assert.equal(await master.getByLabel('コード',{exact:true}).innerText(),'0001');
       assert.equal(await master.getByLabel('店舗名',{exact:true}).count(),0);
       assert.equal(await master.getByLabel('郵便番号',{exact:true}).count(),0);
@@ -485,7 +494,7 @@ try {
       assert.equal(savedPacking.carrier_id,s.carrier.id);
       assert.equal(savedPacking.delivery_slip,'同梱');
       assert.equal(savedPacking.handling_notes,'土日納品不可');
-      assert.deepEqual(await admin.locator('.master-table thead th').allTextContents(),['コード','取引先名','納品先','取扱商品','有効','操作']);
+      assert.deepEqual(await admin.locator('.master-table thead th').allTextContents(),['コード','取引先名','納品先','取扱商品','有効']);
       const clientRow=admin.locator('.master-table tbody tr').filter({hasText:'本店'});
       assert.ok((await clientRow.locator('td').nth(2).innerText()).startsWith('テスト取引先 本店、'));
       assert.match(await clientRow.locator('td').nth(2).innerText(),/東倉庫/);
@@ -652,6 +661,8 @@ try {
       await viewer.getByRole('button',{name:'商品一覧',exact:true}).click();
       const bulkButton={name:'未使用商品を一括削除',exact:true};
       assert.equal(await viewer.getByRole('button',bulkButton).count(),0);
+      await viewer.locator('.master-table tbody tr').first().locator('td').first().click();
+      assert.equal(await viewer.locator('#action-dialog').isVisible(),false);
       await admin.getByRole('button',{name:'商品一覧',exact:true}).click();
       await admin.locator('#master-filter').getByRole('searchbox').fill('乾燥にんにく');
       await admin.locator('#master-filter').getByRole('button',{name:'検索',exact:true}).click();

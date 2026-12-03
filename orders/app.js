@@ -668,20 +668,25 @@ function renderMaster(){
     if(kind==='clients')return [r.code,r.name,deliveryNames(r),productNames(r.product_ids)];
     return [r.code,r.name];
   };
-  const edit=p=>`<button class="icon-button" type="button" data-action="edit-master" data-id="${p.id}" title="編集" aria-label="${esc(p.name)}を編集">${icon('edit')}</button>`;
-  const editGroup=([first,...others])=>others.length
-    ?button('choose-product-record',`編集（${others.length+1}件）`,'edit','secondary',`data-id="${first.id}"`)
-    :edit(first);
+  const canEdit=capabilities().canMaster;
   const productActions=productList
     ?button('import-products','梱包早見表から取込','plus')
       +button('bulk-delete-products','未使用商品を一括削除','trash','danger',rows.some(p=>p.can_delete)?'':'disabled')
     :kind==='clients'?button('import-clients','梱包早見表から取込','plus'):'';
   $('view').removeAttribute('aria-busy');
-  $('view').innerHTML=`<div class="page-heading"><h2>${masterNames[kind]}</h2><div class="row">${capabilities().canMaster?productActions+button('new-master','追加','plus','primary'):''}</div></div>
+  $('view').innerHTML=`<div class="page-heading"><h2>${masterNames[kind]}</h2><div class="row">${canEdit?productActions+button('new-master','追加','plus','primary'):''}</div></div>
     <form id="master-filter" class="filters"><label class="wide">検索<input type="search" name="q" value="${esc(state.masterQuery)}" placeholder="${kind==='products'?'JANコード・商品名・カテゴリ':kind==='clients'?'名称・店舗名・納品先・取扱商品':'コード・名称'}"></label><button type="submit" class="primary">${icon('search')}検索</button></form>
-    <div class="table-wrap"><table class="master-table ${kind}"><thead><tr>${columns.map(c=>`<th>${c}</th>`).join('')}<th>有効</th>${capabilities().canMaster?'<th>操作</th>':''}</tr></thead><tbody>${groups.map(group=>{
+    <div class="table-wrap"><table class="master-table ${kind}"><thead><tr>${columns.map(c=>`<th>${c}</th>`).join('')}<th>有効</th></tr></thead><tbody>${groups.map(group=>{
       const [r]=group;
-      return `<tr class="${r.active?'':'inactive'}">${values(group).map(v=>`<td>${esc(v)}</td>`).join('')}${productList?`<td>${r.has_photo?button('product-photo','表示','search','secondary',`data-id="${esc(r.id)}" aria-label="${esc(r.name)}の写真を表示"`):'—'}</td>`:''}<td>${r.active?'有効':'無効'}</td>${capabilities().canMaster?`<td>${editGroup(group)}</td>`:''}</tr>`;
+      const grouped=group.length>1;
+      const action=grouped?'choose-product-record':'edit-master';
+      const nameIndex=1;
+      const cells=values(group).map((value,index)=>{
+        if(!canEdit||index!==nameIndex)return `<td>${esc(value)}</td>`;
+        const count=grouped?`（${group.length}件）`:'';
+        return `<td><button type="button" class="order-link master-name" aria-label="${esc(value)}を編集${count}">${esc(value)}${count}</button></td>`;
+      }).join('');
+      return `<tr class="${r.active?'':'inactive'}"${canEdit?` data-action="${action}" data-id="${esc(r.id)}"`:''}>${cells}${productList?`<td>${r.has_photo?button('product-photo','表示','search','secondary',`data-id="${esc(r.id)}" aria-label="${esc(r.name)}の写真を表示"`):'—'}</td>`:''}<td>${r.active?'有効':'無効'}</td></tr>`;
     }).join('')}</tbody></table>${groups.length?'':'<div class="empty">登録がありません</div>'}</div>`;
 }
 function chooseProductRecord(id){

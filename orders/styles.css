@@ -88,6 +88,9 @@
 .order-date-input input { cursor: pointer; padding-inline-end: 32px; }
 .order-date-input svg { position: absolute; inset-inline-end: 8px; top: 50%; transform: translateY(-50%); pointer-events: none; }
 .order-date-input input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: auto; height: auto; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
+.master-table tbody tr[data-action] { cursor: pointer; }
+.master-table tbody tr[data-action]:is(:hover,:focus-within) { background: #f0f6fa; }
+.master-name { text-align: start; }
 .master-table.products td:nth-child(5) { max-width: 300px; white-space: pre-wrap; }
 .master-table.products td:nth-child(7) { max-width: 300px; white-space: pre-wrap; }
 .master-table.products td:nth-child(8) { min-width: 72px; }
