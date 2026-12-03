@@ -248,7 +248,7 @@ function refreshPackTotals(formId,draft){
 }
 const packingMethods={band:'バンド',outer_box:'大箱'};
 const parcelPackingLabel=p=>p.parcel_case_limit==null?'':`${number(p.parcel_case_limit)}ケース（${packingMethods[p.packing_method]??'方法未選択'}）`;
-const productPackingLabel=p=>[p.pack_size==null?'':`入数 ${number(p.pack_size)}`,p.case_format].filter(Boolean).join(' / ');
+const productPackingLabel=p=>[p.pack_size==null?'':`入数 ${number(p.pack_size)}`,parcelPackingLabel(p)].filter(Boolean).join(' / ');
 
 function draftItemRow(item,draft,available){
   const products=available.map(p=>({id:p.id,label:[p.name,p.specification,productPackingLabel(p)].filter(Boolean).join(' / ')}));
@@ -402,7 +402,6 @@ function productFields(record){
   return `<label>カテゴリ<select aria-label="カテゴリ" name="department">${deptOptions(record.department)}</select></label>
     ${field('商品名','name',record.name,'text','required maxlength="160"')}${field('規格','specification',record.specification,'text','maxlength="200"')}
     ${field('入数','pack_size',record.pack_size??'','text','inputmode="numeric" maxlength="6"')}
-    ${field('ケース内の荷姿','case_format',record.case_format,'text','maxlength="200"')}
     ${field('1個口にまとめるケース数','parcel_case_limit',record.parcel_case_limit??'','text','inputmode="numeric" maxlength="6"')}
     <label>まとめ方<select name="packing_method" aria-label="まとめ方">${options(Object.entries(packingMethods).map(([id,name])=>({id,name})),record.packing_method,'未選択')}</select></label>
     ${record.has_photo?button('product-photo','商品写真を表示','search','secondary',`data-id="${esc(record.id)}"`):''}
@@ -419,7 +418,7 @@ function clientProductChoice(product,packing={}){
     ${button('unlink-client-product','削除','trash','secondary',`aria-label="${esc(product.name)}の紐付けを削除"`)}</div>
     <details><summary>納品・配送設定</summary><div class="form-grid">
       <dl class="full row client-packing-values">${definition('入数',product.pack_size==null?'':number(product.pack_size))}
-      ${definition('1ケースの荷姿',product.case_format)}</dl>
+      ${definition('1個口の上限',parcelPackingLabel(product))}</dl>
       <label class="full">納品書<textarea name="delivery_slip" data-packing-field maxlength="2000">${esc(packing.delivery_slip||'')}</textarea></label>
       <label class="full">配送業者<select aria-label="配送業者" name="carrier_id" data-packing-field>${options(carriers,packing.carrier_id,'未設定')}</select></label>
       <label class="full">配送方法の補足<textarea name="shipping_instructions" data-packing-field maxlength="2000">${esc(packing.shipping_instructions||'')}</textarea></label>
@@ -503,7 +502,7 @@ function renderProductImport(){
   actionDialog('商品取込プレビュー',`<p>取込済み ${productImport.products.length-rows.length}件、未登録候補 ${rows.length}件。商品は「未分類」で登録されます。</p>
     <form id="packing-import-form">
       <div class="table-wrap packing-import-wrap"><table class="packing-import-table">
-        <thead><tr><th>登録</th><th>写真</th><th>商品名</th><th>入数</th><th>ケース内の荷姿</th><th>1個口の上限</th><th>確認事項</th></tr></thead>
+        <thead><tr><th>登録</th><th>写真</th><th>商品名</th><th>入数</th><th>1個口の上限</th><th>確認事項</th></tr></thead>
         <tbody>${rows.map(row=>{
           const issues=[];
           if(row.photo_edition)issues.push(row.photo_edition);
@@ -512,7 +511,7 @@ function renderProductImport(){
           if(row.parcel_case_limit_candidates?.length>1)issues.push('1個口の上限に複数の記載があります');
           return `<tr><td><input type="checkbox" name="products" value="${row.key}" aria-label="${esc(row.name)}を登録"></td>
             <td>${row.photo?`<button type="button" class="secondary packing-thumb" data-action="import-product-photo" data-photo="${row.photo}" aria-label="${esc(row.name)}の取込写真を表示"><img loading="lazy" src="${importPhotoUrl(row.photo)}" alt=""></button>`:'—'}</td>
-            <td>${esc(row.name)}</td><td>${row.pack_size==null?'—':number(row.pack_size)}</td><td>${esc(row.case_format||'—')}</td>
+            <td>${esc(row.name)}</td><td>${row.pack_size==null?'—':number(row.pack_size)}</td>
             <td>${row.parcel_case_limit==null?'—':number(row.parcel_case_limit)+'ケース'}</td>
             <td>${esc(issues.join('、'))}<details><summary>早見表の参照元（${row.sources.length}件）</summary><small>${esc(row.sources.join('、'))}</small></details></td></tr>`;
         }).join('')}</tbody></table></div>
@@ -664,7 +663,7 @@ function renderMaster(){
   const deliveryNames=r=>(r.deliveries||[]).filter(d=>d.active).map(d=>d.name).join('、');
   const productList=kind==='products';
   const productQuery=productList&&productNameKey(query);
-  const matches=r=>[r.code,r.name,r.specification,r.pack_size,r.case_format,parcelPackingLabel(r),r.notes,departments[r.department]??'未分類',productNames(r.product_ids),deliveryNames(r)].join(' ').toLocaleLowerCase().includes(query)
+  const matches=r=>[r.code,r.name,r.specification,r.pack_size,parcelPackingLabel(r),r.notes,departments[r.department]??'未分類',productNames(r.product_ids),deliveryNames(r)].join(' ').toLocaleLowerCase().includes(query)
     ||(productQuery&&productNameKey(r.name).includes(productQuery));
   const rows=state.boot[kind].filter(r=>!r.archived_at);
   if(productList)rows.sort(compareProductNames);
