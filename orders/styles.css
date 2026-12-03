@@ -70,8 +70,10 @@
   .ship-table .item-quantities{white-space:normal;overflow-wrap:anywhere}
   .ship-table .quantity-input{width:100%;padding-inline:5px}
 }
-.master-table.products { min-width: 740px; }
+.master-table.products { min-width: 840px; }
 .master-table.products td:nth-child(5) { max-width: 300px; white-space: pre-wrap; }
+.master-table.products td:nth-child(7) { max-width: 300px; white-space: pre-wrap; }
+.master-table.products td:nth-child(8) { min-width: 72px; }
 .product-record-choices { display: grid; gap: 8px; margin-top: 12px; }
 .product-record-choice { width: 100%; min-width: 0; justify-content: flex-start; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .product-record-choice small { display: block; color: var(--muted); font-weight: 400; }

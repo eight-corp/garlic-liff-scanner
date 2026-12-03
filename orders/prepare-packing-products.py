@@ -211,6 +211,23 @@ def group_unpictured(group):
     target['sources'].update(item['sources'])
 
 
+def packing_variants(sources, customer_packing):
+    variants = {}
+    for source in sorted(sources):
+        packing = customer_packing[source]
+        identity = (packing['pack_size'], product_match_key(packing['case_format']))
+        variant = variants.setdefault(identity, {
+            'pack_size': packing['pack_size'], 'case_format': packing['case_format'], 'sources': [],
+        })
+        variant['sources'].append(source)
+    unknown = (None, '')
+    if unknown in variants and len(variants) == 2:
+        missing = variants.pop(unknown)
+        next(iter(variants.values()))['sources'].extend(missing['sources'])
+    return sorted(variants.items(), key=lambda entry: (
+        entry[0][0] is None, entry[0][0] or 0, not entry[0][1], entry[0][1]))
+
+
 def extract(workbook):
     groups, pictures, cache = {}, {}, {}
     photo_families = {}
@@ -303,13 +320,16 @@ def extract(workbook):
         for images, item in group.items():
             photo_identity = list(images) if len(images) > 1 else item['photo']
             identity = [name_identity, edition, photo_identity]
-            item['key'] = hashlib.sha256(json.dumps(identity, ensure_ascii=False).encode()).hexdigest()
-            if edition:
-                item.update(photo_edition=edition, notes=edition)
-            item['sources'] = sorted(item['sources'])
-            for source in item['sources']:
-                customer_packing[source].update(product_key=item['key'], product_name=item['name'])
-            products.append(item)
+            original_key = hashlib.sha256(json.dumps(identity, ensure_ascii=False).encode()).hexdigest()
+            for index, (packing_key, packing) in enumerate(packing_variants(item['sources'], customer_packing)):
+                product = {**item, **packing}
+                product['key'] = original_key if index == 0 else hashlib.sha256(
+                    json.dumps([*identity, *packing_key], ensure_ascii=False).encode()).hexdigest()
+                if edition:
+                    product.update(photo_edition=edition, notes=edition)
+                for source in product['sources']:
+                    customer_packing[source].update(product_key=product['key'], product_name=product['name'])
+                products.append(product)
     used = {item['photo'] for item in products} - {None}
     return ({'version': 1, 'products': products, 'photos': {key: pictures[key] for key in used}},
             {'version': 1, 'client_products': list(customer_packing.values())})
@@ -325,7 +345,9 @@ def include_previous_keys(products, previous_paths):
             matches = [by_source.get(cell) for cell in row['sources']]
             if (matches and matches[0] is not None and all(item is matches[0] for item in matches)
                     and product_name_key(row['name']) == product_name_key(matches[0]['name'])
-                    and row.get('photo_edition') == matches[0].get('photo_edition')):
+                    and row.get('photo_edition') == matches[0].get('photo_edition')
+                    and row.get('pack_size') in (None, matches[0]['pack_size'])
+                    and (not row.get('case_format') or product_match_key(row['case_format']) == product_match_key(matches[0]['case_format']))):
                 item = matches[0]
                 if row['key'] != item['key']:
                     item.setdefault('legacy_keys', set()).add(row['key'])
