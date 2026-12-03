@@ -552,8 +552,7 @@ function renderMaster(){
   };
   const edit=p=>`<button class="icon-button" type="button" data-action="edit-master" data-id="${p.id}" title="編集" aria-label="${esc([p.name,p.store_name].filter(Boolean).join(' '))}を編集">${icon('edit')}</button>`;
   const editGroup=([first,...others])=>others.length
-    ?`<details><summary>編集（${others.length+1}件）</summary>${[first,...others].map((p,index)=>
-      button('edit-master',`${index+1}. ${p.name}`,'edit','secondary',`data-id="${p.id}"`)).join('')}</details>`
+    ?button('choose-product-record',`編集（${others.length+1}件）`,'edit','secondary',`data-id="${first.id}"`)
     :edit(first);
   const productActions=productList
     ?button('import-products','梱包早見表から取込','plus')
@@ -568,6 +567,22 @@ function renderMaster(){
       return `<tr class="${r.active?'':'inactive'}">${values(group).map(v=>`<td>${esc(v)}</td>`).join('')}${productList?`<td>${r.has_photo?button('product-photo','表示','search','secondary',`data-id="${esc(r.id)}" aria-label="${esc(r.name)}の写真を表示"`):'—'}</td>`:''}<td>${r.active?'有効':'無効'}</td>${capabilities().canMaster?`<td>${editGroup(group)}</td>`:''}</tr>`;
     }).join('')}</tbody></table>${groups.length?'':'<div class="empty">登録がありません</div>'}</div>`;
 }
+function chooseProductRecord(id){
+  if(!capabilities().canMaster)return;
+  const group=groupProductRows(state.boot.products.filter(p=>!p.archived_at)).find(rows=>rows.some(p=>p.id===id));
+  if(!group)return;
+  if(group.length===1){masterDialog(group[0].id);return;}
+  actionDialog('編集する商品を選択',`<p>この行にまとまっている ${group.length}件の登録から選べます。</p>
+    <div class="product-record-choices">${group.map((product,index)=>{
+      const name=`${index+1}. ${product.name}`;
+      return `<button type="button" class="secondary product-record-choice" data-action="edit-master" data-id="${product.id}"
+        aria-label="${esc(name)}" aria-describedby="product-record-${product.id}">
+        ${icon('edit')}<span><strong>${esc(name)}</strong><small id="product-record-${product.id}">${product.has_photo?'写真あり':'写真なし'}${product.notes?' ／ '+esc(product.notes):''}</small></span>
+      </button>`;
+    }).join('')}</div>
+    <div class="dialog-actions">${button('close-action','閉じる','close')}</div>`);
+}
+
 function bulkDeleteProductsDialog(){
   if(!capabilities().canMaster)return;
   const products=state.boot.products.filter(p=>!p.archived_at);
@@ -661,6 +676,7 @@ document.addEventListener('click',async event=>{
   }
   if(action==='ship-order'){shipmentDialog();return;}if(action==='void-shipment'){voidDialog(control.dataset.id);return;}
   if(action==='new-master'){masterDialog();return;}if(action==='edit-master'){masterDialog(control.dataset.id);return;}
+  if(action==='choose-product-record'){chooseProductRecord(control.dataset.id);return;}
   if(action==='bulk-delete-products'){
     await busy($('view'),async()=>{
       await bootstrap();

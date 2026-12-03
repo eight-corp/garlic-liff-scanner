@@ -70,9 +70,11 @@
   .ship-table .item-quantities{white-space:normal;overflow-wrap:anywhere}
   .ship-table .quantity-input{width:100%;padding-inline:5px}
 }
-.master-table.products { min-width: 1200px; }
-.master-table.products td:nth-child(8) { min-width: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.master-table.products td:nth-child(9) { min-width: 140px; max-width: 300px; white-space: pre-wrap; }
+.master-table.products { min-width: 740px; }
+.master-table.products td:nth-child(5) { max-width: 300px; white-space: pre-wrap; }
+.product-record-choices { display: grid; gap: 8px; margin-top: 12px; }
+.product-record-choice { width: 100%; min-width: 0; justify-content: flex-start; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.product-record-choice small { display: block; color: var(--muted); font-weight: 400; }
 #action-dialog:has(#packing-import-form) { width: min(1100px, calc(100% - 28px)); }
 .packing-import-table { min-width: 760px; font-size: 14px; }
 .packing-import-table td { vertical-align: top; padding: 8px; }

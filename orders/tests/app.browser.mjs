@@ -379,8 +379,15 @@ try {
       const group=repeated.filter({hasText:'編集（7件）'});
       assert.doesNotMatch(await group.innerText(),/化粧箱|木箱/);
       assert.equal(await group.getByRole('button',{name:'試験用ニンニク100gの写真を表示',exact:true}).count(),1);
-      await group.getByText('編集（7件）',{exact:true}).click();
-      await group.getByRole('button',{name:/^[0-9]+\. 試験用にんにく１００ｇ$/}).click();
+      await group.getByRole('button',{name:'編集（7件）',exact:true}).click();
+      const chooseRecord=admin.getByRole('dialog',{name:'編集する商品を選択'});
+      const recordButtons=chooseRecord.locator('.product-record-choice');
+      assert.equal(await recordButtons.count(),7);
+      assert.match(await recordButtons.first().innerText(),/写真あり/);
+      assert.match(await recordButtons.nth(1).innerText(),/写真なし/);
+      const secondRecord=await recordButtons.nth(1).boundingBox();
+      assert.ok(secondRecord.x>=0&&secondRecord.x+secondRecord.width<=width);
+      await chooseRecord.getByRole('button',{name:/^[0-9]+\. 試験用にんにく１００ｇ$/}).click();
       assert.equal(await admin.getByLabel('1個口の上限（ケース）',{exact:true}).count(),0);
       await admin.locator('#action-dialog').getByRole('button',{name:'取消',exact:true}).click();
       await admin.getByRole('button',{name:'追加',exact:true}).click();
