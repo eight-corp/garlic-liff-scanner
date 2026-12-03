@@ -699,7 +699,10 @@ function masterDialog(id){
         :'<small class="muted left">注文または取引先で使用中の商品は削除できません。</small>';
     }
   }else{
-    fields=`${field('コード','code',record.code,'text','required maxlength="40"')}${field(kind==='clients'?'取引先名':'名称','name',record.name,'text','required maxlength="160"')}`;
+    const codeField=kind==='clients'
+      ?`<div class="read-field"><span>コード</span><output aria-label="コード">${esc(record.code||'保存時に自動発行')}</output></div>`
+      :field('コード','code',record.code,'text','required maxlength="40"');
+    fields=codeField+field(kind==='clients'?'取引先名':'名称','name',record.name,'text','required maxlength="160"');
     if(kind==='clients'){
       const selected=new Set(record.product_ids||[]);
       const products=state.boot.products.filter(p=>p.active||selected.has(p.id));
@@ -882,7 +885,6 @@ document.addEventListener('submit',async event=>{
   const form=event.target;event.preventDefault();
   if(form.id==='entry-master-form'){
     const {kind,ctx}=entryPicker,data=Object.fromEntries(new FormData(form));
-    if(kind==='clients')data.code='C-'+form.dataset.id;
     if(kind==='deliveries')data.client_id=ctx.draft.header.client_id;
     if(kind==='products'){
       data.department=pickerItem(entryPicker).department;

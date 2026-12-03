@@ -20,11 +20,12 @@ test('order entry adds new masters only, with isolated destinations and retry sa
     await assert.rejects(add('clients',clientData,clientId,'sales','admin'),/権限/);
     await assert.rejects(add('carriers',{code:'ABC',name:'追加不可'}),/不正/);
     await assert.rejects(add('clients',clientData,s.client.id),/使用/);
-    await assert.rejects(add('clients',{...clientData,code:s.client.code}),/同じコード/);
     await assert.rejects(rpc('sales','orders_save_master',{p_kind:'clients',p_id:s.client.id,p_revision:1,p_data:{...s.client,name:'更新不可'}}),/権限/);
 
     const first=await add('clients',clientData,clientId);
     const client=first.clients.find(c=>c.id===clientId);
+    assert.equal(s.client.code,'0001');
+    assert.equal(client.code,'0002');
     assert.equal(client.active,true);
     assert.equal(client.default_carrier_id,s.carrier.id);
     assert.deepEqual(client.deliveries.map(d=>[d.name,d.postal_code]),[['追加取引先 本店','030-0001']]);

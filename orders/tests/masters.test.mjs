@@ -206,7 +206,7 @@ test('packing belongs to the client product and saved order calculations retain 
     assert.equal(next.items[0].effective_pack_size,20);
     boot=await rpc('admin','orders_save_master',{p_kind:'clients',p_id:null,p_revision:0,p_data:{name:'別の取引先',code:'CLIENT2',
       product_ids:[s.product.id],product_packing:{[s.product.id]:{pack_size:5}}}});
-    const second=boot.clients.find(c=>c.code==='CLIENT2');
+    const second=boot.clients.find(c=>c.name==='別の取引先');
     const different=await rpc('sales','orders_save',{p_order_id:crypto.randomUUID(),p_revision:0,
       p_header:{...s.header,client_id:second.id,delivery_id:second.id},p_items:[{...s.items[0],id:crypto.randomUUID()}],p_submit:false});
     assert.equal(different.items[0].effective_pack_size,5);
@@ -314,7 +314,23 @@ test('optional JAN and band box counts preserve order snapshots and master prote
     await assert.rejects(rpc('admin','orders_save_master',{p_kind:'products',p_id:product.id,p_revision:1,p_data:product}),/更新/);
     await db.exec(deploymentSql());
     assert.deepEqual(await rpc('sales','orders_detail',{p_order_id:s.orderId}),order);
-    await assert.rejects(rpc('admin','orders_save_master',{p_kind:'clients',p_id:null,p_revision:0,p_data:{code:'',name:'取引先'}}),/コード/);
+    await assert.rejects(rpc('admin','orders_save_master',{p_kind:'clients',p_id:null,p_revision:0,p_data:{code:'任意',name:''}}),/取引先名/);
     await assert.rejects(rpc('admin','orders_save_master',{p_kind:'carriers',p_id:null,p_revision:0,p_data:{code:'',name:'配送'}}),/コード/);
+  }finally{await db.close();}
+});
+
+test('client codes increment automatically, survive edits and expand beyond four digits',async()=>{
+  const {db,rpc}=await database();
+  try{
+    const save=(data,client)=>rpc('admin','orders_save_master',{p_kind:'clients',p_id:client?.id??null,
+      p_revision:client?.revision??0,p_data:data});
+    await assert.rejects(save({name:'失敗',product_ids:[crypto.randomUUID()]}),/取扱商品/);
+    let {clients}=await save({name:'新しい取引先',code:'任意設定'});
+    assert.equal(clients[0].code,'0001');
+    ({clients}=await save({name:'改名した取引先',code:'1234'},clients[0]));
+    assert.equal(clients[0].code,'0001');
+    await db.query("update orders_clients set code='9999',active=false where id=$1",[clients[0].id]);
+    ({clients}=await save({name:'次の取引先'}));
+    assert.deepEqual(clients.map(c=>c.code),['9999','10000']);
   }finally{await db.close();}
 });

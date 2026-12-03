@@ -35,7 +35,7 @@ test('client destinations are isolated, validated and saved as immutable order s
       await assert.rejects(saveOrder({...s.header,delivery_id:''}),/納品先/);
       await assert.rejects(saveOrder({...s.header,delivery_id:crypto.randomUUID()}),/納品先/);
       const boot=await rpc('admin','orders_save_master',{p_kind:'clients',p_id:null,p_revision:0,p_data:{code:'OTHER',name:'別取引先',deliveries:[]}});
-      const other=boot.clients.find(c=>c.code==='OTHER');
+      const other=boot.clients.find(c=>c.name==='別取引先');
       await assert.rejects(saveOrder({...s.header,client_id:other.id,delivery_id:second.id}),/納品先/);
       assert.equal(JSON.stringify(await rpc('sales','orders_detail',{p_order_id:s.orderId})),before);
     });
@@ -102,7 +102,7 @@ test('the client is always the first destination, including legacy clients, with
     assert.equal(fresh.header.delivery_name,'新名称 本店');assert.equal(fresh.header.delivery_address,'012-3456 新住所');assert.equal(fresh.header.delivery_phone,'017-999');
     assert.equal((await db.query('select count(*)::integer n from orders_client_deliveries where id=client_id')).rows[0].n,1);
     const newBoot=await rpc('admin','orders_save_master',{p_kind:'clients',p_id:null,p_revision:0,p_data:{code:'NEW',name:'新取引先',address:'住所',phone:'電話'}});
-    const added=newBoot.clients.find(c=>c.code==='NEW');
+    const added=newBoot.clients.find(c=>c.name==='新取引先');
     assert.equal(added.deliveries.length,1);assert.equal(added.deliveries[0].id,added.id);assert.equal(added.deliveries[0].name,'新取引先');
     await db.exec(deploymentSql());
     assert.deepEqual(await rpc('sales','orders_detail',{p_order_id:s.orderId}),order);

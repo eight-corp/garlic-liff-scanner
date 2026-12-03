@@ -15,7 +15,7 @@ try {
     let failNextOrderSave=false;
     await rpc('admin','orders_save_master',{p_kind:'clients',p_id:s.client.id,p_revision:s.client.revision,
       p_data:{...s.client,product_ids:[s.product.id],product_packing:{[s.product.id]:{carrier_id:s.carrier.id}}}});
-    const emptyClient=(await rpc('admin','orders_save_master',{p_kind:'clients',p_id:null,p_revision:0,p_data:{code:'EMPTY',name:'納品先未登録',deliveries:[]}})).clients.find(c=>c.code==='EMPTY');
+    const emptyClient=(await rpc('admin','orders_save_master',{p_kind:'clients',p_id:null,p_revision:0,p_data:{name:'納品先未登録',deliveries:[]}})).clients.find(c=>c.name==='納品先未登録');
     async function pageFor(actor){
       const role=actor==='admin'?'admin':actor==='viewer'?'viewer':'operator';
       const context=await browser.newContext({viewport:{width,height:900},timezoneId:'Asia/Tokyo',serviceWorkers:'block'});contexts.push(context);
@@ -73,7 +73,7 @@ try {
       await entry.getByLabel('備考',{exact:true}).fill('追加中も保持');
       await entry.getByLabel('数量',{exact:true}).fill('7');
       await entry.getByRole('button',{name:'取引先を検索・追加',exact:true}).click();
-      await picker.getByRole('searchbox').fill('Ｃ００１');
+      await picker.getByRole('searchbox').fill('０００１');
       assert.equal(await picker.locator('.choice-results button').count(),1);
       await picker.getByRole('searchbox').fill('現地取引先');
       await picker.getByText('該当する候補はありません').waitFor();
@@ -82,6 +82,7 @@ try {
       await picker.getByRole('button',{name:'追加して選択'}).click();
       await picker.waitFor({state:'hidden'});
       const quickClient=(await rpc('sales','orders_bootstrap')).clients.find(c=>c.name==='現地取引先');
+      assert.equal(quickClient.code,'0003');
       assert.equal(await entry.getByLabel('取引先名',{exact:true}).inputValue(),quickClient.id);
       assert.equal(await entry.getByLabel('納品先名',{exact:true}).inputValue(),quickClient.id);
       await entry.getByRole('button',{name:'納品先を検索・追加',exact:true}).click();
@@ -435,6 +436,7 @@ try {
       assert.equal(await productRow.locator('td').nth(5).innerText(),'');
       await admin.getByRole('button',{name:'取引先一覧',exact:true}).click();
       await admin.getByRole('button',{name:'テスト取引先を編集',exact:true}).click();
+      assert.equal(await master.getByLabel('コード',{exact:true}).innerText(),'0001');
       assert.equal(await master.getByLabel('店舗名',{exact:true}).count(),0);
       assert.equal(await master.getByLabel('郵便番号',{exact:true}).count(),0);
       await master.getByLabel('取引先名',{exact:true}).fill('テスト取引先 本店');
@@ -491,6 +493,7 @@ try {
       await master.getByRole('button',{name:'取引先を一括取込',exact:true}).click();
       await master.waitFor({state:'hidden'});
       const importedClient=(await rpc('admin','orders_bootstrap')).clients.find(c=>c.name==='早見表の取引先');
+      assert.equal(importedClient.code,'0004');
       assert.equal(importedClient.deliveries[0].name,'早見表の取引先');
       assert.equal(importedClient.product_packing[importedClient.product_ids[0]].shipping_instructions,'福山通運（午前指定）');
       await sales.getByRole('button',{name:'注文入力',exact:true}).click();

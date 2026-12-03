@@ -239,7 +239,7 @@ begin
     'clients',coalesce((select jsonb_agg(to_jsonb(c)||jsonb_build_object(
       'product_ids',coalesce((select jsonb_agg(cp.product_id order by cp.product_id) from public.orders_client_products cp where cp.client_id=c.id),'[]'),
       'product_packing',coalesce((select jsonb_object_agg(cp.product_id,cp.packing) from public.orders_client_products cp where cp.client_id=c.id and cp.packing is not null),'{}'),
-      'deliveries',jsonb_build_array(orders_private.client_destination(c.id))||coalesce((select jsonb_agg(to_jsonb(d) order by d.position,d.id) from public.orders_client_deliveries d where d.client_id=c.id and d.id<>c.id),'[]')) order by c.code) from public.orders_clients c),'[]'),
+      'deliveries',jsonb_build_array(orders_private.client_destination(c.id))||coalesce((select jsonb_agg(to_jsonb(d) order by d.position,d.id) from public.orders_client_deliveries d where d.client_id=c.id and d.id<>c.id),'[]')) order by length(c.code),c.code) from public.orders_clients c),'[]'),
     'products',coalesce((select jsonb_agg(to_jsonb(p)||jsonb_build_object(
       'import_key',photo.import_key,'has_photo',photo.image_data is not null,'photo_digest',md5(photo.image_data),
       'can_delete',p.archived_at is null
@@ -625,6 +625,8 @@ begin
     v_code:=coalesce(v_code,'');
     if length(v_code)>40 then raise exception 'JANコードは40文字以内で入力してください。'; end if;
     if v_name is null or length(v_name) not between 1 and 160 then raise exception '商品名を入力してください。'; end if;
+  elsif p_kind='clients' then
+    if v_name is null or length(v_name) not between 1 and 160 then raise exception '取引先名を入力してください。'; end if;
   elsif v_code is null or length(v_code) not between 1 and 40 or v_name is null or length(v_name) not between 1 and 160 then
     raise exception 'コード・名称を入力してください。';
   end if;
@@ -672,6 +674,14 @@ begin
         revision=orders_products.revision+1,updated_at=now();
   elsif p_kind='clients' then
     select * into c from public.orders_clients where id=v_id;
+    if v_exists then
+      v_code:=c.code;
+    else
+      -- All client creation paths hold the same transaction lock, so a failed save does not consume a number.
+      select (coalesce(max(case when client.code~'^[0-9]+$' then client.code::numeric end),0)+1)::text
+        into v_code from public.orders_clients client;
+      v_code:=lpad(v_code,greatest(4,length(v_code)),'0');
+    end if;
     v_carrier:=case when p_data?'default_carrier_id' then nullif(p_data->>'default_carrier_id','')::uuid else c.default_carrier_id end;
     if v_carrier is not null and not exists(select 1 from public.orders_carriers where id=v_carrier and (active or id=c.default_carrier_id)) then raise exception '基本の配送業者を選択し直してください。'; end if;
     v_postal:=case when p_data?'postal_code' then btrim(coalesce(p_data->>'postal_code','')) else coalesce(c.postal_code,'') end;
@@ -884,7 +894,7 @@ begin
       'case_format',p_data->>'case_format','parcel_case_limit',p_data->>'parcel_case_limit','packing_method',p_data->>'packing_method'));
   elsif p_kind='clients' then
     v_result:=orders_private.save_master(p_worker_id,'clients',p_id,0,jsonb_build_object(
-      'code',p_data->>'code','name',p_data->>'name','store_name',p_data->>'store_name','contact_name',p_data->>'contact_name',
+      'name',p_data->>'name','store_name',p_data->>'store_name','contact_name',p_data->>'contact_name',
       'phone',v_phone,'address',v_address,'postal_code',p_data->>'postal_code','default_carrier_id',p_data->>'default_carrier_id'));
   else
     v_client_id:=nullif(p_data->>'client_id','')::uuid;
@@ -1010,7 +1020,7 @@ begin
       if created then
         client_id_value:=gen_random_uuid();
         perform orders_private.save_master(p_worker_id,'clients',client_id_value,0,
-          jsonb_build_object('name',client_name_value,'code','XLS-'||md5(client_name_value)));
+          jsonb_build_object('name',client_name_value));
       elsif not exists(select 1 from public.orders_clients where id=client_id_value and active) then
         raise exception '同名の取引先が無効になっています。';
       end if;
