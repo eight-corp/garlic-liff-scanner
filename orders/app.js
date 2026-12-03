@@ -246,6 +246,8 @@ function refreshPackTotals(formId,draft){
   });
   setText(form.querySelector('[data-pack-total]'),complete?formatPackedQuantity(sum):hasProduct?'未確定':'—');
 }
+const packingMethods={band:'バンド',outer_box:'大箱'};
+const parcelPackingLabel=p=>p.parcel_case_limit==null?'':`${number(p.parcel_case_limit)}ケース（${packingMethods[p.packing_method]??'方法未選択'}）`;
 const productPackingLabel=p=>[p.pack_size==null?'':`入数 ${number(p.pack_size)}`,p.case_format].filter(Boolean).join(' / ');
 
 function draftItemRow(item,draft,available){
@@ -400,7 +402,9 @@ function productFields(record){
   return `<label>カテゴリ<select aria-label="カテゴリ" name="department">${deptOptions(record.department)}</select></label>
     ${field('商品名','name',record.name,'text','required maxlength="160"')}${field('規格','specification',record.specification,'text','maxlength="200"')}
     ${field('入数','pack_size',record.pack_size??'','text','inputmode="numeric" maxlength="6"')}
-    ${field('1ケースの荷姿','case_format',record.case_format,'text','maxlength="200"')}
+    ${field('ケース内の荷姿','case_format',record.case_format,'text','maxlength="200"')}
+    ${field('1個口にまとめるケース数','parcel_case_limit',record.parcel_case_limit??'','text','inputmode="numeric" maxlength="6"')}
+    <label>まとめ方<select name="packing_method" aria-label="まとめ方">${options(Object.entries(packingMethods).map(([id,name])=>({id,name})),record.packing_method,'未選択')}</select></label>
     ${record.has_photo?button('product-photo','商品写真を表示','search','secondary',`data-id="${esc(record.id)}"`):''}
     ${field('JANコード','code',record.code,'text','maxlength="40" inputmode="numeric"')}
     <div id="jan-warning" class="warning full" role="status" hidden></div>
@@ -654,17 +658,17 @@ function renderMaster(){
   const deliveryNames=r=>(r.deliveries||[]).filter(d=>d.active).map(d=>d.name).join('、');
   const productList=kind==='products';
   const productQuery=productList&&productNameKey(query);
-  const matches=r=>[r.code,r.name,r.specification,r.pack_size,r.case_format,r.notes,departments[r.department]??'未分類',productNames(r.product_ids),deliveryNames(r)].join(' ').toLocaleLowerCase().includes(query)
+  const matches=r=>[r.code,r.name,r.specification,r.pack_size,r.case_format,parcelPackingLabel(r),r.notes,departments[r.department]??'未分類',productNames(r.product_ids),deliveryNames(r)].join(' ').toLocaleLowerCase().includes(query)
     ||(productQuery&&productNameKey(r.name).includes(productQuery));
   const rows=state.boot[kind].filter(r=>!r.archived_at);
   if(productList)rows.sort(compareProductNames);
   const groups=(productList?groupProductRows(rows):rows.map(row=>[row])).filter(group=>group.some(matches));
-  const columns=kind==='products'?['カテゴリ','商品名','規格','入数','1ケースの荷姿','JANコード','備考','写真']:kind==='clients'?['コード','取引先名','納品先','取扱商品']:['コード','名称'];
+  const columns=kind==='products'?['カテゴリ','商品名','規格','入数','1個口の荷姿','JANコード','備考','写真']:kind==='clients'?['コード','取引先名','納品先','取扱商品']:['コード','名称'];
   const collect=(group,label)=>[...new Set(group.map(label).filter(Boolean))].join('／');
   const values=group=>{
     const [r]=group;
     if(productList)return [departments[r.department]??'未分類',r.name,r.specification,
-      r.pack_size==null?'—':number(r.pack_size),r.case_format||'—',r.code,collect(group,p=>p.notes)];
+      r.pack_size==null?'—':number(r.pack_size),collect(group,p=>parcelPackingLabel(p)||'—'),r.code,collect(group,p=>p.notes)];
     if(kind==='clients')return [r.code,r.name,deliveryNames(r),productNames(r.product_ids)];
     return [r.code,r.name];
   };
@@ -1022,7 +1026,10 @@ document.addEventListener('submit',async event=>{
     const values=new FormData(form);
     const {photo,...data}=Object.fromEntries(values);
     data.active=form.elements.active.checked;
-    if(kind==='products')data.pack_size=data.pack_size.normalize('NFKC').trim();
+    if(kind==='products'){
+      data.pack_size=data.pack_size.normalize('NFKC').trim();
+      data.parcel_case_limit=data.parcel_case_limit.normalize('NFKC').trim();
+    }
     if(kind==='clients'){
       data.product_ids=values.getAll('product_ids');
       data.product_packing=Object.fromEntries([...form.querySelectorAll('[data-client-product]:not([hidden])')]
