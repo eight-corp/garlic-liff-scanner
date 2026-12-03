@@ -32,7 +32,13 @@ test('the migration preserves stock and supports levels four and five with the e
       $$;`);
     await db.exec(sql('schema.sql').replace('create extension if not exists pgcrypto;', '')
       .replace(/(max_levels|level_no) between 1 and 5/g, '$1 between 1 and 3'));
-    await db.exec(sql('rpc.sql').replace('v_max_levels > 5', 'v_max_levels > 3').replace('最大段数は1〜5', '最大段数は1〜3'));
+    const legacyRpc = sql('rpc.sql')
+      .replace(/\r?\n  v_level integer;/, '')
+      .replace(/\n  -- Create any newly added levels[\s\S]*?\n  perform public\.write_history\(v_worker, 'マスタ設定'/,
+        "\n\n  perform public.write_history(v_worker, 'マスタ設定'")
+      .replace('v_max_levels > 5', 'v_max_levels > 3')
+      .replace('最大段数は1〜5', '最大段数は1〜3');
+    await db.exec(legacyRpc);
     await db.exec(sql('common-users-002-fridge.sql'));
 
     const as = (actor, query, params) => db.transaction(async tx => {
@@ -71,6 +77,16 @@ test('the migration preserves stock and supports levels four and five with the e
       values ('six','COLD-A',6,1,1)`), { code: '23514' });
     await assert.rejects(setGrid(4), /冷蔵庫の最大段数/);
     await saveCoolers('W001', 4);
+    assert.deepEqual((await db.query(`select count(*)::integer as count,
+      count(*) filter (where upper_loc.usable is distinct from lower_loc.usable)::integer as mismatches
+      from public.locations upper_loc
+      join public.locations lower_loc
+        on lower_loc.cooler_id=upper_loc.cooler_id
+       and lower_loc.level_no=3
+       and lower_loc.row_no=upper_loc.row_no
+       and lower_loc.col_no=upper_loc.col_no
+      where upper_loc.cooler_id='COLD-A' and upper_loc.level_no=4`)).rows,
+    [{ count: 20, mismatches: 0 }]);
     await setGrid(4);
     await assert.rejects(setGrid(5), /冷蔵庫の最大段数/);
     await saveCoolers('W001', 5);

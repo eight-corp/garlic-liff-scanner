@@ -693,6 +693,7 @@ declare
   v_row_count integer;
   v_col_count integer;
   v_active boolean;
+  v_level integer;
 begin
   v_worker := public.require_active_worker(p_worker_id);
 
@@ -761,6 +762,35 @@ begin
    where not exists (
      select 1 from tmp_save_coolers t where t.cooler_id = c.cooler_id
    );
+
+  -- Create any newly added levels in ascending order so each level inherits
+  -- the usable/unusable layout from the level directly below it.
+  for v_level in 1..5
+  loop
+    insert into public.locations (
+      location_id, cooler_id, level_no, row_no, col_no,
+      display_name, usable, note
+    )
+    select
+      t.cooler_id || '-' || v_level || '-R' || lpad(r.row_no::text, 2, '0') || '-C' || lpad(c.col_no::text, 2, '0'),
+      t.cooler_id,
+      v_level,
+      r.row_no,
+      c.col_no,
+      'R' || lpad(r.row_no::text, 2, '0') || '-C' || lpad(c.col_no::text, 2, '0'),
+      coalesce(lower_location.usable, false),
+      coalesce(lower_location.note, '保管場所マスタ未設定')
+    from tmp_save_coolers t
+    cross join lateral generate_series(1, t.row_count) as r(row_no)
+    cross join lateral generate_series(1, t.col_count) as c(col_no)
+    left join public.locations lower_location
+      on lower_location.cooler_id = t.cooler_id
+     and lower_location.level_no = v_level - 1
+     and lower_location.row_no = r.row_no
+     and lower_location.col_no = c.col_no
+    where v_level <= t.max_levels
+    on conflict (location_id) do nothing;
+  end loop;
 
   perform public.write_history(v_worker, 'マスタ設定', '', '', '', '冷蔵庫マスタを保存しました。', '');
 
