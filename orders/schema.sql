@@ -105,6 +105,7 @@ create table if not exists public.orders_orders (
 );
 -- Retain historical values and old request compatibility without assigning a category to new orders.
 alter table public.orders_orders alter column department drop not null;
+alter table public.orders_orders add column if not exists arrival_date date;
 create table if not exists public.orders_items (
   id uuid primary key, order_id uuid not null references public.orders_orders(id),
   product_id uuid not null references public.orders_products(id), product_code text not null, product_name text not null,
@@ -311,6 +312,7 @@ returns jsonb language plpgsql security definer set search_path=pg_catalog,publi
 declare v_result jsonb; v_offset integer:=greatest(0,coalesce((p_filters->>'offset')::integer,0));
   v_by_shipping boolean:=(p_filters->>'sort') is not distinct from 'shipping_priority';
   v_detail_rows boolean:=(p_filters->>'detail_rows') is not distinct from 'true';
+  v_hide_cancelled boolean:=(p_filters->>'hide_cancelled') is not distinct from 'true';
   v_columns jsonb:=case when jsonb_typeof(p_filters->'columns')='object' then p_filters->'columns' else '{}' end;
   v_facet text:=nullif(p_filters->>'facet','');
   v_term text:=lower(normalize(btrim(left(coalesce(p_filters->>'facet_text',''),160)),NFKC));
@@ -321,6 +323,7 @@ begin
       from (select distinct v.candidate from public.orders_items i
         cross join lateral (select orders_private.progress_line_value(i,v_facet) candidate) v
         where position(v_term in lower(normalize(v.candidate,NFKC)))>0
+          and (not v_hide_cancelled or exists(select 1 from public.orders_orders o where o.id=i.order_id and o.status<>'cancelled'))
         order by v.candidate limit 121) choices;
     return v_result;
   elsif v_facet is not null then
@@ -329,6 +332,7 @@ begin
         from orders_private.order_summary o
         cross join lateral unnest(case when v_facet='department' then o.departments else array[orders_private.progress_column_value(o,v_facet)] end) v(candidate)
         where position(v_term in lower(normalize(v.candidate,NFKC)))>0
+          and (not v_hide_cancelled or o.status<>'cancelled')
         order by v.candidate limit 121) choices;
     return v_result;
   end if;
@@ -340,6 +344,7 @@ begin
     left join public.orders_items i on v_detail_rows and i.order_id=o.id
     where
       (coalesce(p_filters->>'department','')='' or (p_filters->>'department')=any(o.departments))
+      and (not v_hide_cancelled or o.status<>'cancelled')
       and (coalesce(p_filters->>'status','')='' or o.progress=p_filters->>'status')
       and (coalesce(p_filters->>'mine','false')<>'true' or o.created_by=p_worker_id)
       and (coalesce(p_filters->>'open','false')<>'true' or o.progress not in ('shipped','cancelled'))
@@ -378,7 +383,8 @@ returns jsonb language plpgsql security definer set search_path=pg_catalog,publi
 declare v_header jsonb;
 begin
   perform orders_private.require_user(p_worker_id);
-  select to_jsonb(o) into v_header from orders_private.order_summary o where id=p_order_id;
+  select to_jsonb(o)||jsonb_build_object('arrival_date',r.arrival_date) into v_header
+    from orders_private.order_summary o join public.orders_orders r using(id) where o.id=p_order_id;
   if v_header is null then raise exception '注文が見つかりません。'; end if;
   return jsonb_build_object('header',v_header,
     'attachments',coalesce((select jsonb_agg(jsonb_build_object('id',a.id,'name',a.name) order by a.position) from public.orders_attachments a where a.order_id=p_order_id),'[]'),
@@ -473,7 +479,7 @@ begin
       v_delivery_name:=d.name; v_delivery_address:=concat_ws(' ',nullif(d.postal_code,''),nullif(d.address,'')); v_delivery_phone:=d.phone;
     end if;
   end if;
-  if nullif(p_header->>'requested_ship_date','') is null then raise exception '出荷希望日を入力してください。'; end if;
+  if nullif(p_header->>'requested_ship_date','') is null then raise exception '出荷日を入力してください。'; end if;
   v_ordered_on:=coalesce(r.ordered_on,nullif(p_header->>'ordered_on','')::date,(now() at time zone 'Asia/Tokyo')::date);
   if v_new then
     insert into public.orders_orders(id,client_id,client_name,delivery_id,delivery_name,delivery_address,delivery_phone,
@@ -519,12 +525,35 @@ begin
   update public.orders_orders set client_id=c.id,client_name=concat_ws(' ',c.name,nullif(c.store_name,'')),
     delivery_id=v_delivery_id,delivery_name=v_delivery_name,delivery_address=v_delivery_address,delivery_phone=v_delivery_phone,
     requested_ship_date=(p_header->>'requested_ship_date')::date,
+    arrival_date=case when p_header?'arrival_date' then nullif(p_header->>'arrival_date','')::date else r.arrival_date end,
     notes=coalesce(p_header->>'notes',''),
     status=case when p_submit then 'pending' else 'draft' end,submitted_at=case when p_submit then now() else null end,return_reason=''
     where id=p_order_id;
   perform orders_private.event(p_order_id,p_worker_id,case when p_submit then 'submitted' when v_new then 'created' else 'saved' end,jsonb_build_object('before',v_before));
   return public.orders_detail(p_worker_id,p_order_id);
 end; $$;
+
+create or replace function public.orders_delete_order(p_worker_id text,p_order_id uuid,p_revision integer)
+returns boolean language plpgsql security definer set search_path=pg_catalog,public as $$
+declare r public.orders_orders;
+begin
+  perform orders_private.require_user(p_worker_id,'admin');
+  r:=orders_private.lock_order(p_worker_id,p_order_id,p_revision);
+  if r.status<>'cancelled' then raise exception '取消済みの注文だけ完全削除できます。'; end if;
+  if exists(select 1 from public.orders_shipments where order_id=r.id and voided_at is null) then
+    raise exception '有効な出荷記録がある注文は削除できません。';
+  end if;
+  delete from public.orders_shipment_items i using public.orders_shipments s where i.shipment_id=s.id and s.order_id=r.id;
+  delete from public.orders_shipments where order_id=r.id;
+  delete from public.orders_attachments where order_id=r.id;
+  delete from public.orders_events where order_id=r.id;
+  delete from public.orders_items where order_id=r.id;
+  delete from public.orders_orders where id=r.id;
+  perform orders_private.event(null,p_worker_id,'delete_order',jsonb_build_object('order_no',r.order_no));
+  return true;
+end; $$;
+revoke all on function public.orders_delete_order(text,uuid,integer) from public,anon,authenticated;
+grant execute on function public.orders_delete_order(text,uuid,integer) to anon,authenticated;
 
 create or replace function orders_private.decide(p_worker_id text,p_order_id uuid,p_revision integer,p_action text,p_reason text,p_carrier_id uuid,p_new_carrier_name text)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$

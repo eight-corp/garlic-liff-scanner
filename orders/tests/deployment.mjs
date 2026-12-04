@@ -7,11 +7,16 @@ function schemaSection(schema,start,end){
   return schema.slice(from,to).trim();
 }
 
-export function deploymentSql({orderSaveOnly=false,includeProductMaster=false}={}){
+export function deploymentSql({orderSaveOnly=false,includeProductMaster=false,orderWorkflow=false}={}){
   const source=readSchema();
-  const schema=orderSaveOnly
-    ?schemaSection(source,'create or replace function public.orders_save(','create or replace function orders_private.decide')
-    :source.trim().replace(/^begin;\s*/i,'').replace(/commit;$/i,'');
+  const save=()=>schemaSection(source,'create or replace function public.orders_save(','create or replace function orders_private.decide');
+  const schema=orderWorkflow
+    ?[
+      schemaSection(source,'alter table public.orders_orders add column if not exists arrival_date','create table if not exists public.orders_items'),
+      schemaSection(source,'create or replace function public.orders_list','create or replace function public.orders_attachment'),
+      save(),
+    ].join('\n')
+    :orderSaveOnly?save():source.trim().replace(/^begin;\s*/i,'').replace(/commit;$/i,'');
   return `begin;
 set local lock_timeout='5s';
 set local statement_timeout='90s';
@@ -139,6 +144,6 @@ select 'Order shipment totals applied' as result,
 }
 
 if(process.argv[2]){
-  const generate={office:officeDeploymentSql,progress:progressFiltersDeploymentSql,categories:lineCategoriesDeploymentSql,sorting:progressSortingDeploymentSql,shippedTotal:shippedTotalDeploymentSql,inputTabs:()=>deploymentSql({orderSaveOnly:true}),productCategory:()=>deploymentSql({orderSaveOnly:true,includeProductMaster:true})}[process.argv[3]]||deploymentSql;
+  const generate={office:officeDeploymentSql,progress:progressFiltersDeploymentSql,categories:lineCategoriesDeploymentSql,sorting:progressSortingDeploymentSql,shippedTotal:shippedTotalDeploymentSql,inputTabs:()=>deploymentSql({orderSaveOnly:true}),productCategory:()=>deploymentSql({orderSaveOnly:true,includeProductMaster:true}),orderWorkflow:()=>deploymentSql({orderWorkflow:true})}[process.argv[3]]||deploymentSql;
   fs.writeFileSync(process.argv[2],generate());
 }

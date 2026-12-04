@@ -4,6 +4,56 @@ import fs from 'node:fs'
 import {database,seed} from './database.mjs'
 import {deploymentSql} from './deployment.mjs'
 
+test('arrival date survives older edits and cancelled orders can be found and permanently deleted',async()=>{
+  const {db,rpc}=await database()
+  try{
+    const s=await seed(rpc)
+    const save=(p_header,revision=0,p_submit=false)=>rpc('sales','orders_save',{
+      p_order_id:s.orderId,p_revision:revision,p_header,p_items:s.items,p_submit
+    })
+    const args=()=>({p_order_id:s.orderId,p_revision:detail.header.revision})
+    let detail=await save(s.header)
+    assert.equal(detail.header.arrival_date,null)
+    await db.exec(deploymentSql({orderWorkflow:true}))
+    detail=await save({...s.header,arrival_date:'2026-10-27'},detail.header.revision)
+    detail=await save({...s.header,notes:'旧画面で更新'},detail.header.revision)
+    assert.equal(detail.header.arrival_date,'2026-10-27')
+    detail=await save({...s.header,arrival_date:''},detail.header.revision)
+    assert.equal(detail.header.arrival_date,null)
+    const attachment={id:crypto.randomUUID(),name:'注文画像.jpg',data:'/9j/2Q=='}
+    detail=await save({...s.header,arrival_date:'2026-10-28',attachments:[attachment]},detail.header.revision,true)
+    assert.equal(detail.header.arrival_date,'2026-10-28')
+    await assert.rejects(rpc('admin','orders_delete_order',args()),/取消済み/)
+    detail=await rpc('office','orders_approve',args())
+    detail=await rpc('sales','orders_progress',{...args(),p_item_id:s.itemId,p_status:'ready'})
+    const shipmentId=crypto.randomUUID()
+    detail=await rpc('sales','orders_ship',{...args(),p_shipment_id:shipmentId,p_data:{
+      shipped_on:'2026-10-25',items:[{item_id:s.itemId,quantity:1}]
+    }})
+    detail=await rpc('office','orders_void_shipment',{...args(),p_shipment_id:shipmentId,p_reason:'出荷取消'})
+    detail=await rpc('office','orders_decide',{...args(),p_action:'cancel',p_reason:'注文取消'})
+    const filters=p_filters=>rpc('viewer','orders_list',{p_filters})
+    assert.equal((await filters({hide_cancelled:true,detail_rows:true})).total,0)
+    assert.deepEqual((await filters({hide_cancelled:true,facet:'product_name'})).values,[])
+    assert.equal((await filters({status:'cancelled'})).total,1)
+    await assert.rejects(rpc('office','orders_delete_order',args()),/権限/)
+    await assert.rejects(rpc('admin','orders_delete_order',{...args(),p_revision:0}),/更新/)
+    const previousVersion=(await rpc('viewer','orders_version')).version
+    assert.equal(await rpc('admin','orders_delete_order',args()),true)
+    assert.equal((await filters({status:'cancelled'})).total,0)
+    await assert.rejects(rpc('viewer','orders_detail',{p_order_id:s.orderId}),/見つかりません/)
+    assert.notEqual((await rpc('viewer','orders_version')).version,previousVersion)
+    const removed=await db.query(`select
+      (select count(*)::int from orders_items) items,
+      (select count(*)::int from orders_shipments) shipments,
+      (select count(*)::int from orders_shipment_items) shipment_items,
+      (select count(*)::int from orders_attachments) attachments,
+      (select count(*)::int from orders_events where order_id is not null) order_events`)
+    assert.deepEqual(removed.rows,[{items:0,shipments:0,shipment_items:0,attachments:0,order_events:0}])
+    assert.equal((await db.query("select count(*)::int total from orders_events where kind='delete_order' and order_id is null")).rows[0].total,1)
+  }finally{await db.close()}
+})
+
 test('orders follow approval, progress and partial shipment rules without changing shared permissions',async t=>{
   const {db,rpc}=await database()
   try {
