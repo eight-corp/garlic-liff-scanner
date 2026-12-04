@@ -438,21 +438,54 @@ function productFields(record){
     <label class="full">備考<textarea name="notes" maxlength="2000">${esc(record.notes||'')}</textarea></label>`;
 }
 
-function clientProductChoice(product,packing={}){
+const clientPhotoObserver=new IntersectionObserver(entries=>{
+  for(const {target,isIntersecting} of entries){
+    if(!isIntersecting)continue;
+    clientPhotoObserver.unobserve(target);
+    rpc('orders_product_photo',{p_product_id:target.dataset.id}).then(data=>{
+      if(!data)throw new Error('商品写真がありません。');
+      if(!target.isConnected)return;
+      const img=target.querySelector('img');
+      img.src='data:image/jpeg;base64,'+data;
+      return img.decode().then(()=>{img.hidden=false;target.querySelector('span').hidden=true;});
+    }).catch(()=>{target.querySelector('span').textContent='写真を開く';});
+  }
+});
+function observeClientProductPhotos(root){
+  root.querySelectorAll('[data-client-photo]').forEach(button=>{
+    if(!button.querySelector('img').hasAttribute('src'))clientPhotoObserver.observe(button);
+  });
+}
+function clientProductCard(product,packing={}){
   const carriers=state.boot.carriers.filter(c=>c.active||c.id===packing.carrier_id);
-  return `<div class="client-product" data-client-product="${product.id}">
+  const packingField=(label,name)=>`<label>${label}<textarea name="${name}" data-packing-field rows="2" maxlength="2000">
+${esc(packing[name]||'')}</textarea></label>`;
+  const photo=product.has_photo
+    ?`<button type="button" class="client-card-photo" data-client-photo data-action="product-photo" data-id="${product.id}" aria-label="${esc(product.name)}の写真を拡大"><span>写真を読み込み中…</span><img alt="" hidden></button>`
+    :'<div class="client-card-photo">写真なし</div>';
+  return `<article class="client-product-card" data-client-product="${product.id}" aria-labelledby="client-card-${product.id}">
     <input type="hidden" name="product_ids" value="${product.id}">
-    <div class="product-choice"><span><strong>${esc(product.name)}${product.active?'':'（無効）'}</strong><small>${esc([product.code,departments[product.department],product.photo_edition,product.specification,productPackingLabel(product)].filter(Boolean).join(' / '))}</small></span>
-    ${button('unlink-client-product','削除','trash','secondary',`aria-label="${esc(product.name)}の紐付けを削除"`)}</div>
-    <details><summary>納品・配送設定</summary><div class="form-grid">
-      <dl class="full row client-packing-values">${definition('入数',product.pack_size==null?'':number(product.pack_size))}
-      ${definition('1個口の上限',parcelPackingLabel(product))}</dl>
-      <label class="full">納品書<textarea name="delivery_slip" data-packing-field maxlength="2000">${esc(packing.delivery_slip||'')}</textarea></label>
-      <label class="full">配送業者<select aria-label="配送業者" name="carrier_id" data-packing-field>${options(carriers,packing.carrier_id,'未設定')}</select></label>
-      <label class="full">配送方法の補足<textarea name="shipping_instructions" data-packing-field maxlength="2000">${esc(packing.shipping_instructions||'')}</textarea></label>
-      <label class="full">注意事項<textarea name="handling_notes" data-packing-field maxlength="2000">${esc(packing.handling_notes||'')}</textarea></label>
-    </div></details>
-  </div>`;
+    <header class="client-card-header">
+      <div><h4 id="client-card-${product.id}">${esc(product.name)}${product.active?'':'（無効）'}</h4>
+        <small>${esc([product.code,departments[product.department],product.photo_edition,product.specification].filter(Boolean).join(' / '))}</small></div>
+      ${button('unlink-client-product','削除','trash','secondary',`aria-label="${esc(product.name)}の紐付けを削除"`)}
+    </header>
+    <div class="client-card-body">
+      ${photo}
+      <div>
+        <dl class="client-card-counts">
+          ${definition('入数（個）',product.pack_size==null?'':number(product.pack_size))}
+          ${definition('1個口の上限',parcelPackingLabel(product))}
+        </dl>
+        <div class="client-card-fields">
+          ${packingField('納品書','delivery_slip')}
+          <label>配送業者<select aria-label="配送業者" name="carrier_id" data-packing-field>${options(carriers,packing.carrier_id,'未設定')}</select></label>
+          ${packingField('配送方法の補足','shipping_instructions')}
+          ${packingField('注意事項','handling_notes')}
+        </div>
+      </div>
+    </div>
+  </article>`;
 }
 
 function renderClientProductPicker(){
@@ -801,12 +834,13 @@ function masterDialog(id){
         ${button('toggle-client-product-picker','商品を追加','plus','secondary','aria-expanded="false" aria-controls="client-product-picker"')}
         <div id="client-product-picker" hidden><label>追加する商品を検索<input type="search" id="client-product-query" placeholder="商品名・JANコード・入数"></label>
         <p id="client-product-result-count" class="muted"></p><div class="product-choice-list" id="client-product-results"></div></div>
-        <div id="client-product-list">${products.map(p=>clientProductChoice(p,record.product_packing?.[p.id])).join('')}</div>
+        <div id="client-product-list" class="client-product-cards">${products.map(p=>clientProductCard(p,record.product_packing?.[p.id])).join('')}</div>
         <p id="client-product-empty" class="empty" ${products.length?'hidden':''}>取扱商品が登録されていません。</p></fieldset>`;
     }
   }
   actionDialog(masterNames[kind]+'・'+(id?'編集':'追加'),`<form id="master-form" data-kind="${kind}" data-id="${record.id}" data-revision="${record.revision}" novalidate><div class="form-grid">${fields}<label class="check"><input name="active" type="checkbox" ${record.active?'checked':''}>有効</label></div><div class="dialog-actions">${deleteButton}${button('close-action','取消','close')}<button class="primary" type="submit">${icon('save')}保存</button></div></form>`);
   updateJanWarning($('master-form'));
+  if(kind==='clients')observeClientProductPhotos($('client-product-list'));
 }
 
 document.addEventListener('click',async event=>{
@@ -861,7 +895,8 @@ document.addEventListener('click',async event=>{
     if(existing){
       existing.hidden=false;
       existing.querySelector('[name="product_ids"]').disabled=false;
-    }else list.insertAdjacentHTML('beforeend',clientProductChoice(product));
+    }else list.insertAdjacentHTML('beforeend',clientProductCard(product));
+    observeClientProductPhotos(list);
     state.actionDirty=true;
     renderClientProductPicker();
     $('client-product-query').focus();
@@ -1123,6 +1158,7 @@ window.visualViewport?.addEventListener('scroll',placeColumnMenu);
 $('action-dialog').addEventListener('cancel',event=>{event.preventDefault();closeAction();});
 $('image-dialog').addEventListener('close',()=>{if(previewUrl){URL.revokeObjectURL(previewUrl);previewUrl='';}$('image-dialog').querySelector('.image-body').replaceChildren();});
 $('action-dialog').addEventListener('close',releaseProductImport);
+$('action-dialog').addEventListener('close',()=>clientPhotoObserver.disconnect());
 $('action-dialog').addEventListener('close',()=>{clientImportRows=[];});
 $('image-dialog').addEventListener('click',event=>{
   if(event.target!==event.currentTarget)return;

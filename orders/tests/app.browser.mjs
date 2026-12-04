@@ -475,6 +475,17 @@ try {
       await master.waitFor({state:'hidden'});
       assert.equal(await productRow.locator('td').nth(4).innerText(),'3ケース（バンド）');
       assert.equal(await productRow.locator('td').nth(5).innerText(),'');
+      const jpeg=await admin.evaluate(()=>{
+        const canvas=document.createElement('canvas');canvas.width=64;canvas.height=48;
+        const ctx=canvas.getContext('2d');ctx.fillStyle='#246747';ctx.fillRect(0,0,64,48);
+        return canvas.toDataURL('image/jpeg').split(',')[1];
+      });
+      const linkedProduct=(await rpc('admin','orders_bootstrap')).products.find(p=>p.id===s.product.id);
+      await rpc('admin','orders_save_master',{p_kind:'products',p_id:linkedProduct.id,p_revision:linkedProduct.revision,
+        p_data:{...linkedProduct,photo_data:jpeg}});
+      const refreshed=admin.waitForResponse(response=>response.url().endsWith('/rpc/orders_bootstrap'));
+      await admin.getByRole('button',{name:'再読み込み',exact:true}).click();
+      await (await refreshed).finished();
       await admin.getByRole('button',{name:'取引先一覧',exact:true}).click();
       await admin.locator('.master-table').getByRole('cell',{name:'0001',exact:true}).click();
       assert.equal(await master.getByLabel('コード',{exact:true}).innerText(),'0001');
@@ -493,17 +504,26 @@ try {
       const packingChoice=master.locator(`[data-client-product="${s.product.id}"]`);
       assert.equal(await master.locator('#client-product-list [data-client-product]').count(),1);
       assert.equal(await master.locator('#client-product-picker').isVisible(),false);
-      await packingChoice.getByText('納品・配送設定',{exact:true}).click();
-      await packingChoice.getByText('1個口の上限',{exact:true}).waitFor();
-      assert.doesNotMatch(await packingChoice.innerText(),/1ケースの荷姿|ケース内の荷姿/);
+      assert.equal(await packingChoice.getByRole('heading',{name:'乾燥にんにく',exact:true}).count(),1);
+      assert.equal(await packingChoice.getByLabel('納品書',{exact:true}).isVisible(),true);
+      assert.equal(await packingChoice.evaluate(card=>card.scrollWidth<=card.clientWidth),true);
+      const clientPhoto=packingChoice.getByRole('button',{name:'乾燥にんにくの写真を拡大',exact:true});
+      await clientPhoto.scrollIntoViewIfNeeded();
+      await clientPhoto.locator('img').waitFor();
+      assert.equal(await clientPhoto.locator('img').evaluate(img=>img.naturalWidth),64);
+      await clientPhoto.click();
+      await admin.locator('#image-dialog img').waitFor();
+      await admin.locator('#image-dialog [data-action="close-image"]').first().click();
       assert.equal(await packingChoice.getByLabel('入数',{exact:true}).count(),0);
       await packingChoice.getByLabel('納品書',{exact:true}).fill('同梱');
+      await packingChoice.getByLabel('配送方法の補足',{exact:true}).fill('午前指定\n倉庫受け渡し');
       await packingChoice.getByLabel('注意事項',{exact:true}).fill('土日納品不可');
       await packingChoice.getByLabel('配送業者',{exact:true}).selectOption(s.carrier.id);
       await master.getByRole('button',{name:'商品を追加',exact:true}).click();
       await master.getByRole('searchbox',{name:'追加する商品を検索',exact:true}).fill('P002');
       await master.locator('#client-product-results').getByRole('button',{name:/^黒にんにく /}).click();
       assert.equal(await master.locator('#client-product-list [data-client-product]:visible').count(),2);
+      assert.equal(await master.getByRole('article',{name:'黒にんにく',exact:true}).getByText('写真なし',{exact:true}).count(),1);
       assert.equal(await packingChoice.isVisible(),true);
       if(artifacts)await admin.screenshot({path:path.join(artifacts,`orders-client-edit-${width}.png`)});
       await master.getByRole('button',{name:'保存',exact:true}).click();
@@ -512,6 +532,7 @@ try {
       assert.equal(savedPacking.pack_size,12);
       assert.equal(savedPacking.carrier_id,s.carrier.id);
       assert.equal(savedPacking.delivery_slip,'同梱');
+      assert.equal(savedPacking.shipping_instructions,'午前指定\n倉庫受け渡し');
       assert.equal(savedPacking.handling_notes,'土日納品不可');
       assert.deepEqual(await admin.locator('.master-table thead th').allTextContents(),['コード','取引先名','納品先','取扱商品','有効']);
       const clientRow=admin.locator('.master-table tbody tr').filter({hasText:'本店'});
