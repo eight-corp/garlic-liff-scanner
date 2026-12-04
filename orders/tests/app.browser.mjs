@@ -362,6 +362,11 @@ try {
       await admin.getByRole('button',{name:'商品写真を表示',exact:true}).click();
       await admin.locator('#image-dialog img').waitFor();
       assert.equal(await admin.locator('#image-dialog img').evaluate(async img=>{await img.decode();return img.naturalWidth;}),10);
+      const productPhotoDialog=admin.locator('#image-dialog');
+      await productPhotoDialog.getByRole('button',{name:'左へ90°',exact:true}).click();
+      assert.equal(await productPhotoDialog.locator('img').getAttribute('data-rotation'),'270');
+      await productPhotoDialog.getByRole('button',{name:'向きを保存',exact:true}).click();
+      await productPhotoDialog.getByRole('status').filter({hasText:'写真の向きを保存しました。'}).waitFor();
       await admin.locator('#image-dialog [data-action="close-image"]').first().click();
       admin.once('dialog',dialog=>dialog.accept());
       await admin.getByRole('button',{name:'商品を削除',exact:true}).click();
@@ -519,7 +524,22 @@ try {
       await clientPhoto.locator('img').waitFor();
       assert.equal(await clientPhoto.locator('img').evaluate(img=>img.naturalWidth),64);
       await clientPhoto.click();
-      await admin.locator('#image-dialog img').waitFor();
+      const clientPhotoDialog=admin.locator('#image-dialog');
+      const enlargedPhoto=clientPhotoDialog.locator('img');
+      await enlargedPhoto.waitFor();
+      await clientPhotoDialog.getByRole('button',{name:'右へ90°',exact:true}).click();
+      assert.equal(await enlargedPhoto.evaluate(img=>getComputedStyle(img).rotate),'90deg');
+      assert.equal(await enlargedPhoto.evaluate(img=>{
+        const photo=img.getBoundingClientRect(),stage=img.parentElement.getBoundingClientRect();
+        return photo.width>0&&photo.height>0&&photo.left>=stage.left&&photo.right<=stage.right&&photo.top>=stage.top&&photo.bottom<=stage.bottom;
+      }),true);
+      await clientPhotoDialog.getByRole('button',{name:'向きを保存',exact:true}).click();
+      await clientPhotoDialog.getByRole('status').filter({hasText:'写真の向きを保存しました。'}).waitFor();
+      await clientPhotoDialog.getByRole('button',{name:'左へ90°',exact:true}).click();
+      await admin.locator('#image-dialog [data-action="close-image"]').first().click();
+      assert.equal(await clientPhoto.locator('img').getAttribute('data-rotation'),'90');
+      await clientPhoto.click();
+      assert.equal(await enlargedPhoto.getAttribute('data-rotation'),'90');
       await admin.locator('#image-dialog [data-action="close-image"]').first().click();
       assert.equal(await packingChoice.getByLabel('入数',{exact:true}).count(),0);
       await packingChoice.getByLabel('納品書',{exact:true}).fill('同梱');

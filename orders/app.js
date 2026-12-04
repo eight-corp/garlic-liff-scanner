@@ -20,6 +20,7 @@ const pickerButton=(kind,itemId='',disabled=false)=>{
 let entryPicker=null;
 const maxAttachments=5;
 let previewUrl='';
+let photoEdit=null;
 let productImport=null;
 const importPhotoUrls=new Map();
 const statusColumn=['progress','状態',statuses];
@@ -462,7 +463,7 @@ function clientProductCard(product,packing={}){
 ${esc(packing[name]||'')}</textarea></label>`;
   const countRow=(label,value)=>`<div class="client-card-row"><span class="client-card-label">${label}</span><span class="client-card-value">${esc(value||'—')}</span></div>`;
   const photo=product.has_photo
-    ?`<button type="button" class="client-card-photo" data-client-photo data-action="product-photo" data-id="${product.id}" aria-label="${esc(product.name)}の写真を拡大"><span>写真を読み込み中…</span><img alt="" hidden></button>`
+    ?`<button type="button" class="client-card-photo" data-client-photo data-action="product-photo" data-id="${product.id}" aria-label="${esc(product.name)}の写真を拡大"><span>写真を読み込み中…</span><img data-rotation="${product.photo_rotation??0}" alt="" hidden></button>`
     :'<div class="client-card-photo">写真なし</div>';
   return `<article class="client-product-card" data-client-product="${product.id}" aria-labelledby="client-card-${product.id}">
     <input type="hidden" name="product_ids" value="${product.id}">
@@ -686,10 +687,26 @@ async function saveClientImport(){
   },'action-error');
 }
 
-function showProductImage(url,title){
+function showProductImage(url,title,product){
+  const dialog=$('image-dialog');
   $('image-title').textContent=title;
-  $('image-dialog').querySelector('.image-body').innerHTML=`<img class="attachment-preview" src="${url}" alt="${esc(title)}">`;
-  $('image-dialog').showModal();
+  const angle=product?.photo_rotation??0;
+  const image=`<img class="attachment-preview" src="${url}" alt="${esc(title)}">`;
+  const canRotate=!!product&&capabilities().canMaster;
+  photoEdit=canRotate?{id:product.id,revision:product.revision,saved:angle,angle}:null;
+  dialog.querySelector('.image-body').innerHTML=product?`<div class="product-photo-stage"><img data-rotation="${angle}" src="${url}" alt="${esc(title)}"></div>
+    ${canRotate?`<div class="photo-rotation-tools">
+      <button type="button" class="secondary" data-action="rotate-photo-left">左へ90°</button>
+      <button type="button" class="secondary" data-action="rotate-photo-right">右へ90°</button>
+      <button type="button" class="primary" data-action="save-photo-rotation" disabled>向きを保存</button>
+    </div><p id="product-photo-error" class="error" role="alert" hidden></p><p id="product-photo-status" role="status" hidden></p>`:''}`:image;
+  dialog.showModal();
+}
+
+function updatePhotoRotation(){
+  const dialog=$('image-dialog');
+  dialog.querySelector('.product-photo-stage img').dataset.rotation=photoEdit.angle;
+  dialog.querySelector('[data-action="save-photo-rotation"]').disabled=photoEdit.angle===photoEdit.saved;
 }
 
 function groupProductRows(products){
@@ -864,7 +881,7 @@ document.addEventListener('click',async event=>{
   if(action==='add-item'){const ctx=draftContext(control);if(ctx.draft.items.length>=100){showError(ctx.error,new Error('明細は100行までです。'));return;}ctx.draft.items.push(newDraftItem());ctx.markDirty();renderDraft(ctx.target);return;}
   if(action==='remove-item'){const ctx=draftContext(control);ctx.draft.items=ctx.draft.items.filter(i=>i.id!==control.dataset.id);ctx.markDirty();renderDraft(ctx.target);return;}
   if(action==='attach-images'){control.closest('form').querySelector('[data-attachment-files]').click();return;}
-  if(action==='close-image'){$('image-dialog').close();return;}
+  if(action==='close-image'){if($('image-dialog').getAttribute('aria-busy')!=='true')$('image-dialog').close();return;}
   if(action==='remove-attachment'){const ctx=draftContext(control);ctx.draft.attachments=ctx.draft.attachments.filter(a=>a.id!==control.dataset.id);ctx.markDirty();renderDraft(ctx.target);return;}
   if(action==='preview-attachment'){await previewAttachment(control);return;}
   if(action==='approve-order'){decisionDialog('approve');return;}if(action==='return-order'){decisionDialog('return');return;}if(action==='cancel-order'){decisionDialog('cancel');return;}
@@ -952,6 +969,30 @@ document.addEventListener('click',async event=>{
   if(action==='import-products'){showProductImport();return;}
   if(action==='import-clients'&&capabilities().canMaster){showClientImport();return;}
   if(action==='import-product-photo'&&productImport){showProductImage(importPhotoUrl(control.dataset.photo),'取込候補の商品写真');return;}
+  if(action==='rotate-photo-left'||action==='rotate-photo-right'){
+    if(!photoEdit)return;
+    photoEdit.angle=(photoEdit.angle+(action==='rotate-photo-left'?270:90))%360;
+    $('product-photo-status').hidden=true;$('product-photo-error').hidden=true;
+    updatePhotoRotation();return;
+  }
+  if(action==='save-photo-rotation'){
+    if(!photoEdit||photoEdit.angle===photoEdit.saved)return;
+    const edit=photoEdit;
+    await busy($('image-dialog'),async()=>{
+      const result=await rpc('orders_rotate_product_photo',{p_product_id:edit.id,p_revision:edit.revision,p_rotation:edit.angle});
+      const product=state.boot.products.find(item=>item.id===edit.id);
+      if(product)Object.assign(product,result);
+      const form=$('master-form');
+      if(form?.dataset.kind==='products'&&form.dataset.id===edit.id&&Number(form.dataset.revision)===edit.revision){
+        form.dataset.revision=result.revision;
+      }
+      document.querySelectorAll(`[data-client-photo][data-id="${CSS.escape(edit.id)}"] img`)
+        .forEach(img=>{img.dataset.rotation=result.photo_rotation;});
+      edit.revision=result.revision;edit.saved=result.photo_rotation;edit.angle=result.photo_rotation;
+      $('product-photo-status').textContent='写真の向きを保存しました。';$('product-photo-status').hidden=false;
+    },'product-photo-error');
+    updatePhotoRotation();return;
+  }
   if(action==='product-photo'){
     const root=control.closest('dialog')||$('view');
     await busy(root,async()=>{
@@ -959,7 +1000,8 @@ document.addEventListener('click',async event=>{
       if(!data)throw new Error('商品写真がありません。');
       const bytes=Uint8Array.from(atob(data),char=>char.charCodeAt(0));
       previewUrl=URL.createObjectURL(new Blob([bytes],{type:'image/jpeg'}));
-      showProductImage(previewUrl,'商品写真');
+      const product=state.boot.products.find(item=>item.id===control.dataset.id);
+      showProductImage(previewUrl,product?.name||'商品写真',product);
     },root===$('action-dialog')?'action-error':undefined);
     return;
   }
@@ -1154,12 +1196,13 @@ window.addEventListener('resize',placeColumnMenu);
 window.visualViewport?.addEventListener('resize',placeColumnMenu);
 window.visualViewport?.addEventListener('scroll',placeColumnMenu);
 $('action-dialog').addEventListener('cancel',event=>{event.preventDefault();closeAction();});
-$('image-dialog').addEventListener('close',()=>{if(previewUrl){URL.revokeObjectURL(previewUrl);previewUrl='';}$('image-dialog').querySelector('.image-body').replaceChildren();});
+$('image-dialog').addEventListener('cancel',event=>{if(event.currentTarget.getAttribute('aria-busy')==='true')event.preventDefault();});
+$('image-dialog').addEventListener('close',()=>{photoEdit=null;if(previewUrl){URL.revokeObjectURL(previewUrl);previewUrl='';}$('image-dialog').querySelector('.image-body').replaceChildren();});
 $('action-dialog').addEventListener('close',releaseProductImport);
 $('action-dialog').addEventListener('close',()=>clientPhotoObserver.disconnect());
 $('action-dialog').addEventListener('close',()=>{clientImportRows=[];});
 $('image-dialog').addEventListener('click',event=>{
-  if(event.target!==event.currentTarget)return;
+  if(event.target!==event.currentTarget||event.currentTarget.getAttribute('aria-busy')==='true')return;
   const rect=event.currentTarget.getBoundingClientRect();
   if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)event.currentTarget.close();
 });

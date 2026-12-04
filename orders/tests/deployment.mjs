@@ -7,10 +7,16 @@ function schemaSection(schema,start,end){
   return schema.slice(from,to).trim();
 }
 
-export function deploymentSql({orderSaveOnly=false,includeProductMaster=false,orderWorkflow=false,caseCounts=false}={}){
+export function deploymentSql({orderSaveOnly=false,includeProductMaster=false,orderWorkflow=false,caseCounts=false,photoRotation=false}={}){
   const source=readSchema();
   const save=()=>schemaSection(source,'create or replace function public.orders_save(','create or replace function orders_private.decide');
-  const schema=caseCounts
+  const schema=photoRotation
+    ?[
+      schemaSection(source,'alter table public.orders_product_photos add column if not exists rotation','create index if not exists orders_product_photos_import_key_idx'),
+      schemaSection(source,'create or replace function public.orders_bootstrap','create or replace function public.orders_version'),
+      schemaSection(source,'create or replace function public.orders_save_master','create or replace function public.orders_delete_product'),
+    ].join('\n')
+    :caseCounts
     ?[
       schemaSection(source,'-- Preserve case quantities','do $security$'),
       schemaSection(source,'create or replace view orders_private.item_summary','-- Derive the first destination'),
@@ -152,6 +158,6 @@ select 'Order shipment totals applied' as result,
 }
 
 if(process.argv[2]){
-  const generate={office:officeDeploymentSql,progress:progressFiltersDeploymentSql,categories:lineCategoriesDeploymentSql,sorting:progressSortingDeploymentSql,shippedTotal:shippedTotalDeploymentSql,inputTabs:()=>deploymentSql({orderSaveOnly:true}),productCategory:()=>deploymentSql({orderSaveOnly:true,includeProductMaster:true}),orderWorkflow:()=>deploymentSql({orderWorkflow:true}),caseCounts:()=>deploymentSql({caseCounts:true})}[process.argv[3]]||deploymentSql;
+  const generate={office:officeDeploymentSql,progress:progressFiltersDeploymentSql,categories:lineCategoriesDeploymentSql,sorting:progressSortingDeploymentSql,shippedTotal:shippedTotalDeploymentSql,inputTabs:()=>deploymentSql({orderSaveOnly:true}),productCategory:()=>deploymentSql({orderSaveOnly:true,includeProductMaster:true}),orderWorkflow:()=>deploymentSql({orderWorkflow:true}),caseCounts:()=>deploymentSql({caseCounts:true}),photoRotation:()=>deploymentSql({photoRotation:true})}[process.argv[3]]||deploymentSql;
   fs.writeFileSync(process.argv[2],generate());
 }

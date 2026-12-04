@@ -3,6 +3,34 @@ import assert from 'node:assert/strict';
 import {database,seed} from './database.mjs';
 import {deploymentSql} from './deployment.mjs';
 
+test('photo rotation is admin-only, preserves image bytes and resets on replacement',async()=>{
+  const {db,rpc}=await database();
+  try{
+    const s=await seed(rpc);
+    const image='/9j/AA==';
+    const save=(product,fields)=>rpc('admin','orders_save_master',{p_kind:'products',p_id:product.id,
+      p_revision:product.revision,p_data:{...product,...fields}});
+    let boot=await save(s.product,{photo_data:image});
+    let product=boot.products.find(p=>p.id===s.product.id);
+    await db.exec(deploymentSql({photoRotation:true}));
+    const rotate=(actor,rotation,revision=product.revision)=>rpc(actor,'orders_rotate_product_photo',{
+      p_product_id:product.id,p_revision:revision,p_rotation:rotation
+    });
+    assert.equal(product.photo_rotation,0);
+    await assert.rejects(rotate('sales',90),/権限/);
+    await assert.rejects(rotate('admin',45),/角度/);
+    const updated=await rotate('admin',90);
+    assert.deepEqual(updated,{revision:product.revision+1,photo_rotation:90});
+    await assert.rejects(rotate('admin',180),/更新/);
+    boot=await rpc('viewer','orders_bootstrap');
+    product=boot.products.find(p=>p.id===s.product.id);
+    assert.equal(product.photo_rotation,90);
+    assert.equal(await rpc('viewer','orders_product_photo',{p_product_id:product.id}),image);
+    const replacement=await save(product,{photo_data:'/9j/AQ=='});
+    assert.equal(replacement.products.find(p=>p.id===product.id).photo_rotation,0);
+  }finally{await db.close();}
+});
+
 test('packing imports preserve photos, leave classification open, and keep existing order quantities',async()=>{
   const {db,rpc}=await database();
   try{
