@@ -507,6 +507,13 @@ try {
       assert.equal(await packingChoice.getByRole('heading',{name:'乾燥にんにく',exact:true}).count(),1);
       assert.equal(await packingChoice.getByLabel('納品書',{exact:true}).isVisible(),true);
       assert.equal(await packingChoice.evaluate(card=>card.scrollWidth<=card.clientWidth),true);
+      assert.deepEqual(await packingChoice.locator('.client-card-label').allTextContents(),['商品名','入数（個）','1個口の上限','納品書','配送業者','配送方法の補足','注意事項']);
+      const photoCell=await packingChoice.locator('.client-card-photo-cell').boundingBox();
+      const sheetCell=await packingChoice.locator('.client-card-sheet').boundingBox();
+      if(width>600){
+        assert.ok(photoCell.x+photoCell.width<=sheetCell.x+1);
+        assert.equal(photoCell.height,sheetCell.height);
+      }else assert.ok(photoCell.y+photoCell.height<=sheetCell.y+1);
       const clientPhoto=packingChoice.getByRole('button',{name:'乾燥にんにくの写真を拡大',exact:true});
       await clientPhoto.scrollIntoViewIfNeeded();
       await clientPhoto.locator('img').waitFor();

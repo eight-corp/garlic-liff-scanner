@@ -458,32 +458,30 @@ function observeClientProductPhotos(root){
 }
 function clientProductCard(product,packing={}){
   const carriers=state.boot.carriers.filter(c=>c.active||c.id===packing.carrier_id);
-  const packingField=(label,name)=>`<label>${label}<textarea name="${name}" data-packing-field rows="2" maxlength="2000">
+  const packingField=(label,name)=>`<label class="client-card-row"><span class="client-card-label">${label}</span><textarea name="${name}" data-packing-field rows="2" maxlength="2000">
 ${esc(packing[name]||'')}</textarea></label>`;
+  const countRow=(label,value)=>`<div class="client-card-row"><span class="client-card-label">${label}</span><span class="client-card-value">${esc(value||'—')}</span></div>`;
   const photo=product.has_photo
     ?`<button type="button" class="client-card-photo" data-client-photo data-action="product-photo" data-id="${product.id}" aria-label="${esc(product.name)}の写真を拡大"><span>写真を読み込み中…</span><img alt="" hidden></button>`
     :'<div class="client-card-photo">写真なし</div>';
   return `<article class="client-product-card" data-client-product="${product.id}" aria-labelledby="client-card-${product.id}">
     <input type="hidden" name="product_ids" value="${product.id}">
-    <header class="client-card-header">
-      <div><h4 id="client-card-${product.id}">${esc(product.name)}${product.active?'':'（無効）'}</h4>
-        <small>${esc([product.code,departments[product.department],product.photo_edition,product.specification].filter(Boolean).join(' / '))}</small></div>
-      ${button('unlink-client-product','削除','trash','secondary',`aria-label="${esc(product.name)}の紐付けを削除"`)}
-    </header>
-    <div class="client-card-body">
-      ${photo}
-      <div>
-        <dl class="client-card-counts">
-          ${definition('入数（個）',product.pack_size==null?'':number(product.pack_size))}
-          ${definition('1個口の上限',parcelPackingLabel(product))}
-        </dl>
-        <div class="client-card-fields">
-          ${packingField('納品書','delivery_slip')}
-          <label>配送業者<select aria-label="配送業者" name="carrier_id" data-packing-field>${options(carriers,packing.carrier_id,'未設定')}</select></label>
-          ${packingField('配送方法の補足','shipping_instructions')}
-          ${packingField('注意事項','handling_notes')}
+    <div class="client-card-photo-cell">${photo}</div>
+    <div class="client-card-sheet">
+      <div class="client-card-row">
+        <span class="client-card-label">商品名</span>
+        <div class="client-card-value client-card-name">
+          <div><h4 id="client-card-${product.id}">${esc(product.name)}${product.active?'':'（無効）'}</h4>
+            <small>${esc([product.code,departments[product.department],product.photo_edition,product.specification].filter(Boolean).join(' / '))}</small></div>
+          ${button('unlink-client-product','削除','trash','secondary',`aria-label="${esc(product.name)}の紐付けを削除"`)}
         </div>
       </div>
+      ${countRow('入数（個）',product.pack_size==null?'':number(product.pack_size))}
+      ${countRow('1個口の上限',parcelPackingLabel(product))}
+      ${packingField('納品書','delivery_slip')}
+      <label class="client-card-row"><span class="client-card-label">配送業者</span><select aria-label="配送業者" name="carrier_id" data-packing-field>${options(carriers,packing.carrier_id,'未設定')}</select></label>
+      ${packingField('配送方法の補足','shipping_instructions')}
+      ${packingField('注意事項','handling_notes')}
     </div>
   </article>`;
 }
