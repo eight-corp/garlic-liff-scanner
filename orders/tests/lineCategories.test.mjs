@@ -40,7 +40,7 @@ test('mixed product categories are not stored on the order and work in lists, up
       p_data:{shipped_on:'2026-10-25',items:[{item_id:items[1].id,quantity:7}]}});
     assert.equal(mixed.header.progress,'partial');
     assert.deepEqual(mixed.items.map(i=>[i.department,Number(i.shipped_quantity)]),[['dry',0],['black',7]]);
-    assert.equal(mixed.header.shipped_quantity_total,'7 箱');
+    assert.equal(mixed.header.shipped_quantity_total,'7 ケース');
     assert.deepEqual((await list({department:'black'})).rows.map(o=>o.id),[id]);
     mixed=await rpc('sales','orders_progress',{...params(),p_item_id:items[0].id,p_status:'ready'});
     const firstPartial=crypto.randomUUID();
@@ -48,11 +48,11 @@ test('mixed product categories are not stored on the order and work in lists, up
       mixed=await rpc('sales','orders_ship',{...params(),p_shipment_id:shipmentId,
         p_data:{shipped_on:'2026-10-25',items:[{item_id:items[0].id,quantity}]}});
     }
-    const total='7 箱 / 1,234.25 袋';
+    const total='1,241.25 ケース';
     assert.equal((await list({sort:'shipping_priority',department:'black'})).rows[0].shipped_quantity_total,total);
-    assert.deepEqual((await list({facet:'shipped_quantity_total',facet_text:'１，２３４'})).values,[total]);
+    assert.deepEqual((await list({facet:'shipped_quantity_total',facet_text:'１，２４１'})).values,[total]);
     assert.deepEqual((await list({columns:{shipped_quantity_total:{include:[total]}}})).rows.map(o=>o.id),[id]);
     mixed=await rpc('office','orders_void_shipment',{...params(),p_shipment_id:firstPartial,p_reason:'数量訂正'});
-    assert.equal(mixed.header.shipped_quantity_total,'7 箱 / 0.125 袋');
+    assert.equal(mixed.header.shipped_quantity_total,'7.125 ケース');
   }finally{await db.close();}
 });

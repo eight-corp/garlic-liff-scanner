@@ -67,12 +67,12 @@ test('progress is sorted by ship date and total order quantity before pagination
     const secondDetail=await detail({offset:50});
     assert.deepEqual(secondDetail.rows.map(row=>row.id),[tie,bigger,bigger,smaller,later]);
     assert.deepEqual(secondDetail.rows.filter(row=>row.id===bigger).map(row=>[row.product_name,row.order_quantity]),
-      [['乾燥にんにく','6.5 袋'],['黒にんにく','6 箱']]);
+      [['乾燥にんにく','6.5 ケース'],['黒にんにく','6 ケース']]);
     assert.equal(new Set(secondDetail.rows.map(row=>row.line_id)).size,5);
-    assert.deepEqual((await list({facet:'order_quantity',facet_text:'６．５'})).values,['6.5 袋']);
+    assert.deepEqual((await list({facet:'order_quantity',facet_text:'６．５'})).values,['6.5 ケース']);
     assert.deepEqual((await list({facet:'product_name',facet_text:'黒'})).values,['黒にんにく']);
-    assert.deepEqual((await detail({columns:{product_name:{include:['黒にんにく']}}})).rows.map(row=>[row.id,row.order_quantity]),[[bigger,'6 箱']]);
-    assert.equal((await detail({columns:{product_name:{include:['乾燥にんにく']},order_quantity:{include:['6 箱']}}})).total,0);
+    assert.deepEqual((await detail({columns:{product_name:{include:['黒にんにく']}}})).rows.map(row=>[row.id,row.order_quantity]),[[bigger,'6 ケース']]);
+    assert.equal((await detail({columns:{product_name:{include:['乾燥にんにく']},order_quantity:{include:['6 ケース']}}})).total,0);
     assert.equal(secondDetail.rows.find(row=>row.id===bigger).packed_quantity,'未設定');
     await db.exec('update orders_items set packing_snapshot=null');
     await rpc('admin','orders_save_master',{p_kind:'products',p_id:s.product.id,p_revision:s.product.revision,p_data:{...s.product,pack_size:25}});

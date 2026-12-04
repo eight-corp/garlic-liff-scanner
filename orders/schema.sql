@@ -153,6 +153,20 @@ create index if not exists orders_shipment_item on public.orders_shipment_items(
 create index if not exists orders_events_order on public.orders_events(order_id,event_no);
 create index if not exists orders_client_deliveries_client on public.orders_client_deliveries(client_id,position);
 
+-- Preserve case quantities and track loose pieces separately for orders and shipments.
+alter table public.orders_items
+  add column if not exists loose_quantity numeric(11,0) not null default 0,
+  drop constraint if exists orders_items_quantity_check,
+  drop constraint if exists orders_items_amount_check;
+alter table public.orders_items add constraint orders_items_amount_check
+  check(quantity>=0 and loose_quantity>=0 and (quantity>0 or loose_quantity>0));
+alter table public.orders_shipment_items
+  add column if not exists loose_quantity numeric(11,0) not null default 0,
+  drop constraint if exists orders_shipment_items_quantity_check,
+  drop constraint if exists orders_shipment_items_amount_check;
+alter table public.orders_shipment_items add constraint orders_shipment_items_amount_check
+  check(quantity>=0 and loose_quantity>=0 and (quantity>0 or loose_quantity>0));
+
 do $security$
 declare t text;
 begin
@@ -195,35 +209,40 @@ $$;
 
 create or replace view orders_private.item_summary as
 select i.id,i.order_id,i.product_id,i.product_code,i.product_name,i.specification,i.unit,i.quantity,i.position,
-  i.work_status,i.work_note,i.updated_by,i.updated_at,coalesce((select sum(si.quantity) from public.orders_shipment_items si
-  join public.orders_shipments s on s.id=si.shipment_id where si.item_id=i.id and s.voided_at is null),0) shipped_quantity,
+  i.work_status,i.work_note,i.updated_by,i.updated_at,coalesce(shipped.quantity,0) shipped_quantity,
   p.department,orders_private.effective_pack_size(i) effective_pack_size,
-  i.packing_snapshot is not null packing_configured
-from public.orders_items i join public.orders_products p on p.id=i.product_id;
+  i.packing_snapshot is not null packing_configured,
+  i.loose_quantity,coalesce(shipped.loose_quantity,0) shipped_loose_quantity
+from public.orders_items i join public.orders_products p on p.id=i.product_id
+left join lateral (
+  select sum(si.quantity) quantity,sum(si.loose_quantity) loose_quantity
+  from public.orders_shipment_items si join public.orders_shipments s on s.id=si.shipment_id
+  where si.item_id=i.id and s.voided_at is null
+) shipped on true;
 create or replace view orders_private.order_summary as
 select o.id,o.order_no,coalesce(categories.department_ids[1],o.department) department,o.client_id,o.client_name,o.delivery_name,o.delivery_address,o.delivery_phone,
   o.ordered_on,o.requested_ship_date,o.client_reference,o.notes,o.status,o.created_by,o.submitted_at,
   o.approved_by,o.approved_at,o.return_reason,o.revision,o.created_at,o.updated_at,
   coalesce(w.worker_name,o.created_by) creator_name,
   (select count(*) from public.orders_items i where i.order_id=o.id) item_count,
-  (select count(*) from orders_private.item_summary i where i.order_id=o.id and i.shipped_quantity>=i.quantity) shipped_item_count,
+  (select count(*) from orders_private.item_summary i where i.order_id=o.id and i.shipped_quantity>=i.quantity and i.shipped_loose_quantity>=i.loose_quantity) shipped_item_count,
   case when o.status<>'confirmed' then o.status
-    when not exists(select 1 from orders_private.item_summary i where i.order_id=o.id and i.shipped_quantity<i.quantity) then 'shipped'
-    when exists(select 1 from orders_private.item_summary i where i.order_id=o.id and i.shipped_quantity>0) then 'partial'
+    when not exists(select 1 from orders_private.item_summary i where i.order_id=o.id and (i.shipped_quantity<i.quantity or i.shipped_loose_quantity<i.loose_quantity)) then 'shipped'
+    when exists(select 1 from orders_private.item_summary i where i.order_id=o.id and (i.shipped_quantity>0 or i.shipped_loose_quantity>0)) then 'partial'
     when not exists(select 1 from public.orders_items i where i.order_id=o.id and i.work_status<>'ready') then 'ready'
     when exists(select 1 from public.orders_items i where i.order_id=o.id and i.work_status<>'unstarted') then 'working'
     else 'confirmed' end progress,o.delivery_id,o.planned_carrier_id,o.planned_carrier_name,
   coalesce(categories.department_ids,array_remove(array[o.department],null)) departments,
   coalesce((
     select string_agg(concat_ws(' ',rtrim(to_char(shipped.quantity,'FM999,999,999,999,999,990.999'),'.'),nullif(shipped.unit,'')),
-      ' / ' order by shipped.unit collate "C")
+      ' / ' order by shipped.position)
     from (
-      select i.unit,sum(si.quantity) quantity
+      select sum(si.quantity) quantity,sum(si.loose_quantity) loose_quantity
       from public.orders_shipments s join public.orders_shipment_items si on si.shipment_id=s.id
-        join public.orders_items i on i.id=si.item_id
       where s.order_id=o.id and s.voided_at is null
-      group by i.unit
-    ) shipped
+    ) totals
+    cross join lateral (values (1,'ケース',totals.quantity),(2,'個',totals.loose_quantity)) shipped(position,unit,quantity)
+    where shipped.quantity>0
   ),'0') shipped_quantity_total
 from public.orders_orders o left join public.workers w on w.worker_id=o.created_by
 left join lateral (
@@ -300,9 +319,11 @@ returns text language sql stable set search_path=pg_catalog as $$
   select case k
     when 'product_name' then i.product_name
     when 'order_quantity' then case when i.id is not null then
-      concat_ws(' ',rtrim(to_char(i.quantity,'FM999,999,999,990.999'),'.'),nullif(i.unit,'')) end
+      concat_ws(' / ',case when i.quantity>0 then rtrim(to_char(i.quantity,'FM999,999,999,990.999'),'.')||' ケース' end,
+        case when i.loose_quantity>0 then to_char(i.loose_quantity,'FM999,999,999,990')||' 個' end) end
     when 'packed_quantity' then case when i.id is not null then coalesce(
-      rtrim(to_char(i.quantity*orders_private.effective_pack_size(i),'FM999,999,999,999,999,990.999'),'.'),'未設定') end
+      rtrim(to_char(case when i.quantity=0 then i.loose_quantity
+        else i.quantity*orders_private.effective_pack_size(i)+i.loose_quantity end,'FM999,999,999,999,999,990.999'),'.'),'未設定') end
   end;
 $$;
 revoke all on function orders_private.progress_line_value(public.orders_items,text) from public,anon,authenticated;
@@ -440,7 +461,7 @@ returns jsonb language plpgsql security definer set search_path=pg_catalog,publi
 declare r public.orders_orders; c public.orders_clients; p public.orders_products; d public.orders_client_deliveries;
   x jsonb; n integer:=0; q numeric; v_id uuid; v_new boolean; v_before jsonb;
   v_delivery_id uuid; v_delivery_name text; v_delivery_address text; v_delivery_phone text; v_ordered_on date;
-  v_packing jsonb; v_saved_item boolean;
+  v_packing jsonb; v_saved_item boolean; v_loose numeric; v_previous_item jsonb;
 begin
   perform orders_private.require_user(p_worker_id,'operator');
   if p_order_id is null or p_submit is null or p_header is null or jsonb_typeof(p_header)<>'object'
@@ -489,8 +510,8 @@ begin
       '',coalesce(p_header->>'notes',''),'draft',p_worker_id);
   end if;
   for x in select value from jsonb_array_elements(p_items) loop
-    v_id:=(x->>'id')::uuid; q:=(x->>'quantity')::numeric;
-    if v_id is null or q is null or q<=0 or q<>round(q,3) or q>99999999999.999 then raise exception '数量は0より大きい数値（小数3桁まで）で入力してください。'; end if;
+    v_id:=(x->>'id')::uuid; q:=coalesce((x->>'quantity')::numeric,0);
+    if v_id is null or q<0 or q<>round(q,3) or q>99999999999.999 then raise exception '注文ケース数は0以上の数値（小数3桁まで）で入力してください。'; end if;
     if exists(select 1 from public.orders_items where id=v_id and order_id<>p_order_id) then raise exception '明細IDが不正です。'; end if;
     select * into p from public.orders_products where id=(x->>'product_id')::uuid for share;
     if not found then raise exception '商品を選択してください。'; end if;
@@ -510,16 +531,22 @@ begin
     if p.pack_size is not null then
       v_packing:=coalesce(v_packing,'{}'::jsonb)||jsonb_build_object('pack_size',p.pack_size);
     end if;
+    v_previous_item:=null;
     if not v_new and c.id=r.client_id then
-      v_packing:=coalesce((select coalesce(nullif(old.item->'packing_snapshot','null'::jsonb),v_packing,
-          jsonb_build_object('pack_size',p.pack_size))
-        from jsonb_array_elements(v_before->'items') as old(item)
-        where old.item->>'id'=x->>'id' and old.item->>'product_id'=p.id::text),v_packing);
+      select old.item into v_previous_item from jsonb_array_elements(v_before->'items') as old(item)
+        where old.item->>'id'=x->>'id' and old.item->>'product_id'=p.id::text;
+      if found then
+        v_packing:=coalesce(nullif(v_previous_item->'packing_snapshot','null'::jsonb),v_packing,jsonb_build_object('pack_size',p.pack_size));
+      end if;
     end if;
+    q:=coalesce((x->>'quantity')::numeric,0);
+    v_loose:=coalesce((case when x?'loose_quantity' then x else v_previous_item end->>'loose_quantity')::numeric,0);
+    if v_loose<0 or v_loose<>trunc(v_loose) or v_loose>99999999999 then raise exception 'バラは0以上の整数で入力してください。'; end if;
+    if q=0 and v_loose=0 then raise exception '注文ケース数またはバラの数量を入力してください。'; end if;
     v_packing:=coalesce(v_packing,'{"pack_size":null}'::jsonb);
     n:=n+1;
-    insert into public.orders_items(id,order_id,product_id,product_code,product_name,specification,unit,quantity,position,updated_by,packing_snapshot)
-      values((x->>'id')::uuid,p_order_id,p.id,p.code,p.name,p.specification,p.unit,(x->>'quantity')::numeric,n,p_worker_id,v_packing);
+    insert into public.orders_items(id,order_id,product_id,product_code,product_name,specification,unit,quantity,loose_quantity,position,updated_by,packing_snapshot)
+      values((x->>'id')::uuid,p_order_id,p.id,p.code,p.name,p.specification,p.unit,q,v_loose,n,p_worker_id,v_packing);
   end loop;
   if p_header?'attachments' then perform orders_private.save_attachments(p_worker_id,p_order_id,p_header->'attachments'); end if;
   update public.orders_orders set client_id=c.id,client_name=concat_ws(' ',c.name,nullif(c.store_name,'')),
@@ -608,14 +635,15 @@ begin
   r:=orders_private.lock_order(p_worker_id,p_order_id,p_revision);
   if r.status<>'confirmed' then raise exception '確定済みの注文だけ進捗を更新できます。'; end if;
   if p_status is null or p_status not in ('unstarted','working','ready') then raise exception '進捗が不正です。'; end if;
-  if not exists(select 1 from orders_private.item_summary where id=p_item_id and order_id=p_order_id and shipped_quantity<quantity) then raise exception '未出荷の明細が見つかりません。'; end if;
+  if not exists(select 1 from orders_private.item_summary where id=p_item_id and order_id=p_order_id
+    and (shipped_quantity<quantity or shipped_loose_quantity<loose_quantity)) then raise exception '未出荷の明細が見つかりません。'; end if;
   update public.orders_items set work_status=p_status,work_note=left(coalesce(p_note,''),2000),updated_by=p_worker_id,updated_at=now() where id=p_item_id;
   perform orders_private.event(p_order_id,p_worker_id,'progress',jsonb_build_object('item_id',p_item_id,'status',p_status,'note',coalesce(p_note,'')));
   return public.orders_detail(p_worker_id,p_order_id);
 end; $$;
 create or replace function public.orders_ship(p_worker_id text,p_order_id uuid,p_revision integer,p_shipment_id uuid,p_data jsonb)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
-declare r public.orders_orders; c public.orders_carriers; s public.orders_shipments; x jsonb; i record; n integer:=0; q numeric;
+declare r public.orders_orders; c public.orders_carriers; s public.orders_shipments; x jsonb; i record; n integer:=0; q numeric; v_loose numeric;
 begin
   perform orders_private.require_user(p_worker_id,'operator');
   select * into s from public.orders_shipments where id=p_shipment_id;
@@ -635,11 +663,14 @@ begin
   insert into public.orders_shipments(id,order_id,shipped_on,carrier_id,carrier_name,tracking_no,notes,created_by,request_payload)
     values(p_shipment_id,p_order_id,(p_data->>'shipped_on')::date,c.id,coalesce(c.name,''),left(coalesce(p_data->>'tracking_no',''),120),left(coalesce(p_data->>'notes',''),2000),p_worker_id,p_data);
   for x in select value from jsonb_array_elements(p_data->'items') loop
-    q:=(x->>'quantity')::numeric;
+    q:=coalesce((x->>'quantity')::numeric,0);
+    v_loose:=coalesce((x->>'loose_quantity')::numeric,0);
     select * into i from orders_private.item_summary where id=(x->>'item_id')::uuid and order_id=p_order_id;
     if not found or i.work_status<>'ready' then raise exception '出荷準備完了の明細だけ出荷できます。'; end if;
-    if q is null or q<=0 or q<>round(q,3) or q>i.quantity-i.shipped_quantity then raise exception '出荷数量が未出荷残数を超えているか、数量が不正です。'; end if;
-    insert into public.orders_shipment_items(shipment_id,item_id,quantity) values(p_shipment_id,i.id,q);
+    if q<0 or q<>round(q,3) or q>i.quantity-i.shipped_quantity
+      or v_loose<0 or v_loose<>trunc(v_loose) or v_loose>i.loose_quantity-i.shipped_loose_quantity
+      or (q=0 and v_loose=0) then raise exception '出荷数量が未出荷残数を超えているか、数量が不正です。'; end if;
+    insert into public.orders_shipment_items(shipment_id,item_id,quantity,loose_quantity) values(p_shipment_id,i.id,q,v_loose);
     n:=n+1;
   end loop;
   perform orders_private.event(p_order_id,p_worker_id,'shipped',jsonb_build_object('shipment_id',p_shipment_id,'lines',n));

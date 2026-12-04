@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {quantity,remaining,esc,orderNumber,packedQuantity,formatPackedQuantity,productTextKey,productCaseCount,productNameKey} from '../model.js';
+import {quantity,remaining,esc,orderNumber,orderAmounts,packedQuantity,formatPackedQuantity,productTextKey,productCaseCount,productNameKey} from '../model.js';
 
 test('product names ignore count suffixes while preserving the actual product quantity and qualifiers',()=>{
   assert.equal(productNameKey('にんにく2Lサイズ 1玉'),productNameKey('ニンニク２Ｌサイズ（１玉入）'));
@@ -36,4 +36,13 @@ test('pack totals are exact with full-width input, fractions and large quantitie
   for(const [value,pack] of [['2',null],['2',0],['2',1.5],['2','24'],['',24],['0',24],['1.2345',24]]){
     assert.equal(packedQuantity(value,pack),null);
   }
+});
+test('case quantities and loose pieces use their own units',()=>{
+  assert.deepEqual(orderAmounts('２','３'),{quantity:2,loose_quantity:3});
+  assert.deepEqual(orderAmounts('','６'),{quantity:0,loose_quantity:6});
+  assert.equal(formatPackedQuantity(packedQuantity('２',18,'３')),'39');
+  assert.equal(formatPackedQuantity(packedQuantity('0',null,'３')),'3');
+  assert.equal(packedQuantity('2',null,'3'),null);
+  for(const loose of ['-1','1.5','100000000000'])assert.throws(()=>orderAmounts('2',loose),/バラ/);
+  assert.throws(()=>orderAmounts('',''),/数量/);
 });

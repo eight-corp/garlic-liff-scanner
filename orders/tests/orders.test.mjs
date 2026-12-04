@@ -4,6 +4,44 @@ import fs from 'node:fs'
 import {database,seed} from './database.mjs'
 import {deploymentSql} from './deployment.mjs'
 
+test('loose pieces are saved, shipped separately and restored by shipment cancellation',async()=>{
+  const {db,rpc}=await database()
+  try{
+    const s=await seed(rpc)
+    const save=(p_items,p_revision=0,p_submit=false)=>rpc('sales','orders_save',{
+      p_order_id:s.orderId,p_header:s.header,p_items,p_revision,p_submit
+    })
+    const line={...s.items[0],quantity:0,loose_quantity:5}
+    await assert.rejects(save([{...line,loose_quantity:2.5}]),/整数/)
+    await assert.rejects(save([{...line,loose_quantity:0}]),/数量/)
+    let detail=await save([line])
+    await db.exec(deploymentSql({caseCounts:true}))
+    assert.equal(Number(detail.items[0].loose_quantity),5)
+    const cases={...s.items[0],quantity:2}
+    detail=await save([cases],detail.header.revision)
+    assert.equal(Number(detail.items[0].loose_quantity),5,'Older clients preserve the loose quantity')
+    detail=await save([line],detail.header.revision,true)
+    const list=await rpc('viewer','orders_list',{p_filters:{detail_rows:true}})
+    assert.equal(list.rows[0].packed_quantity,'5','Loose-only lines have an exact total without a pack size')
+    const args=()=>({p_order_id:s.orderId,p_revision:detail.header.revision})
+    detail=await rpc('office','orders_approve',args())
+    detail=await rpc('sales','orders_progress',{...args(),p_item_id:s.itemId,p_status:'ready'})
+    const ship=(loose,shipmentId=crypto.randomUUID())=>rpc('sales','orders_ship',{...args(),p_shipment_id:shipmentId,
+      p_data:{shipped_on:'2026-10-25',items:[{item_id:s.itemId,quantity:0,loose_quantity:loose}]}})
+    await assert.rejects(ship(6),/未出荷残数/)
+    detail=await ship(2)
+    assert.equal(detail.header.progress,'partial')
+    assert.equal(detail.header.shipped_quantity_total,'2 個')
+    const shipmentId=crypto.randomUUID()
+    detail=await ship(3,shipmentId)
+    assert.equal(detail.header.progress,'shipped')
+    assert.equal(Number(detail.items[0].shipped_loose_quantity),5)
+    detail=await rpc('office','orders_void_shipment',{...args(),p_shipment_id:shipmentId,p_reason:'バラを訂正'})
+    assert.equal(detail.header.progress,'partial')
+    assert.equal(Number(detail.items[0].shipped_loose_quantity),2)
+  }finally{await db.close()}
+})
+
 test('arrival date survives older edits and cancelled orders can be found and permanently deleted',async()=>{
   const {db,rpc}=await database()
   try{

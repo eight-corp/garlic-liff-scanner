@@ -7,10 +7,18 @@ function schemaSection(schema,start,end){
   return schema.slice(from,to).trim();
 }
 
-export function deploymentSql({orderSaveOnly=false,includeProductMaster=false,orderWorkflow=false}={}){
+export function deploymentSql({orderSaveOnly=false,includeProductMaster=false,orderWorkflow=false,caseCounts=false}={}){
   const source=readSchema();
   const save=()=>schemaSection(source,'create or replace function public.orders_save(','create or replace function orders_private.decide');
-  const schema=orderWorkflow
+  const schema=caseCounts
+    ?[
+      schemaSection(source,'-- Preserve case quantities','do $security$'),
+      schemaSection(source,'create or replace view orders_private.item_summary','-- Derive the first destination'),
+      schemaSection(source,'create or replace function orders_private.progress_line_value','create or replace function public.orders_list'),
+      save(),
+      schemaSection(source,'create or replace function public.orders_progress','create or replace function public.orders_void_shipment'),
+    ].join('\n')
+    :orderWorkflow
     ?[
       schemaSection(source,'alter table public.orders_orders add column if not exists arrival_date','create table if not exists public.orders_items'),
       schemaSection(source,'create or replace function public.orders_list','create or replace function public.orders_attachment'),
@@ -144,6 +152,6 @@ select 'Order shipment totals applied' as result,
 }
 
 if(process.argv[2]){
-  const generate={office:officeDeploymentSql,progress:progressFiltersDeploymentSql,categories:lineCategoriesDeploymentSql,sorting:progressSortingDeploymentSql,shippedTotal:shippedTotalDeploymentSql,inputTabs:()=>deploymentSql({orderSaveOnly:true}),productCategory:()=>deploymentSql({orderSaveOnly:true,includeProductMaster:true}),orderWorkflow:()=>deploymentSql({orderWorkflow:true})}[process.argv[3]]||deploymentSql;
+  const generate={office:officeDeploymentSql,progress:progressFiltersDeploymentSql,categories:lineCategoriesDeploymentSql,sorting:progressSortingDeploymentSql,shippedTotal:shippedTotalDeploymentSql,inputTabs:()=>deploymentSql({orderSaveOnly:true}),productCategory:()=>deploymentSql({orderSaveOnly:true,includeProductMaster:true}),orderWorkflow:()=>deploymentSql({orderWorkflow:true}),caseCounts:()=>deploymentSql({caseCounts:true})}[process.argv[3]]||deploymentSql;
   fs.writeFileSync(process.argv[2],generate());
 }

@@ -5,6 +5,7 @@ export const eventNames={created:'注文作成',saved:'注文変更',submitted:'
 export const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const number=value=>Number(value??0).toLocaleString('ja-JP',{maximumFractionDigits:3});
 export const remaining=item=>Math.round((Number(item.quantity)-Number(item.shipped_quantity??0))*1000)/1000;
+export const remainingLoose=item=>Number(item.loose_quantity??0)-Number(item.shipped_loose_quantity??0);
 export const orderNumber=value=>'J-'+String(value).padStart(6,'0');
 export function matchesOrderChoice(query,fields){
   const normalize=value=>String(value??'').normalize('NFKC').toLowerCase();
@@ -15,9 +16,22 @@ export const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d
 export const date=value=>value?String(value).slice(0,10).replaceAll('-','/'):'—';
 export const time=(value,timeZone)=>value?new Date(value).toLocaleString('ja-JP',{timeZone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):'—';
 export function quantity(value){const text=String(value).normalize('NFKC').replaceAll(',','').trim();if(!/^\d+(\.\d{1,3})?$/.test(text)||Number(text)<=0||Number(text)>99999999999.999)throw new Error('数量は0より大きい数値（小数3桁まで）で入力してください。');return Number(text);}
-export function packedQuantity(value,packSize){
-  if(!Number.isSafeInteger(packSize)||packSize<1)return null;
-  try{return BigInt(Math.round(quantity(value)*1000))*BigInt(packSize);}catch{return null;}
+export function orderAmounts(caseValue,looseValue){
+  const cases=String(caseValue??'').normalize('NFKC').replaceAll(',','').trim();
+  const loose=String(looseValue??'').normalize('NFKC').replaceAll(',','').trim();
+  const caseCount=/^(?:0+(?:\.0{1,3})?)?$/.test(cases)?0:quantity(cases);
+  if(!/^\d*$/.test(loose)||Number(loose)>99999999999)throw new Error('バラは0以上の整数で入力してください。');
+  const looseCount=Number(loose);
+  if(caseCount===0&&looseCount===0)throw new Error('ケース数またはバラの数量を入力してください。');
+  return {quantity:caseCount,loose_quantity:looseCount};
+}
+export function packedQuantity(value,packSize,looseValue=0){
+  try{
+    const {quantity:cases,loose_quantity:loose}=orderAmounts(value,looseValue);
+    if(cases===0)return BigInt(loose)*1000n;
+    if(!Number.isSafeInteger(packSize)||packSize<1)return null;
+    return BigInt(Math.round(cases*1000))*BigInt(packSize)+BigInt(loose)*1000n;
+  }catch{return null;}
 }
 export function formatPackedQuantity(thousandths){
   const whole=(thousandths/1000n).toLocaleString('ja-JP');
