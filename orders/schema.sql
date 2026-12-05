@@ -66,6 +66,9 @@ alter table public.orders_product_photos drop constraint if exists orders_produc
 alter table public.orders_product_photos alter column import_key drop not null;
 alter table public.orders_product_photos add column if not exists rotation integer not null default 0
   check(rotation in (0,90,180,270));
+alter table public.orders_product_photos
+  add column if not exists image_data_2 bytea check(octet_length(image_data_2) between 4 and 750000),
+  add column if not exists rotation_2 integer not null default 0 check(rotation_2 in (0,90,180,270));
 create index if not exists orders_product_photos_import_key_idx on public.orders_product_photos(import_key);
 alter table public.orders_product_photos enable row level security;
 revoke all on table public.orders_product_photos from public,anon,authenticated;
@@ -283,6 +286,8 @@ begin
     'products',coalesce((select jsonb_agg(to_jsonb(p)||jsonb_build_object(
       'import_key',photo.import_key,'has_photo',photo.image_data is not null,'photo_digest',md5(photo.image_data),
       'photo_rotation',coalesce(photo.rotation,0),
+      'has_photo_2',photo.image_data_2 is not null,'photo_rotation_2',coalesce(photo.rotation_2,0),
+      'photo_digest_2',md5(photo.image_data_2),
       'can_delete',p.archived_at is null
         and not exists(select 1 from public.orders_items i where i.product_id=p.id)
         and not exists(select 1 from public.orders_client_products c where c.product_id=p.id)
@@ -879,40 +884,55 @@ end; $$;
 
 create or replace function public.orders_save_master(p_worker_id text,p_kind text,p_id uuid,p_revision integer,p_data jsonb)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
-declare v_warnings jsonb; v_id uuid:=coalesce(p_id,gen_random_uuid()); v_photo bytea;
+declare v_warnings jsonb; v_id uuid:=coalesce(p_id,gen_random_uuid()); v_photo bytea; v_photo_2 bytea;
 begin
   perform orders_private.require_user(p_worker_id,'admin');
   if p_kind='products' and p_data->>'photo_data' is not null then
     v_photo:=orders_private.decode_product_photo(p_data->>'photo_data');
   end if;
-  v_warnings:=orders_private.save_master(p_worker_id,p_kind,v_id,p_revision,p_data-'photo_data');
-  if v_photo is not null then
-    insert into public.orders_product_photos(product_id,image_data) values(v_id,v_photo)
-    on conflict(product_id) do update set image_data=excluded.image_data,rotation=0;
+  if p_kind='products' and p_data->>'photo_data_2' is not null then
+    v_photo_2:=orders_private.decode_product_photo(p_data->>'photo_data_2');
+  end if;
+  v_warnings:=orders_private.save_master(p_worker_id,p_kind,v_id,p_revision,p_data-array['photo_data','photo_data_2']);
+  if v_photo is not null or v_photo_2 is not null then
+    insert into public.orders_product_photos as stored(product_id,image_data,image_data_2) values(v_id,v_photo,v_photo_2)
+    on conflict(product_id) do update set
+      image_data=coalesce(excluded.image_data,stored.image_data),rotation=case when v_photo is null then stored.rotation else 0 end,
+      image_data_2=coalesce(excluded.image_data_2,stored.image_data_2),rotation_2=case when v_photo_2 is null then stored.rotation_2 else 0 end;
   end if;
   return public.orders_bootstrap(p_worker_id)||jsonb_build_object('warnings',v_warnings);
 end; $$;
 
-create or replace function public.orders_rotate_product_photo(p_worker_id text,p_product_id uuid,p_revision integer,p_rotation integer)
+create or replace function public.orders_rotate_product_photo_slot(p_worker_id text,p_product_id uuid,p_revision integer,p_rotation integer,p_slot integer)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
 declare v_revision integer; v_rotation integer;
 begin
   perform orders_private.require_user(p_worker_id,'admin');
   if p_rotation is null or p_rotation not in (0,90,180,270) then raise exception '写真の回転角度が不正です。'; end if;
+  if p_slot is null or p_slot not in (1,2) then raise exception '写真の指定が不正です。'; end if;
   select revision into v_revision from public.orders_products
     where id=p_product_id and archived_at is null for update;
   if not found then raise exception '対象の商品が見つかりません。'; end if;
   if v_revision is distinct from p_revision then raise exception '商品が更新されています。開き直してください。' using errcode='40001'; end if;
-  select rotation into v_rotation from public.orders_product_photos where product_id=p_product_id and image_data is not null;
+  select case p_slot when 1 then rotation else rotation_2 end into v_rotation
+    from public.orders_product_photos where product_id=p_product_id
+      and case p_slot when 1 then image_data is not null else image_data_2 is not null end;
   if not found then raise exception '商品写真がありません。'; end if;
   if v_rotation<>p_rotation then
-    update public.orders_product_photos set rotation=p_rotation where product_id=p_product_id;
+    update public.orders_product_photos set rotation=case when p_slot=1 then p_rotation else rotation end,
+      rotation_2=case when p_slot=2 then p_rotation else rotation_2 end where product_id=p_product_id;
     update public.orders_products set revision=revision+1,updated_at=now()
       where id=p_product_id returning revision into v_revision;
-    perform orders_private.event(null,p_worker_id,'product_photo_rotated',jsonb_build_object('product_id',p_product_id,'rotation',p_rotation));
+    perform orders_private.event(null,p_worker_id,'product_photo_rotated',jsonb_build_object('product_id',p_product_id,'rotation',p_rotation,'slot',p_slot));
   end if;
   return jsonb_build_object('photo_rotation',p_rotation,'revision',v_revision);
 end; $$;
+revoke all on function public.orders_rotate_product_photo_slot(text,uuid,integer,integer,integer) from public,anon,authenticated;
+grant execute on function public.orders_rotate_product_photo_slot(text,uuid,integer,integer,integer) to anon,authenticated;
+create or replace function public.orders_rotate_product_photo(p_worker_id text,p_product_id uuid,p_revision integer,p_rotation integer)
+returns jsonb language sql security definer set search_path=pg_catalog,public as $$
+  select public.orders_rotate_product_photo_slot(p_worker_id,p_product_id,p_revision,p_rotation,1);
+$$;
 revoke all on function public.orders_rotate_product_photo(text,uuid,integer,integer) from public,anon,authenticated;
 grant execute on function public.orders_rotate_product_photo(text,uuid,integer,integer) to anon,authenticated;
 
@@ -1100,7 +1120,8 @@ begin
     ) then raise exception 'まとめ方別の上限候補が不正です。'; end if;
     update public.orders_products set packing_limits=p_data->'packing_limits' where id=v_id;
   end if;
-  insert into public.orders_product_photos(product_id,import_key,image_data) values(v_id,p_key,v_photo);
+  insert into public.orders_product_photos(product_id,import_key,image_data,image_data_2)
+    values(v_id,p_key,v_photo,orders_private.decode_product_photo(p_data->>'photo_data_2'));
   return true;
 end; $$;
 
@@ -1207,6 +1228,15 @@ begin
   perform orders_private.require_user(p_worker_id,'viewer');
   return (select encode(image_data,'base64') from public.orders_product_photos where product_id=p_product_id);
 end; $$;
+
+create or replace function public.orders_product_photo_two(p_worker_id text,p_product_id uuid)
+returns text language plpgsql security definer set search_path=pg_catalog,public as $$
+begin
+  perform orders_private.require_user(p_worker_id,'viewer');
+  return (select encode(image_data_2,'base64') from public.orders_product_photos where product_id=p_product_id);
+end; $$;
+revoke all on function public.orders_product_photo_two(text,uuid) from public,anon,authenticated;
+grant execute on function public.orders_product_photo_two(text,uuid) to anon,authenticated;
 
 do $permissions$
 declare r record;

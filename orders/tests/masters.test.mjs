@@ -10,7 +10,7 @@ test('photo rotation is admin-only, preserves image bytes and resets on replacem
     const image='/9j/AA==';
     const save=(product,fields)=>rpc('admin','orders_save_master',{p_kind:'products',p_id:product.id,
       p_revision:product.revision,p_data:{...product,...fields}});
-    let boot=await save(s.product,{photo_data:image});
+    let boot=await save(s.product,{photo_data:image,photo_data_2:'/9j/AQ=='});
     let product=boot.products.find(p=>p.id===s.product.id);
     await db.exec(deploymentSql({photoRotation:true}));
     const rotate=(actor,rotation,revision=product.revision)=>rpc(actor,'orders_rotate_product_photo',{
@@ -26,8 +26,14 @@ test('photo rotation is admin-only, preserves image bytes and resets on replacem
     product=boot.products.find(p=>p.id===s.product.id);
     assert.equal(product.photo_rotation,90);
     assert.equal(await rpc('viewer','orders_product_photo',{p_product_id:product.id}),image);
+    assert.equal(await rpc('viewer','orders_product_photo_two',{p_product_id:product.id}),'/9j/AQ==');
+    const second=await rpc('admin','orders_rotate_product_photo_slot',{
+      p_product_id:product.id,p_revision:product.revision,p_rotation:270,p_slot:2
+    });
+    product.revision=second.revision;
     const replacement=await save(product,{photo_data:'/9j/AQ=='});
     assert.equal(replacement.products.find(p=>p.id===product.id).photo_rotation,0);
+    assert.equal(replacement.products.find(p=>p.id===product.id).photo_rotation_2,270);
   }finally{await db.close();}
 });
 

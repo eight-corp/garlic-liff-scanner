@@ -439,7 +439,7 @@ try {
       await admin.getByRole('button',{name:'追加',exact:true}).click();
       const master=admin.locator('#action-dialog');
       assert.equal(await master.getByLabel('JANコード',{exact:true}).getAttribute('required'),null);
-      assert.deepEqual(await master.locator('#master-form .form-grid > label').evaluateAll(labels=>labels.map(label=>label.firstChild.textContent.trim())),['カテゴリ','商品名','規格','入数','1個口にまとめるケース数','まとめ方','JANコード','備考','商品写真を追加','']);
+      assert.deepEqual(await master.locator('#master-form .form-grid > label').evaluateAll(labels=>labels.map(label=>label.firstChild.textContent.trim())),['カテゴリ','商品名','規格','入数','1個口にまとめるケース数','まとめ方','JANコード','備考','商品写真を追加','商品写真2を追加','']);
       await master.getByLabel('JANコード',{exact:true}).fill('0490123456789');await master.getByLabel('商品名',{exact:true}).fill('にんにくペースト');
       await master.getByLabel('カテゴリ',{exact:true}).selectOption('processed');await master.getByLabel('備考',{exact:true}).fill('試験用の備考');
       await master.getByLabel('入数',{exact:true}).fill('１２');
@@ -487,10 +487,13 @@ try {
       });
       const linkedProduct=(await rpc('admin','orders_bootstrap')).products.find(p=>p.id===s.product.id);
       await rpc('admin','orders_save_master',{p_kind:'products',p_id:linkedProduct.id,p_revision:linkedProduct.revision,
-        p_data:{...linkedProduct,photo_data:jpeg}});
+        p_data:{...linkedProduct,photo_data:jpeg,photo_data_2:jpeg}});
       const refreshed=admin.waitForResponse(response=>response.url().endsWith('/rpc/orders_bootstrap'));
       await admin.getByRole('button',{name:'再読み込み',exact:true}).click();
       await (await refreshed).finished();
+      await admin.getByRole('button',{name:'乾燥にんにくの写真2を表示',exact:true}).click();
+      await admin.locator('#image-dialog').getByRole('heading',{name:'乾燥にんにく・写真2',exact:true}).waitFor();
+      await admin.locator('#image-dialog [data-action="close-image"]').first().click();
       await admin.getByRole('button',{name:'取引先一覧',exact:true}).click();
       await admin.locator('.master-table').getByRole('cell',{name:'0001',exact:true}).click();
       assert.equal(await master.getByLabel('コード',{exact:true}).innerText(),'0001');
@@ -519,7 +522,13 @@ try {
         assert.ok(photoCell.x+photoCell.width<=sheetCell.x+1);
         assert.equal(photoCell.height,sheetCell.height);
       }else assert.ok(photoCell.y+photoCell.height<=sheetCell.y+1);
-      const clientPhoto=packingChoice.getByRole('button',{name:'乾燥にんにくの写真を拡大',exact:true});
+      const clientPhoto=packingChoice.getByRole('button',{name:'乾燥にんにくの写真1を拡大',exact:true});
+      const clientPhotoTwo=packingChoice.getByRole('button',{name:'乾燥にんにくの写真2を拡大',exact:true});
+      await clientPhotoTwo.scrollIntoViewIfNeeded();
+      await clientPhotoTwo.locator('img').waitFor();
+      await clientPhotoTwo.click();
+      await admin.locator('#image-dialog').getByRole('heading',{name:'乾燥にんにく・写真2',exact:true}).waitFor();
+      await admin.locator('#image-dialog [data-action="close-image"]').first().click();
       await clientPhoto.scrollIntoViewIfNeeded();
       await clientPhoto.locator('img').waitFor();
       assert.equal(await clientPhoto.locator('img').evaluate(img=>img.naturalWidth),64);
@@ -538,6 +547,7 @@ try {
       await clientPhotoDialog.getByRole('button',{name:'左へ90°',exact:true}).click();
       await admin.locator('#image-dialog [data-action="close-image"]').first().click();
       assert.equal(await clientPhoto.locator('img').getAttribute('data-rotation'),'90');
+      assert.equal(await clientPhotoTwo.locator('img').getAttribute('data-rotation'),'0');
       await clientPhoto.click();
       assert.equal(await enlargedPhoto.getAttribute('data-rotation'),'90');
       await admin.locator('#image-dialog [data-action="close-image"]').first().click();

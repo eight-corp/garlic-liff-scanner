@@ -346,12 +346,14 @@ def extract(workbook):
                 product = {**item, **packing}
                 product['key'] = original_key if index == 0 else hashlib.sha256(
                     json.dumps([*identity, *packing_key], ensure_ascii=False).encode()).hexdigest()
+                if len(images) == 2:
+                    product['photo'], product['photo_2'] = images
                 if edition:
                     product.update(photo_edition=edition, notes=edition)
                 for source in product['sources']:
                     customer_packing[source].update(product_key=product['key'], product_name=product['name'])
                 products.append(product)
-    used = {item['photo'] for item in products} - {None}
+    used = {item.get(slot) for item in products for slot in ('photo', 'photo_2')} - {None}
     return ({'version': 1, 'products': products, 'photos': {key: pictures[key] for key in used}},
             {'version': 1, 'client_products': list(customer_packing.values())})
 

@@ -427,13 +427,26 @@ function entryMasterDialog(){
   actionDialog(label+'を新規追加',`<form id="entry-master-form" data-kind="${kind}" data-id="${crypto.randomUUID()}"><div class="form-grid">${fields}</div><div class="dialog-actions">${button('back-entry-picker','検索に戻る','left','secondary left')}<button class="primary" type="submit">${icon('save')}追加して選択</button></div></form>`);
   $('entry-master-form').elements.name.focus();
 }
+const productPhotoSlots=product=>[product.has_photo?1:0,product.has_photo_2?2:0].filter(Boolean);
+const productPhotoRotation=(product,slot)=>(slot===2?product.photo_rotation_2:product.photo_rotation)??0;
+const loadProductPhoto=(id,slot)=>rpc(slot===2?'orders_product_photo_two':'orders_product_photo',{p_product_id:id});
+function productPhotoButtons(product,forList=false){
+  const slots=productPhotoSlots(product);
+  return slots.map(slot=>{
+    const numbered=slots.length>1||slot===2;
+    const label=numbered?'写真'+slot:'写真';
+    const text=numbered?label:forList?'表示':'商品写真を表示';
+    const aria=forList?` aria-label="${esc(product.name)}の${label}を表示"`:'';
+    return button('product-photo',text,'search','secondary',`data-id="${esc(product.id)}" data-photo-slot="${slot}"${aria}`);
+  }).join('');
+}
 function productFields(record){
   return `<label>カテゴリ<select aria-label="カテゴリ" name="department">${deptOptions(record.department)}</select></label>
     ${field('商品名','name',record.name,'text','required maxlength="160"')}${field('規格','specification',record.specification,'text','maxlength="200"')}
     ${field('入数','pack_size',record.pack_size??'','text','inputmode="numeric" maxlength="6"')}
     ${field('1個口にまとめるケース数','parcel_case_limit',record.parcel_case_limit??'','text','inputmode="numeric" maxlength="6"')}
     <label>まとめ方<select name="packing_method" aria-label="まとめ方">${options(Object.entries(packingMethods).map(([id,name])=>({id,name})),record.packing_method,'未選択')}</select></label>
-    ${record.has_photo?button('product-photo','商品写真を表示','search','secondary',`data-id="${esc(record.id)}"`):''}
+    ${productPhotoButtons(record)}
     ${field('JANコード','code',record.code,'text','maxlength="40" inputmode="numeric"')}
     <div id="jan-warning" class="warning full" role="status" hidden></div>
     <label class="full">備考<textarea name="notes" maxlength="2000">${esc(record.notes||'')}</textarea></label>`;
@@ -443,7 +456,7 @@ const clientPhotoObserver=new IntersectionObserver(entries=>{
   for(const {target,isIntersecting} of entries){
     if(!isIntersecting)continue;
     clientPhotoObserver.unobserve(target);
-    rpc('orders_product_photo',{p_product_id:target.dataset.id}).then(data=>{
+    loadProductPhoto(target.dataset.id,Number(target.dataset.photoSlot)).then(data=>{
       if(!data)throw new Error('商品写真がありません。');
       if(!target.isConnected)return;
       const img=target.querySelector('img');
@@ -462,12 +475,13 @@ function clientProductCard(product,packing={}){
   const packingField=(label,name)=>`<label class="client-card-row"><span class="client-card-label">${label}</span><textarea name="${name}" data-packing-field rows="2" maxlength="2000">
 ${esc(packing[name]||'')}</textarea></label>`;
   const countRow=(label,value)=>`<div class="client-card-row"><span class="client-card-label">${label}</span><span class="client-card-value">${esc(value||'—')}</span></div>`;
-  const photo=product.has_photo
-    ?`<button type="button" class="client-card-photo" data-client-photo data-action="product-photo" data-id="${product.id}" aria-label="${esc(product.name)}の写真を拡大"><span>写真を読み込み中…</span><img data-rotation="${product.photo_rotation??0}" alt="" hidden></button>`
-    :'<div class="client-card-photo">写真なし</div>';
+  const slots=productPhotoSlots(product);
+  const photos=slots.map(slot=>`<button type="button" class="client-card-photo" data-client-photo data-action="product-photo"
+    data-id="${product.id}" data-photo-slot="${slot}" aria-label="${esc(product.name)}の写真${slots.length>1||slot===2?slot:''}を拡大">
+    <span>写真を読み込み中…</span><img data-rotation="${productPhotoRotation(product,slot)}" alt="" hidden></button>`).join('');
   return `<article class="client-product-card" data-client-product="${product.id}" aria-labelledby="client-card-${product.id}">
     <input type="hidden" name="product_ids" value="${product.id}">
-    <div class="client-card-photo-cell">${photo}</div>
+    <div class="client-card-photo-cell${slots.length>1?' two-photos':''}">${photos||'<div class="client-card-photo">写真なし</div>'}</div>
     <div class="client-card-sheet">
       <div class="client-card-row">
         <span class="client-card-label">商品名</span>
@@ -534,6 +548,7 @@ async function loadProductImport(file){
       ||Object.entries(parsed.photos).some(([key,value])=>!hash.test(key)||typeof value!=='string'||value.length>1000000||!base64.test(value))
       ||parsed.products.some(row=>!row||!hash.test(row.key)||typeof row.name!=='string'||!row.name.trim()||row.name.length>160
         ||(row.photo!==null&&(!hash.test(row.photo)||!Object.hasOwn(parsed.photos,row.photo)))
+        ||(row.photo_2!=null&&(!hash.test(row.photo_2)||!Object.hasOwn(parsed.photos,row.photo_2)))
         ||(row.photo_edition!=null&&!['新','旧'].includes(row.photo_edition))
         ||(row.pack_size!=null&&(!Number.isInteger(row.pack_size)||row.pack_size<1||row.pack_size>999999))
         ||(row.parcel_case_limit!=null&&(!Number.isInteger(row.parcel_case_limit)||row.parcel_case_limit<1||row.parcel_case_limit>999999))
@@ -570,7 +585,7 @@ function renderProductImport(){
           if(existingNames.has(productNameKey(row.name)))issues.push('同名の商品が登録済み');
           if(row.parcel_case_limit_candidates?.length>1)issues.push('1個口の上限に複数の記載があります');
           return `<tr><td><input type="checkbox" name="products" value="${row.key}" aria-label="${esc(row.name)}を登録"></td>
-            <td>${row.photo?`<button type="button" class="secondary packing-thumb" data-action="import-product-photo" data-photo="${row.photo}" aria-label="${esc(row.name)}の取込写真を表示"><img loading="lazy" src="${importPhotoUrl(row.photo)}" alt=""></button>`:'—'}</td>
+            <td><div class="product-photo-buttons">${[row.photo,row.photo_2].map((photo,i)=>photo?`<button type="button" class="secondary packing-thumb" data-action="import-product-photo" data-photo="${photo}" aria-label="${esc(row.name)}の取込写真${row.photo_2?i+1:''}を表示"><img loading="lazy" src="${importPhotoUrl(photo)}" alt=""></button>`:'').join('')||'—'}</div></td>
             <td>${esc(row.name)}</td><td>${row.pack_size==null?'—':number(row.pack_size)}</td>
             <td>${row.parcel_case_limit==null?'—':number(row.parcel_case_limit)+'ケース'}</td>
             <td>${esc(issues.join('、'))}<details><summary>早見表の参照元（${row.sources.length}件）</summary><small>${esc(row.sources.join('、'))}</small></details></td></tr>`;
@@ -611,6 +626,7 @@ async function saveProductImport(form,all){
           pack_size:row.pack_size??null,case_format:row.case_format??'',
           parcel_case_limit:row.parcel_case_limit??null,legacy_keys:row.legacy_keys||[]},
           photo:row.photo?productImport.photos[row.photo]:null};
+        if(row.photo_2)request.data.photo_data_2=productImport.photos[row.photo_2];
         const bytes=encoder.encode(JSON.stringify(request)).length;
         if(batch.length&&(batch.length===20||batchBytes+bytes>1_500_000))await sendBatch();
         batch.push(request);
@@ -687,13 +703,13 @@ async function saveClientImport(){
   },'action-error');
 }
 
-function showProductImage(url,title,product){
+function showProductImage(url,title,product,slot=1){
   const dialog=$('image-dialog');
   $('image-title').textContent=title;
-  const angle=product?.photo_rotation??0;
+  const angle=product?productPhotoRotation(product,slot):0;
   const image=`<img class="attachment-preview" src="${url}" alt="${esc(title)}">`;
   const canRotate=!!product&&capabilities().canMaster;
-  photoEdit=canRotate?{id:product.id,revision:product.revision,saved:angle,angle}:null;
+  photoEdit=canRotate?{id:product.id,slot,revision:product.revision,saved:angle,angle}:null;
   dialog.querySelector('.image-body').innerHTML=product?`<div class="product-photo-stage"><img data-rotation="${angle}" src="${url}" alt="${esc(title)}"></div>
     ${canRotate?`<div class="photo-rotation-tools">
       <button type="button" class="secondary" data-action="rotate-photo-left">左へ90°</button>
@@ -716,7 +732,10 @@ function groupProductRows(products){
       productTextKey(product.specification),product.unit,product.active,product.pack_size??null,productTextKey(product.case_format)]);
     if(!identities.has(identity))identities.set(identity,new Map());
     const groups=identities.get(identity);
-    const photo=product.has_photo?(product.photo_digest||product.id):null;
+    const photo=productPhotoSlots(product).length?JSON.stringify([
+      product.has_photo?(product.photo_digest||product.id):null,
+      product.has_photo_2?(product.photo_digest_2||product.id):null
+    ]):null;
     if(!groups.has(photo))groups.set(photo,[]);
     groups.get(photo).push(product);
   }
@@ -771,7 +790,7 @@ function renderMaster(){
         const count=grouped?`（${group.length}件）`:'';
         return `<td><button type="button" class="order-link master-name" aria-label="${esc(value)}を編集${count}">${esc(value)}${count}</button></td>`;
       }).join('');
-      return `<tr class="${r.active?'':'inactive'}"${canEdit?` data-action="${action}" data-id="${esc(r.id)}"`:''}>${cells}${productList?`<td>${r.has_photo?button('product-photo','表示','search','secondary',`data-id="${esc(r.id)}" aria-label="${esc(r.name)}の写真を表示"`):'—'}</td>`:''}<td>${r.active?'有効':'無効'}</td></tr>`;
+      return `<tr class="${r.active?'':'inactive'}"${canEdit?` data-action="${action}" data-id="${esc(r.id)}"`:''}>${cells}${productList?`<td><div class="product-photo-buttons">${productPhotoButtons(r,true)||'—'}</div></td>`:''}<td>${r.active?'有効':'無効'}</td></tr>`;
     }).join('')}</tbody></table>${groups.length?'':'<div class="empty">登録がありません</div>'}</div>`;
 }
 function chooseProductRecord(id){
@@ -825,7 +844,8 @@ function masterDialog(id){
   const record=state.boot[kind].find(r=>r.id===id)||{id:'',revision:0,code:'',name:'',active:true,department:'dry',specification:'',pack_size:null,case_pack_size:null,store_name:'',contact_name:'',phone:'',postal_code:'',address:'',default_carrier_id:'',product_ids:[],deliveries:[]};
   let fields,deleteButton='';
   if(kind==='products'){
-    fields=productFields(record)+`<label class="full">${record.has_photo?'商品写真を差し替え':'商品写真を追加'}<input type="file" name="photo" accept="image/*"></label>`;
+    fields=productFields(record)+`<label class="full">${record.has_photo?'商品写真を差し替え':'商品写真を追加'}<input type="file" name="photo" accept="image/*"></label>
+      <label class="full">${record.has_photo_2?'商品写真2を差し替え':'商品写真2を追加'}<input type="file" name="photo_2" accept="image/*"></label>`;
     if(id){
       deleteButton=record.can_delete
         ?button('delete-product','商品を削除','trash','danger left')
@@ -979,14 +999,14 @@ document.addEventListener('click',async event=>{
     if(!photoEdit||photoEdit.angle===photoEdit.saved)return;
     const edit=photoEdit;
     await busy($('image-dialog'),async()=>{
-      const result=await rpc('orders_rotate_product_photo',{p_product_id:edit.id,p_revision:edit.revision,p_rotation:edit.angle});
+      const result=await rpc('orders_rotate_product_photo_slot',{p_product_id:edit.id,p_revision:edit.revision,p_rotation:edit.angle,p_slot:edit.slot});
       const product=state.boot.products.find(item=>item.id===edit.id);
-      if(product)Object.assign(product,result);
+      if(product)Object.assign(product,{revision:result.revision,[edit.slot===2?'photo_rotation_2':'photo_rotation']:result.photo_rotation});
       const form=$('master-form');
       if(form?.dataset.kind==='products'&&form.dataset.id===edit.id&&Number(form.dataset.revision)===edit.revision){
         form.dataset.revision=result.revision;
       }
-      document.querySelectorAll(`[data-client-photo][data-id="${CSS.escape(edit.id)}"] img`)
+      document.querySelectorAll(`[data-client-photo][data-id="${CSS.escape(edit.id)}"][data-photo-slot="${edit.slot}"] img`)
         .forEach(img=>{img.dataset.rotation=result.photo_rotation;});
       edit.revision=result.revision;edit.saved=result.photo_rotation;edit.angle=result.photo_rotation;
       $('product-photo-status').textContent='写真の向きを保存しました。';$('product-photo-status').hidden=false;
@@ -996,12 +1016,13 @@ document.addEventListener('click',async event=>{
   if(action==='product-photo'){
     const root=control.closest('dialog')||$('view');
     await busy(root,async()=>{
-      const data=await rpc('orders_product_photo',{p_product_id:control.dataset.id});
+      const slot=Number(control.dataset.photoSlot)||1;
+      const data=await loadProductPhoto(control.dataset.id,slot);
       if(!data)throw new Error('商品写真がありません。');
       const bytes=Uint8Array.from(atob(data),char=>char.charCodeAt(0));
       previewUrl=URL.createObjectURL(new Blob([bytes],{type:'image/jpeg'}));
       const product=state.boot.products.find(item=>item.id===control.dataset.id);
-      showProductImage(previewUrl,product?.name||'商品写真',product);
+      showProductImage(previewUrl,(product?.name||'商品写真')+(product&&productPhotoSlots(product).length>1?'・写真'+slot:''),product,slot);
     },root===$('action-dialog')?'action-error':undefined);
     return;
   }
@@ -1134,7 +1155,7 @@ document.addEventListener('submit',async event=>{
   if(form.id==='master-form'){
     const {kind,id,revision}=form.dataset;
     const values=new FormData(form);
-    const {photo,...data}=Object.fromEntries(values);
+    const {photo,photo_2:photoTwo,...data}=Object.fromEntries(values);
     data.active=form.elements.active.checked;
     if(kind==='products'){
       data.pack_size=data.pack_size.normalize('NFKC').trim();
@@ -1153,6 +1174,7 @@ document.addEventListener('submit',async event=>{
     }
     await busy($('action-dialog'),async()=>{
       if(photo?.size)data.photo_data=(await prepareAttachment(photo)).data;
+      if(photoTwo?.size)data.photo_data_2=(await prepareAttachment(photoTwo)).data;
       state.boot=await rpc('orders_save_master',{p_kind:kind,p_id:id||null,p_revision:Number(revision),p_data:data});
       state.version=state.boot.version;
       state.actionDirty=false;

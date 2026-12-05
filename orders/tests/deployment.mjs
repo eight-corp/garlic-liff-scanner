@@ -15,6 +15,8 @@ export function deploymentSql({orderSaveOnly=false,includeProductMaster=false,or
       schemaSection(source,'alter table public.orders_product_photos add column if not exists rotation','create index if not exists orders_product_photos_import_key_idx'),
       schemaSection(source,'create or replace function public.orders_bootstrap','create or replace function public.orders_version'),
       schemaSection(source,'create or replace function public.orders_save_master','create or replace function public.orders_delete_product'),
+      schemaSection(source,'create or replace function public.orders_import_product(','create or replace function public.orders_import_products'),
+      schemaSection(source,'create or replace function public.orders_product_photo_two','do $permissions$'),
     ].join('\n')
     :caseCounts
     ?[
