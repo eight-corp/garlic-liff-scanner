@@ -7,7 +7,8 @@ const icon=name=>`<svg aria-hidden="true"><use href="./icons.svg?v=20261124-colu
 const badge=status=>`<span class="badge ${esc(status)}">${esc(statuses[status]||workStatuses[status]||status)}</span>`;
 const button=(action,text,svg='edit',kind='secondary',extra='')=>`<button type="button" class="${kind}" data-action="${action}" ${extra}>${icon(svg)}${esc(text)}</button>`;
 const options=(values,value,empty='選択してください')=>`<option value="">${esc(empty)}</option>`+values.map(v=>`<option value="${esc(v.id)}" ${v.id===value?'selected':''}>${esc(v.label??v.name)}</option>`).join('');
-const deptOptions=value=>Object.entries(departments).map(([id,name])=>`<option value="${id}" ${id===value?'selected':''}>${name}</option>`).join('');
+const categoryOptions=()=>state.boot?.categories??Object.entries(departments).map(([id,name])=>({id,name}));
+const categoryName=id=>categoryOptions().find(category=>category.id===id)?.name;
 const productNameCollator=new Intl.Collator('ja',{numeric:true,sensitivity:'base'});
 const compareProductNames=(left,right)=>productNameCollator.compare(left.name,right.name)
   ||productNameCollator.compare(left.case_format??'',right.case_format??'');
@@ -66,7 +67,7 @@ function listFilters(){
 }
 function filterForm(){const f=state.filters.search;return `<form id="filter-form" class="filters">
   <label class="wide">検索<input name="q" type="search" value="${esc(f.q)}" placeholder="注文番号・取引先・納品先・商品" maxlength="120"></label>
-  <label>カテゴリ<select aria-label="カテゴリ" name="department">${options(Object.entries(departments).map(([id,name])=>({id,name})),f.department,'全カテゴリ')}</select></label>
+  <label>カテゴリ<select aria-label="カテゴリ" name="department">${options(categoryOptions(),f.department,'全カテゴリ')}</select></label>
   <label>状態<select aria-label="状態" name="status">${options(Object.entries(statuses).map(([id,name])=>({id,name})),f.status,'すべて')}</select></label>
   ${field('注文日から','start',f.start,'date')}${field('注文日まで','end',f.end,'date')}
   <label class="check"><input type="checkbox" name="open" ${f.open?'checked':''}>未完了のみ</label>
@@ -265,7 +266,7 @@ function draftItemRow(item,draft,available){
   const department=product?.department??saved?.department;
   const prompt=!draft.header.client_id?'先に取引先を選択':!products.length?'この取引先の取扱商品がありません':'選択してください';
   return `<tr data-item="${item.id}">
-    <td class="draft-category"><span class="draft-mobile-label" aria-hidden="true">カテゴリ</span><span data-item-category>${departments[department]??'—'}</span></td>
+    <td class="draft-category"><span class="draft-mobile-label" aria-hidden="true">カテゴリ</span><span data-item-category>${esc(categoryName(department)??'—')}</span></td>
     <td class="draft-product"><span class="draft-mobile-label" aria-hidden="true">品名</span><div class="choice-field"><select data-product="${item.id}" aria-label="品名" required ${!products.length&&!saved?'disabled':''}>
       ${options(products,item.product_id,prompt)}${saved?`<option value="${esc(saved.product_id)}" selected disabled>保存済み：${esc(saved.product_name)}</option>`:''}</select>${pickerButton('products',item.id,!draft.header.client_id)}</div>${orderProductPhotos(product)}</td>
     <td class="quantity-cell"><span class="draft-mobile-label" aria-hidden="true">注文ケース数</span><input class="quantity-input" inputmode="decimal" data-quantity="${item.id}" value="${esc(item.quantity)}" aria-label="注文ケース数"></td>
@@ -405,7 +406,7 @@ function pickerChoices({kind,ctx}){
   const h=ctx.draft.header;
   if(kind==='clients')return state.boot.clients.filter(c=>c.active).map(c=>({...c,label:[c.name,c.store_name].filter(Boolean).join(' '),meta:c.code.startsWith('C-')&&c.code.length===38?'':c.code}));
   if(kind==='deliveries')return (state.boot.clients.find(c=>c.id===h.client_id)?.deliveries||[]).filter(d=>d.active).map(d=>({...d,label:d.name}));
-  return clientProducts(h.client_id).map(p=>({...p,label:p.name,meta:[departments[p.department],p.specification,p.code,productPackingLabel(p)].filter(Boolean).join(' / ')}));
+  return clientProducts(h.client_id).map(p=>({...p,label:p.name,meta:[categoryName(p.department),p.specification,p.code,productPackingLabel(p)].filter(Boolean).join(' / ')}));
 }
 function renderPickerResults(){
   const matches=pickerChoices(entryPicker).filter(choice=>matchesOrderChoice(entryPicker.query,[choice.label,choice.meta]));
@@ -442,7 +443,7 @@ const productPhotoSlots=product=>[product.has_photo?1:0,product.has_photo_2?2:0]
 const productPhotoRotation=(product,slot)=>(slot===2?product.photo_rotation_2:product.photo_rotation)??0;
 const loadProductPhoto=(id,slot)=>rpc(slot===2?'orders_product_photo_two':'orders_product_photo',{p_product_id:id});
 function productFields(record){
-  return `<label>カテゴリ<select aria-label="カテゴリ" name="department">${deptOptions(record.department)}</select></label>
+  return `<label>カテゴリ<select aria-label="カテゴリ" name="department">${options(categoryOptions(),record.department)}</select></label>
     ${field('商品名','name',record.name,'text','required maxlength="160"')}${field('規格','specification',record.specification,'text','maxlength="200"')}
     ${field('入数','pack_size',record.pack_size??'','text','inputmode="numeric" maxlength="6"')}
     ${field('1個口にまとめるケース数','parcel_case_limit',record.parcel_case_limit??'','text','inputmode="numeric" maxlength="6"')}
@@ -524,7 +525,7 @@ function renderClientProductPicker(){
   if($('client-product-picker').hidden)return;
   const query=$('client-product-query').value;
   const choices=state.boot.products.filter(p=>p.active&&!p.archived_at&&!linked.has(p.id)
-    &&matchesOrderChoice(query,[p.name,p.code,p.specification,p.photo_edition,departments[p.department],productPackingLabel(p)]))
+    &&matchesOrderChoice(query,[p.name,p.code,p.specification,p.photo_edition,categoryName(p.department),productPackingLabel(p)]))
     .sort(compareProductNames);
   $('client-product-results').innerHTML=choices.slice(0,50).map(p=>{
     const label=[p.name,p.photo_edition,p.specification,productPackingLabel(p),p.code].filter(Boolean).join(' / ');
@@ -590,7 +591,7 @@ function renderProductImport(){
   const currentProducts=state.boot.products.filter(item=>!item.archived_at);
   const existingNames=new Set(currentProducts.map(item=>productNameKey(item.name)));
   const rows=pendingProductImports(currentProducts);
-  actionDialog('商品取込プレビュー',`<p>取込済み ${productImport.products.length-rows.length}件、未登録候補 ${rows.length}件。商品は「未分類」で登録されます。</p>
+  actionDialog('商品取込プレビュー',`<p>取込済み ${productImport.products.length-rows.length}件、未登録候補 ${rows.length}件。商品は「${esc(categoryName('unclassified')??'未分類')}」で登録されます。</p>
     <form id="packing-import-form">
       <div class="table-wrap packing-import-wrap"><table class="packing-import-table">
         <thead><tr><th>登録</th><th>写真</th><th>商品名</th><th>入数</th><th>1個口の上限</th><th>確認事項</th></tr></thead>
@@ -775,23 +776,30 @@ function renderMaster(){
   const deliveryNames=r=>(r.deliveries||[]).filter(d=>d.active).map(d=>d.name).join('、');
   const productList=kind==='products';
   const productQuery=productList&&productNameKey(query);
-  const matches=r=>[r.code,r.name,r.specification,r.pack_size,parcelPackingLabel(r),r.notes,departments[r.department]??'未分類',productNames(r.product_ids),deliveryNames(r)].join(' ').toLocaleLowerCase().includes(query)
+  const matches=r=>[r.code,r.name,r.specification,r.pack_size,parcelPackingLabel(r),r.notes,categoryName(r.department)??'未分類',productNames(r.product_ids),deliveryNames(r)].join(' ').toLocaleLowerCase().includes(query)
     ||(productQuery&&productNameKey(r.name).includes(productQuery));
   const rows=state.boot[kind].filter(r=>!r.archived_at);
   if(productList)rows.sort(compareProductNames);
   const groups=(productList?groupProductRows(rows):rows.map(row=>[row])).filter(group=>group.some(matches));
-  const columns=kind==='products'?['カテゴリ','商品名','規格','入数','1個口の荷姿','JANコード','備考']:kind==='clients'?['コード','取引先名','納品先','取扱商品']:['コード','名称'];
+  const columns=kind==='products'?['カテゴリ','商品名','規格','入数','1個口の荷姿','JANコード','備考','取扱取引先']:kind==='clients'?['コード','取引先名','納品先','取扱商品']:['コード','名称'];
+  const clientsByProduct=new Map();
+  if(productList)for(const client of state.boot.clients)for(const productId of client.product_ids||[]){
+    const clients=clientsByProduct.get(productId)||[];
+    clients.push(client.id);
+    clientsByProduct.set(productId,clients);
+  }
   const collect=(group,label)=>[...new Set(group.map(label).filter(Boolean))].join('／');
   const values=group=>{
     const [r]=group;
-    if(productList)return [departments[r.department]??'未分類',r.name,r.specification,
+    if(productList)return [categoryName(r.department)??'未分類',r.name,r.specification,
       r.pack_size==null?'—':number(r.pack_size),collect(group,p=>parcelPackingLabel(p)||'—'),r.code,collect(group,p=>p.notes)];
     if(kind==='clients')return [r.code,r.name,deliveryNames(r),productNames(r.product_ids)];
     return [r.code,r.name];
   };
   const canEdit=capabilities().canMaster;
   const productActions=productList
-    ?button('import-products','梱包早見表から取込','plus')
+    ?(state.boot.categories?button('manage-categories','カテゴリ管理','edit'):'')
+      +button('import-products','梱包早見表から取込','plus')
       +button('bulk-delete-products','未使用商品を一括削除','trash','danger',rows.some(p=>p.can_delete)?'':'disabled')
     :kind==='clients'?button('import-clients','梱包早見表から取込','plus'):'';
   $('view').removeAttribute('aria-busy');
@@ -801,6 +809,7 @@ function renderMaster(){
       const [r]=group;
       const grouped=group.length>1;
       const action=grouped?'choose-product-record':'edit-master';
+      const clientCount=productList?new Set(group.flatMap(product=>clientsByProduct.get(product.id)||[])).size:0;
       const photos=productList?productPhotoThumbnails(r,productPhotoSlots(r),'master-list-photo'):'';
       const cells=values(group).map((value,index)=>{
         if(index!==1)return `<td>${esc(value)}</td>`;
@@ -808,13 +817,39 @@ function renderMaster(){
         const name=canEdit?`<button type="button" class="order-link master-name" aria-label="${esc(value)}を編集${count}">${esc(value)}${count}</button>`:esc(value);
         return `<td>${photos?`<div class="master-product-name"><div class="master-list-photos">${photos}</div>${name}</div>`:name}</td>`;
       }).join('');
-      return `<tr class="${r.active?'':'inactive'}"${canEdit?` data-action="${action}" data-id="${esc(r.id)}"`:''}>${cells}<td>${r.active?'有効':'無効'}</td></tr>`;
+      return `<tr class="${r.active?'':'inactive'}"${canEdit?` data-action="${action}" data-id="${esc(r.id)}"`:''}>${cells}${productList?`<td class="product-clients-cell">${clientCount?
+        button('product-clients',number(clientCount)+'件','search','secondary',`data-id="${esc(r.id)}" aria-label="${esc(r.name)}の取扱取引先 ${number(clientCount)}件"`):'0件'}</td>`:''}<td>${r.active?'有効':'無効'}</td></tr>`;
     }).join('')}</tbody></table>${groups.length?'':'<div class="empty">登録がありません</div>'}</div>`;
   if(productList)observeProductPhotos($('view'));
 }
+function productGroup(id){
+  return groupProductRows(state.boot.products.filter(p=>!p.archived_at)).find(rows=>rows.some(p=>p.id===id));
+}
+function showProductClients(id){
+  const group=productGroup(id);
+  if(!group)return;
+  const ids=new Set(group.map(product=>product.id));
+  const clients=state.boot.clients.filter(client=>client.product_ids?.some(productId=>ids.has(productId)));
+  actionDialog('取扱取引先',`<h3>${esc(group[0].name)}</h3>
+    ${group.length>1?'<p class="muted">この行にまとまっている商品の取扱先を表示しています。</p>':''}
+    <div class="table-wrap"><table><thead><tr><th>コード</th><th>取引先名</th></tr></thead><tbody>
+    ${clients.map(client=>`<tr><td>${esc(client.code)}</td><td>${esc(client.name)}${client.active?'':'（無効）'}</td></tr>`).join('')}
+    </tbody></table></div><div class="dialog-actions">${button('close-action','閉じる','close')}</div>`);
+}
+function categoryDialog(){
+  if(!capabilities().canMaster||!state.boot.categories)return;
+  actionDialog('カテゴリ管理',`<form id="category-form">
+    <div class="table-wrap category-table"><table><thead><tr><th>カテゴリ名</th></tr></thead><tbody>
+    ${state.boot.categories.map(category=>`<tr><td><input aria-label="${esc(category.name)}のカテゴリ名" data-category-id="${esc(category.id)}"
+      data-revision="${category.revision}" value="${esc(category.name)}" maxlength="60" required></td></tr>`).join('')}
+    </tbody></table></div>
+    ${field('新しいカテゴリ名','new_category','','text','maxlength="60"')}
+    <div class="dialog-actions">${button('close-action','取消','close')}<button class="primary" type="submit">${icon('save')}保存</button></div>
+  </form>`);
+}
 function chooseProductRecord(id){
   if(!capabilities().canMaster)return;
-  const group=groupProductRows(state.boot.products.filter(p=>!p.archived_at)).find(rows=>rows.some(p=>p.id===id));
+  const group=productGroup(id);
   if(!group)return;
   if(group.length===1){masterDialog(group[0].id);return;}
   actionDialog('編集する商品を選択',`<p>この行にまとまっている ${group.length}件の登録から選べます。</p>
@@ -979,6 +1014,8 @@ document.addEventListener('click',async event=>{
     if(active)form.elements.new_carrier_name.focus();return;
   }
   if(action==='ship-order'){shipmentDialog();return;}if(action==='void-shipment'){voidDialog(control.dataset.id);return;}
+  if(action==='product-clients'){showProductClients(control.dataset.id);return;}
+  if(action==='manage-categories'){categoryDialog();return;}
   if(action==='new-master'){masterDialog();return;}
   if(action==='edit-master'){
     if(state.master==='clients'){
@@ -1228,6 +1265,22 @@ document.addEventListener('submit',async event=>{
     return;
   }
   if(form.dataset.progress){await busy($('order-dialog'),async()=>{const data=await rpc('orders_progress',{p_order_id:state.detail.header.id,p_revision:state.detail.header.revision,p_item_id:form.dataset.progress,p_status:form.elements.status.value,p_note:form.elements.note.value});state.progressDrafts.delete(form.dataset.progress);await applyDetail(data,'進捗を保存しました。');},'order-error');return;}
+  if(form.id==='category-form'){
+    const changes=[...form.querySelectorAll('[data-category-id]')].filter(input=>input.value!==input.defaultValue)
+      .map(input=>({id:input.dataset.categoryId,revision:Number(input.dataset.revision),name:input.value.trim()}));
+    const newName=form.elements.new_category.value.trim();
+    if(newName)changes.push({name:newName});
+    if(!changes.length){closeAction();return;}
+    await busy($('action-dialog'),async()=>{
+      state.boot=await rpc('orders_save_categories',{p_changes:changes});
+      state.version=state.boot.version;
+      state.actionDirty=false;
+      $('action-dialog').close();
+      renderMaster();
+      notice('カテゴリを保存しました。');
+    },'action-error');
+    return;
+  }
   if(form.id==='master-form'){
     const {kind,id,revision}=form.dataset;
     const values=new FormData(form);

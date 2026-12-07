@@ -159,7 +159,22 @@ select 'Order shipment totals applied' as result,
   position('shipped_quantity_total' in pg_get_viewdef('orders_private.order_summary'::regclass))>0 as installed;`;
 }
 
+export function categoryMasterDeploymentSql(){
+  const schema=readSchema();
+  const select=(start,end)=>schemaSection(schema,start,end);
+  return `begin;
+set local lock_timeout='5s';
+set local statement_timeout='60s';
+${select('-- Product category master','create table if not exists public.orders_products')}
+${select('-- Keep category IDs stable','alter table public.orders_products add column if not exists photo_edition')}
+${select('create or replace function public.orders_bootstrap','create or replace function orders_private.progress_column_value')}
+${select('create or replace function orders_private.save_master(','create or replace function orders_private.decode_product_photo')}
+${select('create or replace function public.orders_create_entry_master','create or replace function public.orders_import_product(')}
+notify pgrst,'reload schema';
+commit;`;
+}
+
 if(process.argv[2]){
-  const generate={office:officeDeploymentSql,progress:progressFiltersDeploymentSql,categories:lineCategoriesDeploymentSql,sorting:progressSortingDeploymentSql,shippedTotal:shippedTotalDeploymentSql,inputTabs:()=>deploymentSql({orderSaveOnly:true}),productCategory:()=>deploymentSql({orderSaveOnly:true,includeProductMaster:true}),orderWorkflow:()=>deploymentSql({orderWorkflow:true}),caseCounts:()=>deploymentSql({caseCounts:true}),photoRotation:()=>deploymentSql({photoRotation:true})}[process.argv[3]]||deploymentSql;
+  const generate={categoryMaster:categoryMasterDeploymentSql,office:officeDeploymentSql,progress:progressFiltersDeploymentSql,categories:lineCategoriesDeploymentSql,sorting:progressSortingDeploymentSql,shippedTotal:shippedTotalDeploymentSql,inputTabs:()=>deploymentSql({orderSaveOnly:true}),productCategory:()=>deploymentSql({orderSaveOnly:true,includeProductMaster:true}),orderWorkflow:()=>deploymentSql({orderWorkflow:true}),caseCounts:()=>deploymentSql({caseCounts:true}),photoRotation:()=>deploymentSql({photoRotation:true})}[process.argv[3]]||deploymentSql;
   fs.writeFileSync(process.argv[2],generate());
 }

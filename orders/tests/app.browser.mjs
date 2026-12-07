@@ -313,6 +313,30 @@ try {
       assert.equal(await admin.locator('#master-form').getByLabel('名称',{exact:true}).inputValue(),s.carrier.name);
       await admin.locator('#action-dialog').getByRole('button',{name:'取消',exact:true}).click();
       await admin.getByRole('button',{name:'商品一覧',exact:true}).click();
+      const adminCategories=admin.getByRole('button',{name:'カテゴリ管理',exact:true});
+      await adminCategories.click();
+      const categories=admin.getByRole('dialog',{name:'カテゴリ管理',exact:true});
+      assert.equal(await categories.getByLabel('米のカテゴリ名',{exact:true}).inputValue(),'米');
+      await categories.getByLabel('新しいカテゴリ名',{exact:true}).fill('野菜');
+      await categories.getByRole('button',{name:'保存',exact:true}).click();
+      await categories.waitFor({state:'hidden'});
+      await adminCategories.click();
+      await categories.getByLabel('野菜のカテゴリ名',{exact:true}).fill('青果');
+      await categories.getByRole('button',{name:'保存',exact:true}).click();
+      await categories.waitFor({state:'hidden'});
+      await admin.getByRole('button',{name:'乾燥にんにくを編集',exact:true}).click();
+      const productCategory=admin.locator('#master-form').getByLabel('カテゴリ',{exact:true});
+      assert.equal(await productCategory.locator('option[value=rice]').textContent(),'米');
+      assert.equal(await productCategory.locator('option').filter({hasText:'青果'}).count(),1);
+      await admin.locator('#master-form').getByRole('button',{name:'取消',exact:true}).click();
+      const clientLookup=admin.locator('tr').filter({has:admin.getByRole('button',{name:'乾燥にんにくを編集',exact:true})})
+        .getByRole('button',{name:/^乾燥にんにくの取扱取引先/});
+      await clientLookup.click();
+      const tradeClients=admin.getByRole('dialog',{name:'取扱取引先',exact:true});
+      await tradeClients.getByRole('cell',{name:'テスト取引先',exact:true}).waitFor();
+      await tradeClients.getByRole('cell',{name:'現地取引先',exact:true}).waitFor();
+      assert.equal(await tradeClients.getByRole('cell',{name:'納品先未登録',exact:true}).count(),0);
+      await tradeClients.getByRole('button',{name:'閉じる',exact:true}).click();
       await admin.getByRole('button',{name:'梱包早見表から取込',exact:true}).click();
       const key='8'.repeat(64);
       const importedName='早見表の試験商品';
@@ -455,7 +479,7 @@ try {
       if(artifacts)await admin.screenshot({path:path.join(artifacts,`orders-product-edit-${width}.png`)});
       await master.getByRole('button',{name:'保存',exact:true}).click();
       await admin.locator('.master-table').getByText('にんにくペースト',{exact:true}).waitFor();
-      assert.deepEqual(await admin.locator('.master-table thead th').allTextContents(),['カテゴリ','商品名','規格','入数','1個口の荷姿','JANコード','備考','有効']);
+      assert.deepEqual(await admin.locator('.master-table thead th').allTextContents(),['カテゴリ','商品名','規格','入数','1個口の荷姿','JANコード','備考','取扱取引先','有効']);
       const productRow=admin.locator('.master-table tbody tr').filter({hasText:'にんにくペースト'});
       assert.equal(await productRow.locator('td').nth(3).innerText(),'12');
       assert.equal(await productRow.locator('td').nth(4).innerText(),'3ケース（方法未選択）');
@@ -815,6 +839,7 @@ try {
       await viewer.getByRole('button',{name:'商品一覧',exact:true}).click();
       const bulkButton={name:'未使用商品を一括削除',exact:true};
       assert.equal(await viewer.getByRole('button',bulkButton).count(),0);
+      assert.equal(await viewer.getByRole('button',{name:'カテゴリ管理',exact:true}).count(),0);
       await viewer.locator('.master-table tbody tr').first().locator('td').first().click();
       assert.equal(await viewer.locator('#action-dialog').isVisible(),false);
       await admin.getByRole('button',{name:'商品一覧',exact:true}).click();

@@ -135,6 +135,9 @@ img[data-rotation="270"] { rotate: 270deg; }
 .master-name { text-align: start; }
 .master-table.products td:nth-child(5) { max-width: 300px; white-space: pre-wrap; }
 .master-table.products td:nth-child(7) { max-width: 300px; white-space: pre-wrap; }
+.product-clients-cell { white-space: nowrap; }
+.product-clients-cell button { min-height: 30px; padding: 3px 6px; font-size: 14px; }
+.category-table { max-height: min(50dvh, 440px); margin-bottom: 12px; }
 .master-table.products td:last-child { white-space: nowrap; }
 .master-product-name { display: flex; align-items: center; gap: 8px; }
 .master-product-name .master-name { text-align: left; overflow-wrap: anywhere; }
