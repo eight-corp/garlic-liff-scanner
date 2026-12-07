@@ -88,7 +88,7 @@ function listRows(columns,progress){
 function renderList(){
   const progress=state.view==='progress',columns=progress?progressColumns:searchColumns;
   if(!progress||!$('progress-column-table')){
-    unobserveProductPhotos($('entry-body'));
+    unobserveProductPhotos($('view'));
     $('view').innerHTML=`<div class="page-heading"><div><h2>${progress?'進捗一覧':'過去注文検索'}</h2><div id="order-list-count" class="muted"></div></div>
       ${progress?button('clear-filters','絞り込み解除','reset'):''}</div>
     ${progress?'':filterForm()}<div class="table-wrap"><table class="list-table" ${progress?'id="progress-column-table"':''}><thead><tr>
@@ -218,7 +218,7 @@ function deliverySelect(draft,inline){
 function renderInput(){
   state.load++;
   $('view').removeAttribute('aria-busy');
-  unobserveProductPhotos($('entry-body'));
+  unobserveProductPhotos($('view'));
   $('view').innerHTML='<div class="page-heading"><h2>注文入力</h2></div>'+(capabilities().canOperate?'<section class="order-entry"><div id="entry-error" class="error" role="alert" hidden></div><div id="entry-body"></div></section>':'<div class="empty">注文入力の権限がありません</div>');
   if(capabilities().canOperate){state.entryDraft??=newDraft();renderDraft('entry-body');}
 }
@@ -441,23 +441,13 @@ function entryMasterDialog(){
 const productPhotoSlots=product=>[product.has_photo?1:0,product.has_photo_2?2:0].filter(Boolean);
 const productPhotoRotation=(product,slot)=>(slot===2?product.photo_rotation_2:product.photo_rotation)??0;
 const loadProductPhoto=(id,slot)=>rpc(slot===2?'orders_product_photo_two':'orders_product_photo',{p_product_id:id});
-function productPhotoButtons(product,forList=false){
-  const slots=productPhotoSlots(product);
-  return slots.map(slot=>{
-    const numbered=slots.length>1||slot===2;
-    const label=numbered?'写真'+slot:'写真';
-    const text=numbered?label:forList?'表示':'商品写真を表示';
-    const aria=forList?` aria-label="${esc(product.name)}の${label}を表示"`:'';
-    return button('product-photo',text,'search','secondary',`data-id="${esc(product.id)}" data-photo-slot="${slot}"${aria}`);
-  }).join('');
-}
 function productFields(record){
   return `<label>カテゴリ<select aria-label="カテゴリ" name="department">${deptOptions(record.department)}</select></label>
     ${field('商品名','name',record.name,'text','required maxlength="160"')}${field('規格','specification',record.specification,'text','maxlength="200"')}
     ${field('入数','pack_size',record.pack_size??'','text','inputmode="numeric" maxlength="6"')}
     ${field('1個口にまとめるケース数','parcel_case_limit',record.parcel_case_limit??'','text','inputmode="numeric" maxlength="6"')}
     <label>まとめ方<select name="packing_method" aria-label="まとめ方">${options(Object.entries(packingMethods).map(([id,name])=>({id,name})),record.packing_method,'未選択')}</select></label>
-    ${productPhotoButtons(record)}
+
     ${field('JANコード','code',record.code,'text','maxlength="40" inputmode="numeric"')}
     <div id="jan-warning" class="warning full" role="status" hidden></div>
     <label class="full">備考<textarea name="notes" maxlength="2000">${esc(record.notes||'')}</textarea></label>`;
@@ -486,7 +476,7 @@ function unobserveProductPhotos(root){
   root?.querySelectorAll('[data-product-thumbnail]').forEach(button=>productPhotoObserver.unobserve(button));
 }
 function productPhotoThumbnails(product,slots,style){
-  return slots.map(slot=>`<button type="button" class="${style}" data-product-thumbnail data-action="product-photo"
+  return slots.map(slot=>`<button type="button" class="product-thumbnail ${style}" data-product-thumbnail data-action="product-photo"
     data-id="${esc(product.id)}" data-photo-slot="${slot}" aria-label="${esc(product.name)}の写真${slots.length>1||slot===2?slot:''}を拡大">
     <span>写真を読み込み中…</span><img data-rotation="${productPhotoRotation(product,slot)}" alt="" hidden></button>`).join('');
 }
@@ -778,7 +768,7 @@ function groupProductRows(products){
 }
 
 function renderMaster(){
-  unobserveProductPhotos($('entry-body'));
+  unobserveProductPhotos($('view'));
   state.load++;
   const kind=state.master,query=state.masterQuery.toLocaleLowerCase();
   const productNames=ids=>(ids||[]).map(id=>state.boot.products.find(p=>p.id===id)).filter(Boolean).map(p=>p.name).join('、');
@@ -790,7 +780,7 @@ function renderMaster(){
   const rows=state.boot[kind].filter(r=>!r.archived_at);
   if(productList)rows.sort(compareProductNames);
   const groups=(productList?groupProductRows(rows):rows.map(row=>[row])).filter(group=>group.some(matches));
-  const columns=kind==='products'?['カテゴリ','商品名','規格','入数','1個口の荷姿','JANコード','備考','写真']:kind==='clients'?['コード','取引先名','納品先','取扱商品']:['コード','名称'];
+  const columns=kind==='products'?['カテゴリ','商品名','規格','入数','1個口の荷姿','JANコード','備考']:kind==='clients'?['コード','取引先名','納品先','取扱商品']:['コード','名称'];
   const collect=(group,label)=>[...new Set(group.map(label).filter(Boolean))].join('／');
   const values=group=>{
     const [r]=group;
@@ -811,14 +801,16 @@ function renderMaster(){
       const [r]=group;
       const grouped=group.length>1;
       const action=grouped?'choose-product-record':'edit-master';
-      const nameIndex=1;
+      const photos=productList?productPhotoThumbnails(r,productPhotoSlots(r),'master-list-photo'):'';
       const cells=values(group).map((value,index)=>{
-        if(!canEdit||index!==nameIndex)return `<td>${esc(value)}</td>`;
+        if(index!==1)return `<td>${esc(value)}</td>`;
         const count=grouped?`（${group.length}件）`:'';
-        return `<td><button type="button" class="order-link master-name" aria-label="${esc(value)}を編集${count}">${esc(value)}${count}</button></td>`;
+        const name=canEdit?`<button type="button" class="order-link master-name" aria-label="${esc(value)}を編集${count}">${esc(value)}${count}</button>`:esc(value);
+        return `<td>${photos?`<div class="master-product-name"><div class="master-list-photos">${photos}</div>${name}</div>`:name}</td>`;
       }).join('');
-      return `<tr class="${r.active?'':'inactive'}"${canEdit?` data-action="${action}" data-id="${esc(r.id)}"`:''}>${cells}${productList?`<td><div class="product-photo-buttons">${productPhotoButtons(r,true)||'—'}</div></td>`:''}<td>${r.active?'有効':'無効'}</td></tr>`;
+      return `<tr class="${r.active?'':'inactive'}"${canEdit?` data-action="${action}" data-id="${esc(r.id)}"`:''}>${cells}<td>${r.active?'有効':'無効'}</td></tr>`;
     }).join('')}</tbody></table>${groups.length?'':'<div class="empty">登録がありません</div>'}</div>`;
+  if(productList)observeProductPhotos($('view'));
 }
 function chooseProductRecord(id){
   if(!capabilities().canMaster)return;
@@ -870,7 +862,9 @@ function masterDialog(id,kind=state.master){
   const record=state.boot[kind].find(r=>r.id===id)||{id:'',revision:0,code:'',name:'',active:true,department:'dry',specification:'',pack_size:null,case_pack_size:null,store_name:'',contact_name:'',phone:'',postal_code:'',address:'',default_carrier_id:'',product_ids:[],deliveries:[]};
   let fields,deleteButton='';
   if(kind==='products'){
-    fields=productFields(record)+`<label class="full">${record.has_photo?'商品写真を差し替え':'商品写真を追加'}<input type="file" name="photo" accept="image/*"></label>
+    const photos=productPhotoThumbnails(record,productPhotoSlots(record),'master-edit-photo');
+    fields=productFields(record)+`${photos?`<div class="full master-edit-photos" role="group" aria-label="登録済みの商品写真">${photos}</div>`:''}
+      <label class="full">${record.has_photo?'商品写真を差し替え':'商品写真を追加'}<input type="file" name="photo" accept="image/*"></label>
       <label class="full">${record.has_photo_2?'商品写真2を差し替え':'商品写真2を追加'}<input type="file" name="photo_2" accept="image/*"></label>`;
     if(id&&!clientProductReturn){
       deleteButton=record.can_delete
@@ -901,7 +895,7 @@ function masterDialog(id,kind=state.master){
   }
   actionDialog(masterNames[kind]+'・'+(id?'編集':'追加'),`<form id="master-form" data-kind="${kind}" data-id="${record.id}" data-revision="${record.revision}" novalidate>${clientProductReturn?'<p class="muted shared-product-note">変更は、この商品を使うすべての取引先に反映されます。</p>':''}<div class="form-grid">${fields}<label class="check"><input name="active" type="checkbox" ${record.active?'checked':''}>有効</label></div><div class="dialog-actions">${deleteButton}${button('close-action',clientProductReturn?'取引先に戻る':'取消',clientProductReturn?'left':'close')}<button class="primary" type="submit">${icon('save')}保存</button></div></form>`);
   updateJanWarning($('master-form'));
-  if(kind==='clients')observeProductPhotos($('client-product-list'));
+  if(kind!=='carriers')observeProductPhotos($('action-body'));
 }
 
 function readClientProductPacking(row){
