@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {database,seed} from './database.mjs';
-import {deploymentSql} from './deployment.mjs';
+import {deploymentSql,packingMethodsDeploymentSql} from './deployment.mjs';
 
 test('photo rotation is admin-only, preserves image bytes and resets on replacement',async()=>{
   const {db,rpc}=await database();
@@ -393,5 +393,21 @@ test('client codes increment automatically, survive edits and expand beyond four
     await db.query("update orders_clients set code='9999',active=false where id=$1",[clients[0].id]);
     ({clients}=await save({name:'次の取引先'}));
     assert.deepEqual(clients.map(c=>c.code),['9999','10000']);
+  }finally{await db.close();}
+});
+
+test('single-case parcels use a limit of one and survive schema reapplication',async()=>{
+  const {db,rpc}=await database();
+  try{
+    const {product}=await seed(rpc);
+    const boot=await rpc('admin','orders_save_master',{p_kind:'products',p_id:product.id,p_revision:product.revision,
+      p_data:{...product,packing_method:'single',parcel_case_limit:6}});
+    const updated=boot.products.find(row=>row.id===product.id);
+    assert.equal(updated.packing_method,'single');
+    assert.equal(updated.parcel_case_limit,1);
+    await db.exec(packingMethodsDeploymentSql());
+    await assert.rejects(db.query('update public.orders_products set parcel_case_limit=2 where id=$1',[product.id]),/orders_products_packing_method_check/);
+    const saved=(await rpc('viewer','orders_bootstrap')).products.find(row=>row.id===product.id);
+    assert.equal(saved.parcel_case_limit,1);
   }finally{await db.close();}
 });

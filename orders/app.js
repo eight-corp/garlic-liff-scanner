@@ -253,7 +253,7 @@ function refreshPackTotals(formId,draft){
   });
   setText(form.querySelector('[data-pack-total]'),complete?formatPackedQuantity(sum)+' 個':hasProduct?'未確定':'—');
 }
-const packingMethods={band:'バンド',outer_box:'大箱'};
+const packingMethods={band:'バンド',outer_box:'大箱',single:'単品'};
 const parcelPackingLabel=p=>p.parcel_case_limit==null?'':`${number(p.parcel_case_limit)}ケース（${packingMethods[p.packing_method]??'方法未選択'}）`;
 const productPackingLabel=p=>[p.pack_size==null?'':`入数 ${number(p.pack_size)}`,parcelPackingLabel(p)].filter(Boolean).join(' / ');
 
@@ -446,7 +446,7 @@ function productFields(record){
   return `<label>カテゴリ<select aria-label="カテゴリ" name="department">${options(categoryOptions(),record.department)}</select></label>
     ${field('商品名','name',record.name,'text','required maxlength="160"')}${field('規格','specification',record.specification,'text','maxlength="200"')}
     ${field('入数','pack_size',record.pack_size??'','text','inputmode="numeric" maxlength="6"')}
-    ${field('1個口にまとめるケース数','parcel_case_limit',record.parcel_case_limit??'','text','inputmode="numeric" maxlength="6"')}
+    ${field('1個口にまとめるケース数','parcel_case_limit',record.parcel_case_limit??'','text','inputmode="numeric" maxlength="6"'+(record.packing_method==='single'?' readonly':''))}
     <label>まとめ方<select name="packing_method" aria-label="まとめ方">${options(Object.entries(packingMethods).map(([id,name])=>({id,name})),record.packing_method,'未選択')}</select></label>
 
     ${field('JANコード','code',record.code,'text','maxlength="40" inputmode="numeric"')}
@@ -1187,6 +1187,11 @@ document.addEventListener('change',async event=>{
     return;
   }
   const target=event.target;
+  if(target.name==='packing_method'&&target.form?.dataset.kind==='products'){
+    const limit=target.form.elements.parcel_case_limit;
+    limit.readOnly=target.value==='single';
+    if(limit.readOnly)limit.value='1';
+  }
   if(columnMenu&&(target.id==='progress-column-all'||target.hasAttribute('data-column-value'))){
     const filter={...state.filters.progress.columns[columnMenu.key]};
     if(target.id==='progress-column-all'){

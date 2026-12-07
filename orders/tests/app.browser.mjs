@@ -499,10 +499,22 @@ try {
         await admin.getByRole('button',{name:'追加',exact:true}).click();
         await master.getByLabel('カテゴリ',{exact:true}).selectOption('processed');
         await master.getByLabel('商品名',{exact:true}).fill(name);
+        if(name==='JANなし商品A'){
+          await master.getByLabel('まとめ方',{exact:true}).selectOption('single');
+          const caseLimit=master.getByLabel('1個口にまとめるケース数',{exact:true});
+          assert.equal(await caseLimit.inputValue(),'1');
+          assert.equal(await caseLimit.isEditable(),false);
+        }
         await master.getByRole('button',{name:'保存',exact:true}).click();
         await admin.locator('.master-table').getByText(name,{exact:true}).waitFor();
         assert.equal(await admin.locator('.master-table tbody tr').filter({hasText:name}).locator('td').nth(5).innerText(),'');
       }
+      const singleRow=admin.locator('.master-table tbody tr').filter({hasText:'JANなし商品A'});
+      assert.equal(await singleRow.locator('td').nth(4).innerText(),'1ケース（単品）');
+      await singleRow.getByRole('button',{name:'JANなし商品Aを編集',exact:true}).click();
+      assert.equal(await master.getByLabel('まとめ方',{exact:true}).inputValue(),'single');
+      assert.equal(await master.getByLabel('1個口にまとめるケース数',{exact:true}).isEditable(),false);
+      await master.getByRole('button',{name:'取消',exact:true}).click();
       await productRow.getByRole('cell',{name:'試験用の備考',exact:true}).click();
       assert.equal(await master.getByLabel('1個口にまとめるケース数',{exact:true}).inputValue(),'3');
       await master.getByLabel('まとめ方',{exact:true}).selectOption('band');

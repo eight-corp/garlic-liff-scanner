@@ -56,7 +56,7 @@ begin
   if not exists(select 1 from pg_attribute where attrelid='public.orders_products'::regclass and attname='parcel_case_limit' and not attisdropped) then
     alter table public.orders_products
       add column parcel_case_limit integer check(parcel_case_limit between 1 and 999999),
-      add column packing_method text check(packing_method in ('outer_box','band'));
+      add column packing_method text;
     update public.orders_products
       set parcel_case_limit=coalesce(case_pack_size,band_box_count),
           packing_method=case when band_box_count is null then 'outer_box' when case_pack_size is null then 'band' end
@@ -64,6 +64,11 @@ begin
         and (case_pack_size is null or band_box_count is null or case_pack_size=band_box_count);
   end if;
 end; $packing$;
+-- A single case can be sent as its own parcel.
+alter table public.orders_products drop constraint if exists orders_products_packing_method_check;
+alter table public.orders_products add constraint orders_products_packing_method_check
+  check(packing_method is null or packing_method in ('outer_box','band')
+    or (packing_method='single' and parcel_case_limit is not distinct from 1));
 alter table public.orders_products
   add column if not exists case_format text not null default '' check(length(case_format)<=200),
   add column if not exists packing_limits jsonb not null default '{}' check(jsonb_typeof(packing_limits)='object'),
@@ -806,7 +811,8 @@ begin
     if v_text is not null and v_text!~'^[0-9]{1,6}$' then raise exception '1個口の上限は1～999999の整数です。'; end if;
     v_limit:=case when p_data?'parcel_case_limit' then v_text::integer else r.parcel_case_limit end;
     v_method:=case when p_data?'packing_method' then nullif(p_data->>'packing_method','') else r.packing_method end;
-    if v_limit<=0 or (v_method is not null and (v_method not in ('outer_box','band') or v_limit is null)) then
+    if v_method='single' then v_limit:=1; end if;
+    if v_limit<=0 or (v_method is not null and (v_method not in ('outer_box','band','single') or v_limit is null)) then
       raise exception '1個口の上限とまとめ方を確認してください。';
     end if;
     v_format:=coalesce(p_data->>'case_format',r.case_format,'');
@@ -858,9 +864,10 @@ begin
         if v_text is not null and v_text!~'^[1-9][0-9]{0,5}$' then raise exception '1個口の上限は1～999999の整数です。'; end if;
         v_limit:=v_text::integer;
         v_method:=nullif(v_link->>'packing_method','');
+        if v_method='single' then v_limit:=1; end if;
         v_format:=btrim(coalesce(v_link->>'case_format',''));
         if jsonb_typeof(v_link) is distinct from 'object' or length(v_format)>200
-          or (v_method is not null and (v_method not in ('outer_box','band') or v_limit is null)) then
+          or (v_method is not null and (v_method not in ('outer_box','band','single') or v_limit is null)) then
           raise exception '取扱商品の荷姿・1個口の上限・まとめ方を確認してください。';
         end if;
         v_carrier:=nullif(v_link->>'carrier_id','')::uuid;
