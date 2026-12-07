@@ -647,6 +647,20 @@ try {
       await approval.locator('.choice-results button').getByText('黒にんにく',{exact:true}).click();
       assert.equal(await officeEntry.getByLabel('品名',{exact:true}).nth(1).inputValue(),s.black.id);
       assert.deepEqual(await officeEntry.locator('[data-item-category]').allTextContents(),['乾燥にんにく','黒にんにく']);
+      const entryThumbnails=officeEntry.locator('.order-product-photo');
+      assert.equal(await entryThumbnails.count(),2,'Only the photographed product contributes images');
+      if(width>760){
+        await entryThumbnails.first().locator('img').waitFor();
+        await entryThumbnails.last().locator('img').waitFor();
+        assert.equal(await entryThumbnails.first().locator('img').getAttribute('data-rotation'),'90');
+        await entryThumbnails.last().click();
+        await office.locator('#image-dialog').getByRole('heading',{name:'乾燥にんにく・写真2',exact:true}).waitFor();
+        await office.locator('#image-dialog [data-action="close-image"]').first().click();
+        assert.equal(await officeEntry.getByLabel('注文ケース数',{exact:true}).nth(1).inputValue(),'15');
+      }else{
+        assert.equal(await entryThumbnails.first().isVisible(),false);
+        assert.equal(await entryThumbnails.first().locator('img').getAttribute('src'),null);
+      }
       const sample=await office.evaluate(()=>{
         const canvas=document.createElement('canvas');canvas.width=560;canvas.height=780;
         const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,560,780);
@@ -699,6 +713,13 @@ try {
       await rows.nth(1).getByRole('button',{name:'テスト取引先 本店の注文を開く',exact:true}).click();
       await officeOrder.locator('.detail-table tbody tr').nth(1).waitFor();
       const detailLines=officeOrder.locator('.detail-table tbody tr');
+      const detailThumbnails=detailLines.first().locator('.order-product-photo');
+      assert.equal(await detailThumbnails.count(),2);
+      assert.equal(await detailLines.nth(1).locator('.order-product-photo').count(),0);
+      if(width>760){
+        await detailThumbnails.first().locator('img').waitFor();
+        assert.equal(await detailThumbnails.last().locator('img').evaluate(img=>img.decode().then(()=>img.naturalWidth)),64);
+      }else assert.equal(await detailThumbnails.first().isVisible(),false);
       assert.deepEqual(await officeOrder.locator('.detail-table th').allTextContents(),['商品・規格','注文ケース数','バラ（個）','入数（個）','合計数量（個）','出荷済','未出荷','進捗']);
       assert.deepEqual(await detailLines.evaluateAll(lines=>lines.map(row=>[row.cells[3].textContent,row.cells[4].textContent])),[['12 個','12 個'],['未設定','—']]);
       await officeOrder.getByRole('button',{name:'注文を閉じる',exact:true}).click();
