@@ -18,6 +18,7 @@ const pickerButton=(kind,itemId='',disabled=false)=>{
   return `<button type="button" class="icon-button choice-search" data-action="open-entry-picker" data-kind="${kind}" data-id="${esc(itemId)}" title="${label}" aria-label="${label}" ${disabled?'disabled':''}>${icon('search')}</button>`;
 };
 let entryPicker=null;
+let clientProductReturn=null;
 const maxAttachments=5;
 let previewUrl='';
 let photoEdit=null;
@@ -392,7 +393,11 @@ function dismissOrderDetail(){
   $('order-dialog').close();
 }
 function voidDialog(id){actionDialog('出荷記録を取消',`<form id="void-form" data-shipment="${id}" novalidate><label>取消理由<textarea name="reason" maxlength="2000" required></textarea></label><div class="dialog-actions">${button('close-action','戻る','left')}<button class="danger" type="submit">${icon('reset')}出荷取消</button></div></form>`);}
-function closeAction(){if($('action-dialog').getAttribute('aria-busy')==='true'||(state.actionDirty&&!confirm('入力中の内容を破棄して閉じますか？')))return;state.actionDirty=false;entryPicker=null;$('action-dialog').close();}
+function closeAction(){
+  if($('action-dialog').getAttribute('aria-busy')==='true'||(state.actionDirty&&!confirm('入力中の内容を破棄して閉じますか？')))return;
+  if(clientProductReturn){restoreClientEditor();return;}
+  state.actionDirty=false;entryPicker=null;$('action-dialog').close();
+}
 function closeOrder(){if($('order-dialog').getAttribute('aria-busy')==='true'||(state.dirty&&!confirm('未保存の内容を破棄して閉じますか？')))return;state.dirty=false;state.progressDrafts.clear();$('order-dialog').close();}
 
 const masterNames={products:'商品一覧',clients:'取引先一覧',carriers:'配送業者一覧'};
@@ -492,7 +497,7 @@ function orderProductPhotos(product){
 }
 function clientProductCard(product,packing={}){
   const carriers=state.boot.carriers.filter(c=>c.active||c.id===packing.carrier_id);
-  const packingField=(label,name)=>`<label class="client-card-row"><span class="client-card-label">${label}</span><textarea name="${name}" data-packing-field rows="2" maxlength="2000">
+  const packingField=(label,name)=>`<label class="client-card-row"><span class="client-card-label">${label}</span><textarea name="${name}" aria-label="${esc(label)}" data-packing-field rows="2" maxlength="2000">
 ${esc(packing[name]||'')}</textarea></label>`;
   const countRow=(label,value)=>`<div class="client-card-row"><span class="client-card-label">${label}</span><span class="client-card-value">${esc(value||'—')}</span></div>`;
   const slots=productPhotoSlots(product);
@@ -506,7 +511,10 @@ ${esc(packing[name]||'')}</textarea></label>`;
         <div class="client-card-value client-card-name">
           <div><h4 id="client-card-${product.id}">${esc(product.name)}${product.active?'':'（無効）'}</h4>
             <small>${esc([product.code,departments[product.department],product.photo_edition,product.specification].filter(Boolean).join(' / '))}</small></div>
-          ${button('unlink-client-product','削除','trash','secondary',`aria-label="${esc(product.name)}の紐付けを削除"`)}
+          <div class="client-card-actions">
+            ${button('edit-client-product','商品を編集','edit','secondary',`aria-label="${esc(product.name)}の商品を編集"`)}
+            ${button('unlink-client-product','削除','trash','secondary',`aria-label="${esc(product.name)}の紐付けを削除"`)}
+          </div>
         </div>
       </div>
       ${countRow('入数（個）',product.pack_size==null?'':number(product.pack_size))}
@@ -857,15 +865,14 @@ function updateJanWarning(form){
   const warning=$('jan-warning');warning.hidden=!duplicates.length;
   warning.textContent=duplicates.length?`JANコードが「${duplicates.map(p=>p.name).join('、')}」と重複しています。`:'';
 }
-function masterDialog(id){
+function masterDialog(id,kind=state.master){
   if(!capabilities().canMaster)return;
-  const kind=state.master;
   const record=state.boot[kind].find(r=>r.id===id)||{id:'',revision:0,code:'',name:'',active:true,department:'dry',specification:'',pack_size:null,case_pack_size:null,store_name:'',contact_name:'',phone:'',postal_code:'',address:'',default_carrier_id:'',product_ids:[],deliveries:[]};
   let fields,deleteButton='';
   if(kind==='products'){
     fields=productFields(record)+`<label class="full">${record.has_photo?'商品写真を差し替え':'商品写真を追加'}<input type="file" name="photo" accept="image/*"></label>
       <label class="full">${record.has_photo_2?'商品写真2を差し替え':'商品写真2を追加'}<input type="file" name="photo_2" accept="image/*"></label>`;
-    if(id){
+    if(id&&!clientProductReturn){
       deleteButton=record.can_delete
         ?button('delete-product','商品を削除','trash','danger left')
         :'<small class="muted left">注文または取引先で使用中の商品は削除できません。</small>';
@@ -892,9 +899,55 @@ function masterDialog(id){
         <p id="client-product-empty" class="empty" ${products.length?'hidden':''}>取扱商品が登録されていません。</p></fieldset>`;
     }
   }
-  actionDialog(masterNames[kind]+'・'+(id?'編集':'追加'),`<form id="master-form" data-kind="${kind}" data-id="${record.id}" data-revision="${record.revision}" novalidate><div class="form-grid">${fields}<label class="check"><input name="active" type="checkbox" ${record.active?'checked':''}>有効</label></div><div class="dialog-actions">${deleteButton}${button('close-action','取消','close')}<button class="primary" type="submit">${icon('save')}保存</button></div></form>`);
+  actionDialog(masterNames[kind]+'・'+(id?'編集':'追加'),`<form id="master-form" data-kind="${kind}" data-id="${record.id}" data-revision="${record.revision}" novalidate>${clientProductReturn?'<p class="muted shared-product-note">変更は、この商品を使うすべての取引先に反映されます。</p>':''}<div class="form-grid">${fields}<label class="check"><input name="active" type="checkbox" ${record.active?'checked':''}>有効</label></div><div class="dialog-actions">${deleteButton}${button('close-action',clientProductReturn?'取引先に戻る':'取消',clientProductReturn?'left':'close')}<button class="primary" type="submit">${icon('save')}保存</button></div></form>`);
   updateJanWarning($('master-form'));
   if(kind==='clients')observeProductPhotos($('client-product-list'));
+}
+
+function readClientProductPacking(row){
+  return Object.fromEntries([...row.querySelectorAll('[data-packing-field]')].map(input=>[input.name,input.value]));
+}
+function editClientProduct(control){
+  const row=control.closest('[data-client-product]');
+  const productId=row.dataset.clientProduct;
+  if(!capabilities().canMaster||!state.boot.products.some(p=>p.id===productId&&!p.archived_at))return;
+  const body=$('action-body'),dialog=$('action-dialog'),error=$('action-error');
+  const editor=document.createDocumentFragment();
+  clientProductReturn={editor,row,productId,title:$('action-title').textContent,dirty:state.actionDirty,
+    scrollTop:dialog.scrollTop,errorText:error.textContent,errorHidden:error.hidden};
+  unobserveProductPhotos(body);
+  editor.append(...body.childNodes);
+  masterDialog(productId,'products');
+  dialog.scrollTop=0;
+  $('master-form').elements.name.focus();
+}
+function restoreClientEditor(message=''){
+  const {editor,row,productId,title,dirty,scrollTop,errorText,errorHidden}=clientProductReturn;
+  clientProductReturn=null;
+  const product=state.boot.products.find(p=>p.id===productId);
+  const body=$('action-body'),error=$('action-error');
+  if(product){
+    row.insertAdjacentHTML('beforebegin',clientProductCard(product,readClientProductPacking(row)));
+    row.remove();
+  }
+  $('action-title').textContent=title;
+  body.replaceChildren(editor);
+  error.textContent=errorText;error.hidden=errorHidden;
+  state.actionDirty=dirty;
+  if(message){
+    body.querySelector('.client-product-saved')?.remove();
+    const status=document.createElement('p');
+    status.className='saved-notice client-product-saved';
+    status.setAttribute('role','status');
+    status.textContent=message;
+    body.prepend(status);
+  }
+  if(!$('client-product-picker').hidden)renderClientProductPicker();
+  observeProductPhotos(body);
+  const trigger=body.querySelector(`[data-client-product="${CSS.escape(productId)}"] [data-action="edit-client-product"]`);
+  $('action-dialog').scrollTop=scrollTop;
+  trigger?.focus({preventScroll:true});
+  trigger?.scrollIntoView({block:'nearest'});
 }
 
 document.addEventListener('click',async event=>{
@@ -932,7 +985,17 @@ document.addEventListener('click',async event=>{
     if(active)form.elements.new_carrier_name.focus();return;
   }
   if(action==='ship-order'){shipmentDialog();return;}if(action==='void-shipment'){voidDialog(control.dataset.id);return;}
-  if(action==='new-master'){masterDialog();return;}if(action==='edit-master'){masterDialog(control.dataset.id);return;}
+  if(action==='new-master'){masterDialog();return;}
+  if(action==='edit-master'){
+    if(state.master==='clients'){
+      await busy($('view'),async()=>{
+        await bootstrap();
+        if(state.view==='master'&&state.master==='clients'&&state.boot.clients.some(client=>client.id===control.dataset.id))masterDialog(control.dataset.id,'clients');
+      });
+    }else masterDialog(control.dataset.id);
+    return;
+  }
+  if(action==='edit-client-product'){editClientProduct(control);return;}
   if(action==='toggle-client-product-picker'){
     const picker=$('client-product-picker');
     picker.hidden=!picker.hidden;
@@ -1183,8 +1246,7 @@ document.addEventListener('submit',async event=>{
     if(kind==='clients'){
       data.product_ids=values.getAll('product_ids');
       data.product_packing=Object.fromEntries([...form.querySelectorAll('[data-client-product]:not([hidden])')]
-        .map(row=>[row.dataset.clientProduct,Object.fromEntries([...row.querySelectorAll('[data-packing-field]')]
-          .map(input=>[input.name,input.value]))]));
+        .map(row=>[row.dataset.clientProduct,readClientProductPacking(row)]));
       for(const key of ['delivery_slip','carrier_id','shipping_instructions','handling_notes'])delete data[key];
       data.deliveries=[...form.querySelectorAll('[data-delivery]')].map(row=>({
         id:row.dataset.delivery,name:row.querySelector('[name="destination_name"]').value,active:true,
@@ -1196,6 +1258,11 @@ document.addEventListener('submit',async event=>{
       if(photoTwo?.size)data.photo_data_2=(await prepareAttachment(photoTwo)).data;
       state.boot=await rpc('orders_save_master',{p_kind:kind,p_id:id||null,p_revision:Number(revision),p_data:data});
       state.version=state.boot.version;
+      if(clientProductReturn){
+        restoreClientEditor(['商品情報を保存しました。',...(state.boot.warnings||[])].join(' '));
+        renderMaster();
+        return;
+      }
       state.actionDirty=false;
       $('action-dialog').close();
       renderMaster();

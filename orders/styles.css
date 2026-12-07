@@ -111,6 +111,8 @@ img[data-rotation="270"] { rotate: 270deg; }
 .client-card-name { display: flex; align-items: start; justify-content: space-between; gap: 6px; }
 .client-card-name h4 { margin: 0; font-size: 17px; }
 .client-card-name small { color: var(--muted); }
+.shared-product-note { margin-bottom: 12px; }
+.client-card-actions { display: flex; max-width: 100%; flex-wrap: wrap; gap: 4px; }
 .client-card-name button { flex: none; padding: 4px 6px; font-size: 14px; }
 .client-card-row :is(textarea,select) { margin: 3px; width: calc(100% - 6px); padding: 5px 6px; }
 .client-card-row textarea { display: block; min-height: 40px; line-height: 1.35; }
