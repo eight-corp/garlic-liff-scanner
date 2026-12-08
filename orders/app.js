@@ -715,10 +715,19 @@ function orderProductPhotos(product){
   const slots=productPhotoSlots(product);
   return slots.length?`<div class="order-product-photos">${productPhotoThumbnails(product,slots,'order-product-photo')}</div>`:'';
 }
+function clientShippingSupplement(instructions='',carrierId){
+  const carrier=state.boot.carriers.find(row=>row.id===carrierId)?.name.trim();
+  const text=instructions.trimStart();
+  if(!carrier||!text.startsWith(carrier))return instructions;
+  const rest=text.slice(carrier.length);
+  if(!rest.trim())return '';
+  if(!/^[\s(（:：、,，/／]/u.test(rest))return instructions;
+  return rest.replace(/^\s*(?:[:：、,，/／]\s*)?/u,'');
+}
 function clientProductCard(product,packing={}){
   const carriers=state.boot.carriers.filter(c=>c.active||c.id===packing.carrier_id);
-  const packingField=(label,name)=>`<label class="client-card-row"><span class="client-card-label">${label}</span><textarea name="${name}" aria-label="${esc(label)}" data-packing-field rows="2" maxlength="2000">
-${esc(packing[name]||'')}</textarea></label>`;
+  const packingField=(label,name,value=packing[name]??'')=>`<label class="client-card-row"><span class="client-card-label">${label}</span><textarea name="${name}" aria-label="${esc(label)}" data-packing-field rows="2" maxlength="2000">
+${esc(value)}</textarea></label>`;
   const countRow=(label,value)=>`<div class="client-card-row"><span class="client-card-label">${label}</span><span class="client-card-value">${esc(value||'—')}</span></div>`;
   const slots=productPhotoSlots(product);
   const photos=productPhotoThumbnails(product,slots,'client-card-photo');
@@ -741,7 +750,7 @@ ${esc(packing[name]||'')}</textarea></label>`;
       ${countRow('1個口の上限',parcelPackingLabel(product))}
       ${packingField('納品書','delivery_slip')}
       <label class="client-card-row"><span class="client-card-label">配送業者</span><select aria-label="配送業者" name="carrier_id" data-packing-field>${options(carriers,packing.carrier_id,'未設定')}</select></label>
-      ${packingField('配送方法の補足','shipping_instructions')}
+      ${packingField('配送方法の補足','shipping_instructions',clientShippingSupplement(packing.shipping_instructions??'',packing.carrier_id))}
       ${packingField('注意事項','handling_notes')}
     </div>
   </article>`;
@@ -1280,7 +1289,9 @@ async function openProgressShipping(){
 }
 
 function readClientProductPacking(row){
-  return Object.fromEntries([...row.querySelectorAll('[data-packing-field]')].map(input=>[input.name,input.value]));
+  const packing=Object.fromEntries([...row.querySelectorAll('[data-packing-field]')].map(input=>[input.name,input.value]));
+  packing.shipping_instructions=clientShippingSupplement(packing.shipping_instructions,packing.carrier_id);
+  return packing;
 }
 function editClientProduct(control){
   const row=control.closest('[data-client-product]');
@@ -1576,6 +1587,11 @@ document.addEventListener('change',async event=>{
     return;
   }
   const target=event.target;
+  const card=target.closest('[data-client-product]');
+  if(card&&['carrier_id','shipping_instructions'].includes(target.name)){
+    const field=card.querySelector('[name="shipping_instructions"]');
+    field.value=readClientProductPacking(card).shipping_instructions;
+  }
   if(target.name==='packing_method'&&target.form?.dataset.kind==='products'){
     const limit=target.form.elements.parcel_case_limit;
     limit.readOnly=target.value==='single';
