@@ -380,7 +380,13 @@ async function previewAttachment(control){
 const hasRemaining=item=>remaining(item)>0||remainingLoose(item)>0;
 const readyCases=item=>Number(item.ready_case_quantity??(item.work_status==='ready'?remaining(item):0));
 const readyLoose=item=>Number(item.ready_loose_quantity??(item.work_status==='ready'?remainingLoose(item):0));
-const canShipItem=item=>['working','ready'].includes(item.work_status)&&(readyCases(item)>0||readyLoose(item)>0);
+const canShipItem=item=>readyCases(item)>0||readyLoose(item)>0;
+function itemProgress(item,draft){
+  if(!hasRemaining(item))return 'shipped';
+  const status=draft?.status??item.work_status;
+  const cases=draft?.prepared_cases??readyCases(item),loose=draft?.prepared_loose??readyLoose(item);
+  return status==='working'&&(cases>0||loose>0)?'partly_ready':status;
+}
 const caseAndLoose=(cases,loose)=>[cases||!loose?number(cases)+' ケース':'',loose?number(loose)+' 個':''].filter(Boolean).join(' / ');
 function shippedPercent(item){
   const pack=item.effective_pack_size||1;
@@ -389,24 +395,26 @@ function shippedPercent(item){
   return total>0?Math.min(100,shipped/total*100):0;
 }
 function renderOrderLine(item,product,canWork){
-  const rem=remaining(item),loose=remainingLoose(item),pending=state.progressDrafts.get(item.id);
-  const editable=canWork&&(rem>0||loose>0);
-  const status=hasRemaining(item)?pending?.status??item.work_status:'shipped';
+  const pending=state.progressDrafts.get(item.id);
+  const editable=canWork&&hasRemaining(item);
+  const status=itemProgress(item,pending);
   const progress=editable?`<button type="button" class="line-progress-button" data-action="edit-line-progress" data-id="${esc(item.id)}"
     aria-label="${esc(item.product_name)}の進捗を変更">${badge(status)}</button>`:badge(status);
+  const shipping=editable&&canShipItem(item)?button('edit-line-progress','出荷登録','truck','secondary',
+    `data-id="${esc(item.id)}" data-focus-shipment aria-label="${esc(item.product_name)}の出荷登録"`):'';
   const note=pending?.note??item.work_note??'';
   const noteDisplay=editable?`<input type="text" data-progress-note="${esc(item.id)}" value="${esc(note)}"
     aria-label="${esc(item.product_name)}の備考" maxlength="2000">`:`<span class="note">${esc(note)}</span>`;
   const name=`<strong>${esc(item.product_name)}</strong><small>${esc([item.product_code,item.specification].filter(Boolean).join(' / '))}</small>`;
-  return `<tr${editable?` data-progress-line="${esc(item.id)}"`:''}><td class="progress-cell">${progress}</td>
+  return `<tr${editable?` data-progress-line="${esc(item.id)}"`:''}><td class="progress-cell"><div class="line-progress-actions">${progress}${shipping}</div></td>
     <td class="detail-product">${lineProductWithPhotos(product,name)}</td>
+    <td class="numeric item-quantities">${item.effective_pack_size==null?'未設定':number(item.effective_pack_size)+' 個'}</td>
     <td class="numeric item-quantities">${number(item.quantity)} ケース</td>
     <td class="numeric item-quantities">${number(item.loose_quantity)} 個</td>
-    <td class="numeric item-quantities">${item.effective_pack_size==null?'未設定':number(item.effective_pack_size)+' 個'}</td>
     <td class="numeric item-quantities">${shipmentTotal(item.quantity,item.effective_pack_size,item.loose_quantity)}</td>
+    <td class="numeric item-quantities">${caseAndLoose(readyCases(item),readyLoose(item))}</td>
     <td class="numeric item-quantities">${caseAndLoose(Number(item.shipped_quantity),Number(item.shipped_loose_quantity??0))}
       <div class="meter"><span style="width:${shippedPercent(item)}%"></span></div></td>
-    <td class="numeric item-quantities">${caseAndLoose(rem,loose)}</td>
     <td class="detail-note">${noteDisplay}</td>
   </tr>`;
 }
@@ -416,7 +424,7 @@ function renderDetail(){state.draft=null;orderHeading();const {header:h,items,sh
   ${h.return_reason?`<div class="error">差戻し理由：${esc(h.return_reason)}</div>`:''}
   <dl class="definition-grid" id="detail-header">${definition('取引先名',h.client_name)}${definition('登録担当者',h.creator_name)}${definition('納品先名',h.delivery_name)}${canWork?orderDateField('出荷日','requested_ship_date',h.requested_ship_date,true,true)+orderDateField('着日','arrival_date',h.arrival_date,false,true):definition('出荷日',date(h.requested_ship_date))+definition('着日',date(h.arrival_date))}${h.planned_carrier_name?definition('配送業者',h.planned_carrier_name):''}${definition('備考',h.notes,true)}</dl>
   <div class="section-heading"><h3>注文明細</h3></div>
-  <div class="table-wrap"><table class="detail-table"><thead><tr><th scope="col" class="progress-cell">進捗</th><th scope="col">商品・規格</th><th scope="col">注文ケース数</th><th scope="col" class="numeric">バラ（個）</th><th scope="col" class="numeric">入数（個）</th><th scope="col" class="numeric">合計数量（個）</th><th scope="col">出荷済</th><th scope="col">未出荷</th><th scope="col">備考</th></tr></thead>
+  <div class="table-wrap"><table class="detail-table"><thead><tr><th scope="col" class="progress-cell">進捗</th><th scope="col">商品・規格</th><th scope="col">入数</th><th scope="col">注文ケース数</th><th scope="col">バラ数</th><th scope="col">合計数量</th><th scope="col" title="準備済みで未出荷の数量">準備済み数量</th><th scope="col">出荷数量</th><th scope="col">備考</th></tr></thead>
     <tbody>${items.map(item=>renderOrderLine(item,products.get(item.product_id),canWork)).join('')}</tbody></table></div>
   ${canWork?`<div class="row detail-save-actions">${button('save-line-progress','明細を保存','save','primary',`id="save-line-progress" disabled`)}</div>`:''}
   ${attachmentSection(state.detail.attachments)}
@@ -450,14 +458,14 @@ function editableProgressItem(id){
   if(!capabilities().canOperate||state.detail?.header.status!=='confirmed')return null;
   return state.detail.items.find(item=>item.id===id&&hasRemaining(item));
 }
-function openLineProgress(id){
+function openLineProgress(id,focusShipment=false){
   const item=editableProgressItem(id);
   if(!item||$('order-dialog').getAttribute('aria-busy')==='true')return;
   const choices=Object.entries(workStatuses).map(([id,name])=>({id,name}));
   const draft=state.progressDrafts.get(id);
   const status=draft?.status??item.work_status;
   actionDialog('進捗を変更',`<form id="line-progress-form" data-id="${esc(id)}">
-    <p class="line-progress-product">${esc(item.product_name)}</p>
+    <div class="row line-progress-product"><strong>${esc(item.product_name)}</strong>${badge(itemProgress(item,draft))}</div>
     <label>進捗<select name="status" aria-label="進捗" autofocus>${choices.map(choice=>
       `<option value="${choice.id}" ${choice.id===status?'selected':''}>${choice.name}</option>`).join('')}</select></label>
     <div data-prepared-fields ${status==='working'?'':'hidden'}>
@@ -469,7 +477,10 @@ function openLineProgress(id){
     </div>
     <div class="dialog-actions">${button('close-action','閉じる','close')}<button type="submit" class="primary">反映</button></div>
   </form>
-  ${canShipItem(item)?state.dirty?'<p class="muted">出荷を登録する前に「明細を保存」を押してください。</p>':shipmentForm(item):''}`);
+  ${state.dirty&&(canShipItem(item)||draft?.prepared_cases>0||draft?.prepared_loose>0)
+    ?'<p class="muted">出荷を登録する前に「明細を保存」を押してください。</p>'
+    :canShipItem(item)?shipmentForm(item):''}`);
+  if(focusShipment)$('shipment-form')?.elements.quantity.focus();
 }
 async function saveLineProgress(){
   if(!state.dirty||!capabilities().canOperate||state.detail?.header.status!=='confirmed')return;
@@ -497,7 +508,7 @@ function shipmentTotal(value,packSize,loose){
 }
 function shipmentForm(item){
   const cases=readyCases(item),loose=readyLoose(item),packSize=item.effective_pack_size;
-  return `<details class="line-shipment"><summary>出荷登録</summary>
+  return `<section class="line-shipment"><h3>出荷登録</h3>
     <form id="shipment-form" data-id="${esc(item.id)}" data-shipment="${crypto.randomUUID()}" data-ship-pack-size="${packSize??''}" novalidate>
       <p class="muted">準備済み残数 ${caseAndLoose(cases,loose)}</p>
       <div class="form-grid">
@@ -511,7 +522,7 @@ function shipmentForm(item){
       </div>
       <div class="dialog-actions"><button type="submit" class="primary">${icon('truck')}出荷を登録</button></div>
     </form>
-  </details>`;
+  </section>`;
 }
 function deleteOrderDialog(){
   const h=state.detail.header;
@@ -1214,7 +1225,7 @@ document.addEventListener('click',async event=>{
     if(row)void openOrder(row.dataset.order);
     return;
   }
-  if(action==='edit-line-progress'){openLineProgress(control.dataset.id);return;}
+  if(action==='edit-line-progress'){openLineProgress(control.dataset.id,control.hasAttribute('data-focus-shipment'));return;}
   if(action==='save-line-progress'){await saveLineProgress();return;}
   if(state.dirty&&['void-shipment','cancel-order'].includes(action)){
     showError('order-error',new Error('先に「明細を保存」を押してください。'));
@@ -1544,7 +1555,7 @@ document.addEventListener('submit',async event=>{
     if(state.actionDirty&&!confirm('出荷登録の入力を破棄して進捗を反映しますか？'))return;
     stageLineProgress(item,{status,prepared_cases,prepared_loose});
     const button=$('order-body').querySelector(`[data-action="edit-line-progress"][data-id="${CSS.escape(item.id)}"]`);
-    button.innerHTML=badge(status);
+    button.innerHTML=badge(itemProgress(item,state.progressDrafts.get(item.id)));
     $('action-dialog').close();
     return;
   }

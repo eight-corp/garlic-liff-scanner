@@ -188,7 +188,9 @@ img[data-rotation="270"] { rotate: 270deg; }
 .line-progress-button:hover .badge { text-decoration: underline; }
 .line-progress-product { margin-bottom: 10px; font-weight: 700; }
 .line-shipment { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 12px; }
-.line-shipment summary { cursor: pointer; color: var(--green); font-weight: 700; }
+.line-progress-actions { display: grid; justify-items: start; gap: 6px; }
+.line-progress-actions .secondary { font-size: 14px; min-height: 30px; padding: 4px 7px; }
+.line-shipment h3 { color: var(--green); }
 .line-shipment form > p { margin-block: 10px; }
 .detail-save-actions { justify-content: flex-end; margin-top: 10px; }
 @media print { .detail-save-actions { display: none; } }
