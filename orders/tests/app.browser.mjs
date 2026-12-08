@@ -255,7 +255,8 @@ try {
       await lineRow.getByRole('cell',{name:'10 ケース',exact:true}).click();
       const lineProgress=sales.getByRole('dialog',{name:'進捗を変更',exact:true});
       await lineProgress.getByLabel('進捗',{exact:true}).selectOption('ready');
-      await lineProgress.getByRole('button',{name:'取消',exact:true}).click();
+      assert.equal(await lineProgress.locator('summary').count(),0);
+      await lineProgress.getByRole('button',{name:'閉じる',exact:true}).click();
       assert.equal(await saveLines.isDisabled(),true);
       await lineRow.getByRole('cell',{name:'10 ケース',exact:true}).click();
       await lineProgress.getByLabel('進捗',{exact:true}).selectOption('working');
@@ -277,27 +278,34 @@ try {
       await order.getByText(/出荷日・着日変更.*2099\/12\/20.*2099\/12\/22/).waitFor();
       await office.waitForFunction(()=>document.querySelector('#order-dialog .line-progress-button')?.textContent==='作業中',{},{timeout:12000});
       await officeOrder.getByLabel('乾燥にんにくの備考',{exact:true}).fill('未保存の現場メモ');
-      await order.getByRole('button',{name:'出荷を登録',exact:true}).click();
-      let ship=sales.locator('#action-dialog');
-      const shipQuantity=ship.getByLabel('乾燥にんにくの出荷ケース数',{exact:true});
+      assert.equal(await order.getByRole('button',{name:'出荷を登録',exact:true}).count(),0);
+      await lineRow.getByRole('cell',{name:'10 ケース',exact:true}).click();
+      await lineProgress.locator('summary').getByText('出荷登録',{exact:true}).click();
+      const ship=lineProgress.locator('#shipment-form');
+      const shipSubmit=ship.getByRole('button',{name:'出荷を登録',exact:true});
+      const shipQuantity=ship.getByLabel('出荷ケース数',{exact:true});
       const shipTotal=ship.locator('[data-ship-total]');
-      assert.deepEqual(await ship.locator('.ship-table th').allTextContents(),['','商品名','準備済み残数','出荷ケース数','バラ（個）','合計数量（個）']);
-      assert.equal(await ship.locator('.ship-product').innerText(),'乾燥にんにく');
+      assert.equal(await lineProgress.locator('.line-progress-product').innerText(),'乾燥にんにく');
+      assert.equal(await ship.getByText('準備済み残数 10 ケース / 2 個',{exact:true}).count(),1);
+      const selectProgress=lineProgress.getByLabel('進捗',{exact:true});
+      await selectProgress.selectOption('ready');
+      await shipSubmit.click();
+      await lineProgress.locator('#action-error').getByText('進捗を反映し、「明細を保存」してから出荷を登録してください。',{exact:true}).waitFor();
+      await selectProgress.selectOption('working');
       assert.equal(await shipTotal.innerText(),'122 個');
-      const shipLoose=ship.getByLabel('乾燥にんにくの出荷バラ個数',{exact:true});
+      const shipLoose=ship.getByLabel('出荷バラ個数',{exact:true});
       assert.equal(await shipLoose.inputValue(),'2');
+      await shipLoose.fill('3');
+      await shipSubmit.click();
+      await lineProgress.locator('#action-error').getByText('出荷数量は準備済み数量以内で入力してください。',{exact:true}).waitFor();
       await shipLoose.fill('');
-      assert.equal(await ship.locator('.ship-table').evaluate(table=>table.scrollWidth<=table.parentElement.clientWidth+1),true);
+      assert.equal(await ship.evaluate(form=>form.scrollWidth<=form.clientWidth+1),true);
       await shipQuantity.fill('1.25');
       assert.equal(await shipTotal.innerText(),'15 個');
       await shipQuantity.fill('');
       assert.equal(await shipTotal.innerText(),'—');
       await shipQuantity.fill('4');
       await shipLoose.fill('1');
-      assert.equal(await shipTotal.innerText(),'49 個');
-      await ship.getByRole('checkbox',{name:'乾燥にんにくを出荷',exact:true}).uncheck();
-      assert.equal(await shipTotal.innerText(),'—');
-      await ship.getByRole('checkbox',{name:'乾燥にんにくを出荷',exact:true}).check();
       assert.equal(await shipTotal.innerText(),'49 個');
       if(artifacts)await sales.screenshot({path:path.join(artifacts,`orders-shipment-total-${width}.png`)});
       assert.equal(await ship.getByLabel('配送業者',{exact:true}).inputValue(),newCarrier.id);
@@ -317,8 +325,9 @@ try {
       await lineProgress.getByRole('button',{name:'反映',exact:true}).click();
       await saveLines.click();
       await order.getByRole('status').filter({hasText:'明細を保存しました。'}).waitFor();
-      await order.getByRole('button',{name:'出荷を登録',exact:true}).click();
-      assert.equal(await ship.getByLabel('乾燥にんにくの出荷ケース数',{exact:true}).inputValue(),'6');
+      await lineRow.getByRole('cell',{name:'10 ケース',exact:true}).click();
+      await lineProgress.locator('summary').getByText('出荷登録',{exact:true}).click();
+      assert.equal(await shipQuantity.inputValue(),'6');
       assert.equal(await shipLoose.inputValue(),'2');
       assert.equal(await shipTotal.innerText(),'74 個');
       await ship.getByRole('button',{name:'出荷を登録',exact:true}).click();
@@ -1031,7 +1040,13 @@ try {
       await daily.getByRole('row').filter({hasText:'乾燥にんにく 合計'}).getByText('123 kg',{exact:true}).first().waitFor();
       const reportTables=daily.locator('.daily-shipping-table');
       assert.equal(await reportTables.count(),3);
-      assert.ok(await reportTables.locator('thead th').evaluateAll(headers=>headers.every(th=>getComputedStyle(th).textAlign==='center')));
+      assert.ok(await reportTables.locator('thead th').evaluateAll(headers=>headers.every(th=>{
+        const title=th.querySelector('.shipping-column-title');
+        const range=document.createRange();
+        range.selectNodeContents(title);
+        const text=range.getBoundingClientRect(),cell=th.getBoundingClientRect();
+        return getComputedStyle(title).textAlign==='center'&&Math.abs(text.left+text.right-cell.left-cell.right)<2;
+      })));
       assert.deepEqual(await reportTables.evaluateAll(tables=>tables.map(table=>
         [...table.rows].every(row=>[...row.cells].slice(1).every(cell=>{
           const style=getComputedStyle(cell);
@@ -1044,6 +1059,33 @@ try {
       assert.equal(await statusTable.getByRole('rowheader',{name:'注文数',exact:true}).count(),1);
       assert.equal(await daily.locator('input[type=date]').count(),0);
       await daily.getByRole('button',{name:'閉じる',exact:true}).click();
+      if(width===1440){
+        const testProduct='商品別出荷のテスト品';
+        const catalog=await rpc('admin','orders_save_master',{p_kind:'products',p_id:null,p_revision:0,
+          p_data:{name:testProduct,department:'black',pack_size:10}});
+        const second=catalog.products.find(product=>product.name===testProduct);
+        const testClient='商品別出荷の取引先';
+        const clients=await rpc('admin','orders_save_master',{p_kind:'clients',p_id:null,p_revision:0,
+          p_data:{name:testClient,product_ids:[s.product.id,second.id]}});
+        const client=clients.clients.find(client=>client.name===testClient);
+        const items=[s.product.id,second.id].map(product_id=>({id:crypto.randomUUID(),product_id,quantity:1}));
+        let detail=await rpc('sales','orders_save',{p_order_id:crypto.randomUUID(),p_revision:0,p_submit:true,
+          p_header:{...s.header,client_id:client.id,delivery_id:client.id,delivery_name:testClient,requested_ship_date:databaseDay},p_items:items});
+        const orderParams=()=>({p_order_id:detail.header.id,p_revision:detail.header.revision});
+        detail=await rpc('office','orders_approve',orderParams());
+        detail=await rpc('sales','orders_save_progress',{...orderParams(),
+          p_changes:items.map(item=>({item_id:item.id,status:'ready'}))});
+        await sales.reload();
+        await sales.getByRole('button',{name:testClient+'の注文を開く',exact:true}).first().click();
+        await order.getByRole('button',{name:testProduct+'の進捗を変更',exact:true}).click();
+        await lineProgress.locator('summary').getByText('出荷登録',{exact:true}).click();
+        await shipSubmit.click();
+        await order.getByRole('status').filter({hasText:'出荷を登録しました。'}).waitFor();
+        const shipped=await rpc('sales','orders_detail',{p_order_id:detail.header.id});
+        assert.equal(shipped.items.find(item=>item.id===items[0].id).shipped_quantity,0);
+        assert.equal(shipped.items.find(item=>item.id===items[1].id).shipped_quantity,1);
+        assert.deepEqual(shipped.shipments[0].items.map(item=>item.product_name),[testProduct]);
+      }
       assert.deepEqual(errors,[]);
       console.log(`PASS ${width}px: create, common permissions, approval, live peer updates, progress, partial shipments, search, viewer safety and product master`);
     }catch(error){console.error('Page errors:',errors);for(const c of contexts)for(const page of c.pages())console.error((await page.locator('body').innerText()).slice(-6000));throw error;}finally {for(const c of contexts)await c.close();await db.close();}
