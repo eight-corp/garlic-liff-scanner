@@ -26,7 +26,7 @@ export function deploymentSql({orderSaveOnly=false,includeProductMaster=false,or
       schemaSection(source,'create or replace view orders_private.item_summary','-- Derive the first destination'),
       schemaSection(source,'create or replace function orders_private.progress_quantity_buckets','create or replace function public.orders_list'),
       save(),
-      schemaSection(source,'create or replace function public.orders_progress','create or replace function public.orders_void_shipment'),
+      schemaSection(source,'create or replace function orders_private.set_line_progress','create or replace function public.orders_void_shipment'),
     ].join('\n')
     :orderWorkflow
     ?[
@@ -89,7 +89,7 @@ ${select('alter table public.orders_orders\n  add column if not exists planned_c
 alter table public.orders_attachments enable row level security;
 revoke all on table public.orders_attachments from public,anon,authenticated;
 ${select('create or replace view orders_private.order_summary','create or replace function orders_private.client_destination')}
-${select('create or replace function public.orders_detail','create or replace function public.orders_progress')}
+${select('create or replace function public.orders_detail','create or replace function orders_private.set_line_progress')}
 revoke all on function orders_private.save_attachments(text,uuid,jsonb),orders_private.decide(text,uuid,integer,text,text,uuid,text) from public,anon,authenticated;
 revoke all on function public.orders_attachment(text,uuid,uuid),public.orders_approve(text,uuid,integer,uuid,text) from public,anon,authenticated;
 grant execute on function public.orders_attachment(text,uuid,uuid),public.orders_approve(text,uuid,integer,uuid,text) to anon,authenticated;
@@ -215,7 +215,19 @@ ${schemaSection(schema,'create or replace function orders_private.progress_quant
 commit;`;
 }
 
+export function batchProgressDeploymentSql(){
+  const schema=readSchema();
+  return `begin;
+set local lock_timeout='5s';
+${schemaSection(schema,'-- Track prepared amounts','-- End prepared amounts.')}
+${schemaSection(schema,'create or replace view orders_private.item_summary','-- Derive the first destination')}
+${schemaSection(schema,'create or replace function orders_private.progress_quantity_buckets','create or replace function orders_private.progress_line_value')}
+${schemaSection(schema,'create or replace function orders_private.set_line_progress','create or replace function public.orders_void_shipment')}
+notify pgrst,'reload schema';
+commit;`;
+}
+
 if(process.argv[2]){
-  const generate={progressQuantities:progressQuantitiesDeploymentSql,shipmentReadiness:shipmentReadinessDeploymentSql,dailyShippingStatus:()=>dailyShippingDeploymentSql({reportOnly:true}),dailyShipping:dailyShippingDeploymentSql,packingMethods:packingMethodsDeploymentSql,categoryMaster:categoryMasterDeploymentSql,office:officeDeploymentSql,progress:progressFiltersDeploymentSql,categories:lineCategoriesDeploymentSql,sorting:progressSortingDeploymentSql,shippedTotal:shippedTotalDeploymentSql,inputTabs:()=>deploymentSql({orderSaveOnly:true}),productCategory:()=>deploymentSql({orderSaveOnly:true,includeProductMaster:true}),orderWorkflow:()=>deploymentSql({orderWorkflow:true}),caseCounts:()=>deploymentSql({caseCounts:true}),photoRotation:()=>deploymentSql({photoRotation:true})}[process.argv[3]]||deploymentSql;
+  const generate={batchProgress:batchProgressDeploymentSql,progressQuantities:progressQuantitiesDeploymentSql,shipmentReadiness:shipmentReadinessDeploymentSql,dailyShippingStatus:()=>dailyShippingDeploymentSql({reportOnly:true}),dailyShipping:dailyShippingDeploymentSql,packingMethods:packingMethodsDeploymentSql,categoryMaster:categoryMasterDeploymentSql,office:officeDeploymentSql,progress:progressFiltersDeploymentSql,categories:lineCategoriesDeploymentSql,sorting:progressSortingDeploymentSql,shippedTotal:shippedTotalDeploymentSql,inputTabs:()=>deploymentSql({orderSaveOnly:true}),productCategory:()=>deploymentSql({orderSaveOnly:true,includeProductMaster:true}),orderWorkflow:()=>deploymentSql({orderWorkflow:true}),caseCounts:()=>deploymentSql({caseCounts:true}),photoRotation:()=>deploymentSql({photoRotation:true})}[process.argv[3]]||deploymentSql;
   fs.writeFileSync(process.argv[2],generate());
 }

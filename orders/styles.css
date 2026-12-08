@@ -158,7 +158,6 @@ img[data-rotation="270"] { rotate: 270deg; }
 .packing-thumb { padding: 2px; }
 .packing-thumb img { display: block; width: 56px; height: 56px; object-fit: contain; }
 
-.progress-cell .row label { flex: 1; }
 
 #action-dialog:has(.daily-shipping-table) { width: min(1240px, calc(100% - 16px)); }
 .daily-shipping-section { margin-top: 18px; }
@@ -187,3 +186,14 @@ img[data-rotation="270"] { rotate: 270deg; }
 .order-line-photo { position: relative; width: 52px; height: 48px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: #fff; color: var(--muted); font-size: 11px; --photo-inset: 6px; }
 .order-line-photo:hover { border-color: var(--green); }
 @media(max-width:760px) { .order-line-photo { width: 42px; height: 40px; } }
+
+.detail-table .progress-cell { min-width: 0; white-space: nowrap; }
+.detail-table .detail-note { min-width: 180px; max-width: 320px; }
+.detail-table tr[data-progress-line] { cursor: pointer; }
+.detail-table tr[data-progress-line]:hover { background: #f0f6fa; }
+.detail-table .detail-note input { cursor: text; }
+.line-progress-button { border: 0; background: transparent; padding: 0; }
+.line-progress-button:hover .badge { text-decoration: underline; }
+.line-progress-product { margin-bottom: 10px; font-weight: 700; }
+.detail-save-actions { justify-content: flex-end; margin-top: 10px; }
+@media print { .detail-save-actions { display: none; } }

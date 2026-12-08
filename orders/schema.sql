@@ -203,6 +203,12 @@ alter table public.orders_shipment_items
 alter table public.orders_shipment_items add constraint orders_shipment_items_amount_check
   check(quantity>=0 and loose_quantity>=0 and (quantity>0 or loose_quantity>0));
 
+-- Track prepared amounts, including amounts already dispatched.
+alter table public.orders_items
+  add column if not exists prepared_quantity numeric(14,3) not null default 0 check(prepared_quantity between 0 and quantity),
+  add column if not exists prepared_loose_quantity numeric(11,0) not null default 0 check(prepared_loose_quantity between 0 and loose_quantity);
+-- End prepared amounts.
+
 do $security$
 declare t text;
 begin
@@ -248,7 +254,9 @@ select i.id,i.order_id,i.product_id,i.product_code,i.product_name,i.specificatio
   i.work_status,i.work_note,i.updated_by,i.updated_at,coalesce(shipped.quantity,0) shipped_quantity,
   p.department,orders_private.effective_pack_size(i) effective_pack_size,
   i.packing_snapshot is not null packing_configured,
-  i.loose_quantity,coalesce(shipped.loose_quantity,0) shipped_loose_quantity
+  i.loose_quantity,coalesce(shipped.loose_quantity,0) shipped_loose_quantity,
+  greatest((case when i.work_status='ready' then i.quantity when i.work_status='working' then i.prepared_quantity else 0 end)-coalesce(shipped.quantity,0),0) ready_case_quantity,
+  greatest((case when i.work_status='ready' then i.loose_quantity when i.work_status='working' then i.prepared_loose_quantity else 0 end)-coalesce(shipped.loose_quantity,0),0) ready_loose_quantity
 from public.orders_items i join public.orders_products p on p.id=i.product_id
 left join lateral (
   select sum(si.quantity) quantity,sum(si.loose_quantity) loose_quantity
@@ -265,8 +273,10 @@ select o.id,o.order_no,coalesce(categories.department_ids[1],o.department) depar
   case when o.status<>'confirmed' then o.status
     when not exists(select 1 from orders_private.item_summary i where i.order_id=o.id and (i.shipped_quantity<i.quantity or i.shipped_loose_quantity<i.loose_quantity)) then 'shipped'
     when exists(select 1 from orders_private.item_summary i where i.order_id=o.id and (i.shipped_quantity>0 or i.shipped_loose_quantity>0)) then 'partial'
-    when not exists(select 1 from public.orders_items i where i.order_id=o.id and i.work_status<>'ready') then 'ready'
-    when exists(select 1 from public.orders_items i where i.order_id=o.id and i.work_status='ready') then 'partly_ready'
+    when not exists(select 1 from orders_private.item_summary i where i.order_id=o.id
+      and (i.quantity-i.shipped_quantity>i.ready_case_quantity or i.loose_quantity-i.shipped_loose_quantity>i.ready_loose_quantity)) then 'ready'
+    when exists(select 1 from orders_private.item_summary i where i.order_id=o.id
+      and (i.ready_case_quantity>0 or i.ready_loose_quantity>0)) then 'partly_ready'
     when exists(select 1 from public.orders_items i where i.order_id=o.id and i.work_status<>'unstarted') then 'working'
     else 'confirmed' end progress,o.delivery_id,o.planned_carrier_id,o.planned_carrier_name,
   coalesce(categories.department_ids,array_remove(array[o.department],null)) departments,
@@ -402,10 +412,8 @@ returns jsonb language sql stable set search_path=pg_catalog as $progress_bucket
       greatest(line.loose_quantity-line.shipped_loose_quantity,0) loose
   ) remaining
   cross join lateral (values
-    ('unprepared_quantity',case when line.work_status<>'ready' then remaining.cases else 0 end,
-      case when line.work_status<>'ready' then remaining.loose else 0 end),
-    ('ready_quantity',case when line.work_status='ready' then remaining.cases else 0 end,
-      case when line.work_status='ready' then remaining.loose else 0 end),
+    ('unprepared_quantity',greatest(remaining.cases-line.ready_case_quantity,0),greatest(remaining.loose-line.ready_loose_quantity,0)),
+    ('ready_quantity',line.ready_case_quantity,line.ready_loose_quantity),
     ('shipped_quantity',line.shipped_quantity,line.shipped_loose_quantity)
   ) bucket(key,cases,loose)
   where line.id=i.id;
@@ -728,19 +736,68 @@ create or replace function public.orders_approve(p_worker_id text,p_order_id uui
 returns jsonb language sql security definer set search_path=pg_catalog,public as $$
   select orders_private.decide(p_worker_id,p_order_id,p_revision,'approve','',p_carrier_id,p_new_carrier_name);
 $$;
+create or replace function orders_private.set_line_progress(p_worker_id text,p_order_id uuid,p_item_id uuid,p_status text,p_note text,
+  p_prepared_cases numeric default null,p_prepared_loose numeric default null)
+returns void language plpgsql set search_path=pg_catalog,public as $line_progress$
+declare i record; v_cases numeric; v_loose numeric; v_remaining_cases numeric; v_remaining_loose numeric; v_status text:=p_status;
+begin
+  if p_status is null or p_status not in ('unstarted','working','ready') then raise exception '進捗が不正です。'; end if;
+  select * into i from orders_private.item_summary where id=p_item_id and order_id=p_order_id
+    and (shipped_quantity<quantity or shipped_loose_quantity<loose_quantity);
+  if not found then raise exception '未出荷の明細が見つかりません。'; end if;
+  v_remaining_cases:=i.quantity-i.shipped_quantity;
+  v_remaining_loose:=i.loose_quantity-i.shipped_loose_quantity;
+  if p_status='ready' then
+    v_cases:=v_remaining_cases; v_loose:=v_remaining_loose;
+  elsif p_status='working' then
+    v_cases:=coalesce(p_prepared_cases,case when i.work_status='working' then i.ready_case_quantity else 0 end);
+    v_loose:=coalesce(p_prepared_loose,case when i.work_status='working' then i.ready_loose_quantity else 0 end);
+    if v_cases<0 or v_cases<>round(v_cases,3) or v_cases>v_remaining_cases
+      or v_loose<0 or v_loose<>trunc(v_loose) or v_loose>v_remaining_loose then
+      raise exception '準備済み数量は未出荷残数以内で入力してください。';
+    end if;
+    if v_cases=v_remaining_cases and v_loose=v_remaining_loose then v_status:='ready'; end if;
+  else
+    v_cases:=0; v_loose:=0;
+  end if;
+  update public.orders_items set work_status=v_status,work_note=left(coalesce(p_note,''),2000),
+    prepared_quantity=i.shipped_quantity+v_cases,prepared_loose_quantity=i.shipped_loose_quantity+v_loose,
+    updated_by=p_worker_id,updated_at=now() where id=p_item_id;
+  perform orders_private.event(p_order_id,p_worker_id,'progress',jsonb_build_object(
+    'item_id',p_item_id,'status',v_status,'note',left(coalesce(p_note,''),2000),'prepared_cases',v_cases,'prepared_loose',v_loose));
+end; $line_progress$;
+revoke all on function orders_private.set_line_progress(text,uuid,uuid,text,text,numeric,numeric) from public,anon,authenticated;
+
 create or replace function public.orders_progress(p_worker_id text,p_order_id uuid,p_revision integer,p_item_id uuid,p_status text,p_note text default '')
-returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
+returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $single_progress$
 declare r public.orders_orders;
 begin
   r:=orders_private.lock_order(p_worker_id,p_order_id,p_revision);
   if r.status<>'confirmed' then raise exception '確定済みの注文だけ進捗を更新できます。'; end if;
-  if p_status is null or p_status not in ('unstarted','working','ready') then raise exception '進捗が不正です。'; end if;
-  if not exists(select 1 from orders_private.item_summary where id=p_item_id and order_id=p_order_id
-    and (shipped_quantity<quantity or shipped_loose_quantity<loose_quantity)) then raise exception '未出荷の明細が見つかりません。'; end if;
-  update public.orders_items set work_status=p_status,work_note=left(coalesce(p_note,''),2000),updated_by=p_worker_id,updated_at=now() where id=p_item_id;
-  perform orders_private.event(p_order_id,p_worker_id,'progress',jsonb_build_object('item_id',p_item_id,'status',p_status,'note',coalesce(p_note,'')));
+  perform orders_private.set_line_progress(p_worker_id,p_order_id,p_item_id,p_status,p_note);
   return public.orders_detail(p_worker_id,p_order_id);
-end; $$;
+end; $single_progress$;
+
+create or replace function public.orders_save_progress(p_worker_id text,p_order_id uuid,p_revision integer,p_changes jsonb)
+returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $batch_progress$
+declare r public.orders_orders; v_change jsonb;
+begin
+  r:=orders_private.lock_order(p_worker_id,p_order_id,p_revision);
+  if r.status<>'confirmed' then raise exception '確定済みの注文だけ明細を更新できます。'; end if;
+  if jsonb_typeof(p_changes) is distinct from 'array' then raise exception '明細の変更内容が不正です。'; end if;
+  if jsonb_array_length(p_changes) not between 1 and 100 or
+    (select count(distinct (value->>'item_id')::uuid) from jsonb_array_elements(p_changes))<>jsonb_array_length(p_changes) then
+    raise exception '更新する明細が不正です。';
+  end if;
+  for v_change in select value from jsonb_array_elements(p_changes) loop
+    perform orders_private.set_line_progress(p_worker_id,p_order_id,(v_change->>'item_id')::uuid,v_change->>'status',v_change->>'note',
+      (v_change->>'prepared_cases')::numeric,(v_change->>'prepared_loose')::numeric);
+  end loop;
+  return public.orders_detail(p_worker_id,p_order_id);
+end; $batch_progress$;
+revoke all on function public.orders_save_progress(text,uuid,integer,jsonb) from public,anon,authenticated;
+grant execute on function public.orders_save_progress(text,uuid,integer,jsonb) to anon,authenticated;
+
 create or replace function public.orders_ship(p_worker_id text,p_order_id uuid,p_revision integer,p_shipment_id uuid,p_data jsonb)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
 declare r public.orders_orders; c public.orders_carriers; s public.orders_shipments; x jsonb; i record; n integer:=0; q numeric; v_loose numeric;
@@ -770,6 +827,9 @@ begin
     if q<0 or q<>round(q,3) or q>i.quantity-i.shipped_quantity
       or v_loose<0 or v_loose<>trunc(v_loose) or v_loose>i.loose_quantity-i.shipped_loose_quantity
       or (q=0 and v_loose=0) then raise exception '出荷数量が未出荷残数を超えているか、数量が不正です。'; end if;
+    if q>i.ready_case_quantity or v_loose>i.ready_loose_quantity then
+      raise exception '出荷数量は準備済み数量以内で入力してください。';
+    end if;
     insert into public.orders_shipment_items(shipment_id,item_id,quantity,loose_quantity) values(p_shipment_id,i.id,q,v_loose);
     n:=n+1;
   end loop;
