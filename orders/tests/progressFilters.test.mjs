@@ -61,7 +61,7 @@ test('progress is sorted by ship date and total order quantity before pagination
     assert.deepEqual(filtered.rows.map(row=>row.id),[tie,bigger,smaller]);
     const search=await list({columns:{progress:{include:['draft']}}});
     assert.deepEqual(search.rows.map(row=>row.id),[tie,earlier,later,smaller,bigger]);
-    assert.equal(search.rows.some(row=>'line_id' in row),false);
+    assert.equal(search.rows.some(row=>'line_id' in row||'product_id' in row||'line_product_id' in row),false);
     const detail=filters=>list({sort:'shipping_priority',detail_rows:true,...filters});
     assert.equal((await detail({})).total,55);
     const secondDetail=await detail({offset:50});

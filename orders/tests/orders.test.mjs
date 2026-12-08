@@ -22,6 +22,7 @@ test('loose pieces are saved, shipped separately and restored by shipment cancel
     assert.equal(Number(detail.items[0].loose_quantity),5,'Older clients preserve the loose quantity')
     detail=await save([line],detail.header.revision,true)
     const list=await rpc('viewer','orders_list',{p_filters:{detail_rows:true}})
+    assert.equal(list.rows[0].product_id,s.product.id)
     assert.equal(list.rows[0].packed_quantity,'5','Loose-only lines have an exact total without a pack size')
     const args=()=>({p_order_id:s.orderId,p_revision:detail.header.revision})
     detail=await rpc('office','orders_approve',args())

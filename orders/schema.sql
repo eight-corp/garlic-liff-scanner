@@ -434,7 +434,7 @@ begin
     return v_result;
   end if;
   with filtered as (
-    select o.*,i.id line_id,i.position line_position,i.product_name,
+    select o.*,i.id line_id,i.position line_position,i.product_id line_product_id,i.product_name,
       orders_private.progress_line_value(i,'order_quantity') order_quantity,
       orders_private.progress_line_value(i,'packed_quantity') packed_quantity
     from orders_private.order_summary o
@@ -468,8 +468,8 @@ begin
   )
   select jsonb_build_object('total',(select count(*) from filtered),'rows',coalesce(
     (select jsonb_agg(
-      (to_jsonb(p)-array['sort_ship_date','sort_quantity','line_position','line_id','product_name','order_quantity','packed_quantity'])||
-      case when v_detail_rows then jsonb_build_object('line_id',p.line_id,'product_name',p.product_name,
+      (to_jsonb(p)-array['sort_ship_date','sort_quantity','line_position','line_id','line_product_id','product_name','order_quantity','packed_quantity'])||
+      case when v_detail_rows then jsonb_build_object('line_id',p.line_id,'product_id',p.line_product_id,'product_name',p.product_name,
         'order_quantity',p.order_quantity,'packed_quantity',p.packed_quantity) else '{}' end
       order by p.sort_ship_date asc nulls last,p.sort_quantity desc nulls last,p.order_no desc,p.line_position,p.line_id)
       from page p),'[]')) into v_result;

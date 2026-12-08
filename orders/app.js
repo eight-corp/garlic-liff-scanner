@@ -75,12 +75,13 @@ function filterForm(){const f=state.filters.search;return `<form id="filter-form
   <div class="row filter-actions"><button class="primary" type="submit">${icon('search')}検索</button><button type="button" class="icon-button" data-action="clear-filters" title="絞り込みをクリア" aria-label="絞り込みをクリア">${icon('reset')}</button></div>
   </form>`;}
 function listRows(columns,progress){
+  const products=progress?new Map(state.boot.products.map(product=>[product.id,product])):null;
   return state.list.rows.map((o,index,rows)=>{
     const startsOrder=progress&&index>0&&rows[index-1].id!==o.id;
     const cells={
       client_name:`<button type="button" class="order-link" data-action="open-order" data-id="${o.id}" aria-label="${esc(o.client_name)}の注文を開く">${esc(o.client_name)}</button>`,
       delivery_name:esc(o.delivery_name),requested_ship_date:date(o.requested_ship_date),progress:badge(o.progress),
-      product_name:esc(o.product_name??'—'),packed_quantity:esc(o.packed_quantity??'—'),
+      product_name:progress?lineProductWithPhotos(products.get(o.product_id),esc(o.product_name??'—')):'',packed_quantity:esc(o.packed_quantity??'—'),
       shipment_progress:`${o.shipped_item_count} / ${o.item_count}`,creator_name:esc(o.creator_name),
       updated_at:time(o.updated_at,progress?'Asia/Tokyo':undefined)
     };
@@ -100,7 +101,10 @@ function renderList(){
   }
   const offset=state.filters[state.view].offset,total=state.list.total;
   $('order-list-count').textContent=number(total)+'件';
-  $('order-list-rows').innerHTML=listRows(columns,progress);
+  const rows=$('order-list-rows');
+  unobserveProductPhotos(rows);
+  rows.innerHTML=listRows(columns,progress);
+  if(progress)observeProductPhotos(rows);
   $('order-list-empty').hidden=state.list.rows.length>0;
   $('order-list-page').textContent=total?`${number(offset+1)}–${number(Math.min(offset+50,total))} / ${number(total)}件`:'0件';
   $('view').querySelector('[data-action="previous-page"]').disabled=offset===0;
@@ -341,13 +345,34 @@ function shippedPercent(item){
   const shipped=Number(item.shipped_quantity)*pack+Number(item.shipped_loose_quantity??0);
   return total>0?Math.min(100,shipped/total*100):0;
 }
+function renderOrderLine(item,product,canWork){
+  const rem=remaining(item),loose=remainingLoose(item),pending=state.progressDrafts.get(item.id);
+  const progress=rem===0&&loose===0?badge('shipped'):canWork?`<form data-progress="${item.id}">
+    <select name="status" aria-label="${esc(item.product_name)}の進捗">${Object.entries(workStatuses).map(([id,label])=>
+      `<option value="${id}" ${id===(pending?.status||item.work_status)?'selected':''}>${label}</option>`).join('')}</select>
+    <div class="row"><label>備考<input name="note" value="${esc(pending?.note??item.work_note)}" aria-label="${esc(item.product_name)}の備考" maxlength="2000"></label>
+      <button class="secondary" type="submit" aria-label="${esc(item.product_name)}の進捗を保存">保存</button></div>
+    </form>`:badge(item.work_status);
+  const name=`<strong>${esc(item.product_name)}</strong><small>${esc([item.product_code,item.specification].filter(Boolean).join(' / '))}</small>`;
+  return `<tr><td class="progress-cell">${progress}${!canWork&&item.work_note?`<small>${esc(item.work_note)}</small>`:''}</td>
+    <td class="detail-product">${lineProductWithPhotos(product,name)}</td>
+    <td class="numeric item-quantities">${number(item.quantity)} ケース</td>
+    <td class="numeric item-quantities">${number(item.loose_quantity)} 個</td>
+    <td class="numeric item-quantities">${item.effective_pack_size==null?'未設定':number(item.effective_pack_size)+' 個'}</td>
+    <td class="numeric item-quantities">${shipmentTotal(item.quantity,item.effective_pack_size,item.loose_quantity)}</td>
+    <td class="numeric item-quantities">${caseAndLoose(Number(item.shipped_quantity),Number(item.shipped_loose_quantity??0))}
+      <div class="meter"><span style="width:${shippedPercent(item)}%"></span></div></td>
+    <td class="numeric item-quantities">${caseAndLoose(rem,loose)}</td>
+  </tr>`;
+}
 function renderDetail(){state.draft=null;orderHeading();const {header:h,items,shipments,events}=state.detail;const canWork=capabilities().canOperate&&h.status==='confirmed';const shipped=shipments.some(s=>!s.voided_at);const products=new Map(state.boot.products.map(product=>[product.id,product]));unobserveProductPhotos($('order-body'));$('order-body').innerHTML=`
   ${state.detailNotice?`<div class="saved-notice" role="status">${esc(state.detailNotice)}</div>`:''}
   <div class="row">${badge(h.progress)}${canEditOrder()?button('edit-order','注文を変更','edit'):''}${capabilities().canApprove&&h.status==='pending'?button('approve-order','注文を確定','approve','primary')+button('return-order','差戻し','reset'):''}${capabilities().canApprove&&h.status!=='cancelled'&&!shipped?button('cancel-order','注文取消','close','danger'):''}${capabilities().canMaster&&h.status==='cancelled'&&!shipped?button('delete-order','注文を完全削除','trash','danger'):''}</div>
   ${h.return_reason?`<div class="error">差戻し理由：${esc(h.return_reason)}</div>`:''}
   <dl class="definition-grid">${definition('取引先名',h.client_name)}${definition('登録担当者',h.creator_name)}${definition('納品先名',h.delivery_name)}${definition('出荷日',date(h.requested_ship_date))}${definition('着日',date(h.arrival_date))}${h.planned_carrier_name?definition('配送業者',h.planned_carrier_name):''}${definition('備考',h.notes,true)}</dl>
   <div class="section-heading"><h3>注文明細</h3>${canWork&&items.some(i=>i.work_status==='ready'&&hasRemaining(i))?button('ship-order','出荷を登録','truck','primary'):''}</div>
-  <div class="table-wrap"><table class="detail-table"><thead><tr><th>商品・規格</th><th>注文ケース数</th><th class="numeric">バラ（個）</th><th class="numeric">入数（個）</th><th class="numeric">合計数量（個）</th><th>出荷済</th><th>未出荷</th><th>進捗</th></tr></thead><tbody>${items.map(i=>{const rem=remaining(i),loose=remainingLoose(i),pending=state.progressDrafts.get(i.id);return `<tr><td><strong>${esc(i.product_name)}</strong><small>${esc([i.product_code,i.specification].filter(Boolean).join(' / '))}</small>${orderProductPhotos(products.get(i.product_id))}</td><td class="numeric item-quantities">${number(i.quantity)} ケース</td><td class="numeric item-quantities">${number(i.loose_quantity)} 個</td><td class="numeric item-quantities">${i.effective_pack_size==null?'未設定':number(i.effective_pack_size)+' 個'}</td><td class="numeric item-quantities">${shipmentTotal(i.quantity,i.effective_pack_size,i.loose_quantity)}</td><td class="numeric item-quantities">${caseAndLoose(Number(i.shipped_quantity),Number(i.shipped_loose_quantity??0))}<div class="meter"><span style="width:${shippedPercent(i)}%"></span></div></td><td class="numeric item-quantities">${caseAndLoose(rem,loose)}</td><td class="progress-cell">${rem===0&&loose===0?badge('shipped'):canWork?`<form data-progress="${i.id}"><select name="status" aria-label="${esc(i.product_name)}の進捗">${Object.entries(workStatuses).map(([id,label])=>`<option value="${id}" ${id===(pending?.status||i.work_status)?'selected':''}>${label}</option>`).join('')}</select><div class="row"><label>備考<input name="note" value="${esc(pending?.note??i.work_note)}" aria-label="${esc(i.product_name)}の備考" maxlength="2000"></label><button class="secondary" type="submit" aria-label="${esc(i.product_name)}の進捗を保存">保存</button></div></form>`:badge(i.work_status)}${!canWork&&i.work_note?`<small>${esc(i.work_note)}</small>`:''}</td></tr>`;}).join('')}</tbody></table></div>
+  <div class="table-wrap"><table class="detail-table"><thead><tr><th scope="col" class="progress-cell">進捗</th><th scope="col">商品・規格</th><th scope="col">注文ケース数</th><th scope="col" class="numeric">バラ（個）</th><th scope="col" class="numeric">入数（個）</th><th scope="col" class="numeric">合計数量（個）</th><th scope="col">出荷済</th><th scope="col">未出荷</th></tr></thead>
+    <tbody>${items.map(item=>renderOrderLine(item,products.get(item.product_id),canWork)).join('')}</tbody></table></div>
   ${attachmentSection(state.detail.attachments)}
   <div class="section-heading"><h3>出荷履歴</h3><span class="muted">${shipments.filter(s=>!s.voided_at).length}件</span></div>${shipments.length?shipments.map(s=>`<div class="shipment-entry ${s.voided_at?'voided':''}"><div class="row"><strong>${date(s.shipped_on)}　${esc(s.carrier_name||'配送業者未設定')}</strong>${s.voided_at?badge('cancelled'):capabilities().canApprove?button('void-shipment','出荷取消','reset','secondary',`data-id="${s.id}"`):''}</div><p>${(s.items||[]).map(i=>`${esc(i.product_name)} ${caseAndLoose(Number(i.quantity),Number(i.loose_quantity??0))}`).join(' / ')}</p><p>伝票番号：${esc(s.tracking_no||'—')}　${esc(s.worker_name||'')}</p>${s.notes?`<p class="note">${esc(s.notes)}</p>`:''}${s.voided_at?`<p>取消理由：${esc(s.void_reason)}</p>`:''}</div>`).join(''):'<div class="empty">出荷記録はありません</div>'}
   <div class="section-heading"><h3>変更履歴</h3></div><ol class="events">${events.map(e=>`<li><span>${time(e.created_at)}</span><span>${esc(e.worker_name||e.actor_id)}</span><span>${esc(eventNames[e.kind]||e.kind)}${e.detail?.status?'：'+esc(workStatuses[e.detail.status]||e.detail.status):''}${e.detail?.reason?' / '+esc(e.detail.reason):''}${e.detail?.note?' / '+esc(e.detail.note):''}</span></li>`).join('')}</ol>`;
@@ -481,6 +506,14 @@ function productPhotoThumbnails(product,slots,style){
   return slots.map(slot=>`<button type="button" class="product-thumbnail ${style}" data-product-thumbnail data-action="product-photo"
     data-id="${esc(product.id)}" data-photo-slot="${slot}" aria-label="${esc(product.name)}の写真${slots.length>1||slot===2?slot:''}を拡大">
     <span>写真を読み込み中…</span><img data-rotation="${productPhotoRotation(product,slot)}" alt="" hidden></button>`).join('');
+}
+function lineProductWithPhotos(product,name){
+  const slots=product?productPhotoSlots(product):[];
+  if(!slots.length)return `<span class="order-line-name">${name}</span>`;
+  return `<div class="order-line-product">
+    <div class="order-line-photos">${productPhotoThumbnails(product,slots,'order-line-photo')}</div>
+    <span class="order-line-name">${name}</span>
+  </div>`;
 }
 function orderProductPhotos(product){
   if(!product)return '';
