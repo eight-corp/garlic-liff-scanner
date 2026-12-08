@@ -317,7 +317,7 @@ try {
       await order.getByRole('status').filter({hasText:'出荷を登録しました。'}).waitFor();
       await sales.waitForFunction(expected=>[...document.querySelectorAll('#order-list-rows td.numeric')].slice(0,4)
         .map(cell=>cell.textContent).join('|')===expected.join('|'),['123','25','49','49']);
-      assert.equal(await order.locator('.badge.partial').count(),1);
+      assert.equal(await lineRow.locator('.badge.partial').count(),1);
       assert.equal(await lineRow.locator('td').nth(6).innerText(),'4 ケース / 1 個');
       assert.equal(await lineRow.locator('td').nth(7).innerText(),'4 ケース / 1 個');
       await office.getByText('他の担当者が更新しました',{exact:true}).waitFor({timeout:12000});
@@ -1088,6 +1088,17 @@ try {
         assert.equal(shipped.items.find(item=>item.id===items[0].id).shipped_quantity,0);
         assert.equal(shipped.items.find(item=>item.id===items[1].id).shipped_quantity,1);
         assert.deepEqual(shipped.shipments[0].items.map(item=>item.product_name),[testProduct]);
+        await order.getByRole('button',{name:'注文を閉じる',exact:true}).click();
+        const sameOrderRows=sales.locator(`#order-list-rows tr[data-order="${detail.header.id}"]`);
+        await sameOrderRows.filter({hasText:testProduct}).getByText('出荷済み',{exact:true}).waitFor();
+        assert.deepEqual(await sameOrderRows.locator('td:first-child .badge').allTextContents(),['出荷準備完了','出荷済み']);
+        assert.equal(new Set(await sameOrderRows.locator('td:nth-child(3)').allTextContents()).size,1);
+        const salesFilter=sales.locator('#progress-column-menu');
+        await sales.getByRole('button',{name:'状態を絞り込む',exact:true}).click();
+        await salesFilter.getByRole('checkbox',{name:'すべて',exact:true}).uncheck();
+        await salesFilter.getByRole('checkbox',{name:'出荷済み',exact:true}).check();
+        await sameOrderRows.filter({hasText:'乾燥にんにく'}).waitFor({state:'hidden'});
+        assert.deepEqual(await sameOrderRows.locator('td:first-child .badge').allTextContents(),['出荷済み']);
       }
       assert.deepEqual(errors,[]);
       console.log(`PASS ${width}px: create, common permissions, approval, live peer updates, progress, partial shipments, search, viewer safety and product master`);

@@ -227,6 +227,16 @@ notify pgrst,'reload schema';
 commit;`;
 }
 
+export function lineStatusDeploymentSql(){
+  const schema=readSchema();
+  return `begin;
+set local lock_timeout='5s';
+${schemaSection(schema,'create or replace view orders_private.item_summary','create or replace view orders_private.order_summary')}
+${schemaSection(schema,'create or replace function public.orders_list','create or replace function public.orders_detail')}
+notify pgrst,'reload schema';
+commit;`;
+}
+
 function progressDatesDeploymentSql(){
   return `begin;
 set local lock_timeout='5s';
@@ -236,6 +246,6 @@ commit;`;
 }
 
 if(process.argv[2]){
-  const generate={progressDates:progressDatesDeploymentSql,batchProgress:batchProgressDeploymentSql,progressQuantities:progressQuantitiesDeploymentSql,shipmentReadiness:shipmentReadinessDeploymentSql,dailyShippingStatus:()=>dailyShippingDeploymentSql({reportOnly:true}),dailyShipping:dailyShippingDeploymentSql,packingMethods:packingMethodsDeploymentSql,categoryMaster:categoryMasterDeploymentSql,office:officeDeploymentSql,progress:progressFiltersDeploymentSql,categories:lineCategoriesDeploymentSql,sorting:progressSortingDeploymentSql,shippedTotal:shippedTotalDeploymentSql,inputTabs:()=>deploymentSql({orderSaveOnly:true}),productCategory:()=>deploymentSql({orderSaveOnly:true,includeProductMaster:true}),orderWorkflow:()=>deploymentSql({orderWorkflow:true}),caseCounts:()=>deploymentSql({caseCounts:true}),photoRotation:()=>deploymentSql({photoRotation:true})}[process.argv[3]]||deploymentSql;
+  const generate={lineStatus:lineStatusDeploymentSql,progressDates:progressDatesDeploymentSql,batchProgress:batchProgressDeploymentSql,progressQuantities:progressQuantitiesDeploymentSql,shipmentReadiness:shipmentReadinessDeploymentSql,dailyShippingStatus:()=>dailyShippingDeploymentSql({reportOnly:true}),dailyShipping:dailyShippingDeploymentSql,packingMethods:packingMethodsDeploymentSql,categoryMaster:categoryMasterDeploymentSql,office:officeDeploymentSql,progress:progressFiltersDeploymentSql,categories:lineCategoriesDeploymentSql,sorting:progressSortingDeploymentSql,shippedTotal:shippedTotalDeploymentSql,inputTabs:()=>deploymentSql({orderSaveOnly:true}),productCategory:()=>deploymentSql({orderSaveOnly:true,includeProductMaster:true}),orderWorkflow:()=>deploymentSql({orderWorkflow:true}),caseCounts:()=>deploymentSql({caseCounts:true}),photoRotation:()=>deploymentSql({photoRotation:true})}[process.argv[3]]||deploymentSql;
   fs.writeFileSync(process.argv[2],generate());
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {database,seed} from './database.mjs';
-import {batchProgressDeploymentSql,lineCategoriesDeploymentSql,shipmentReadinessDeploymentSql,shippedTotalDeploymentSql} from './deployment.mjs';
+import {batchProgressDeploymentSql,lineCategoriesDeploymentSql,lineStatusDeploymentSql,shipmentReadinessDeploymentSql,shippedTotalDeploymentSql} from './deployment.mjs';
 
 test('mixed product categories are not stored on the order and work in lists, updates and split shipments',async()=>{
   const {db,rpc}=await database();
@@ -14,6 +14,7 @@ test('mixed product categories are not stored on the order and work in lists, up
     await db.exec(shippedTotalDeploymentSql());
     await db.exec(shipmentReadinessDeploymentSql());
     await db.exec(batchProgressDeploymentSql());
+    await db.exec(lineStatusDeploymentSql());
     const existing=await rpc('viewer','orders_detail',{p_order_id:s.orderId});
     assert.equal(existing.items[0].department,'dry');
     assert.equal(existing.header.revision,legacy.header.revision);
@@ -70,6 +71,13 @@ test('mixed product categories are not stored on the order and work in lists, up
     await assert.rejects(batch([readyBlack],'sales',previousRevision),/更新しました/);
     assert.equal(mixed.header.progress,'partly_ready');
     assert.deepEqual((await list({status:'partly_ready'})).rows.map(row=>row.id),[id]);
+    const detailList=filters=>list({detail_rows:true,...filters});
+    const mixedRows=async()=> (await detailList({})).rows.filter(row=>row.id===id).map(row=>[row.line_id,row.line_progress]);
+    assert.deepEqual(await mixedRows(),[[items[0].id,'working'],[items[1].id,'ready']]);
+    assert.deepEqual((await detailList({columns:{progress:{include:['ready']}}})).rows.map(row=>row.line_id),[items[1].id]);
+    assert.deepEqual((await detailList({status:'working'})).rows.map(row=>row.line_id),[items[0].id]);
+    assert.deepEqual((await detailList({facet:'progress'})).values,['draft','ready','working']);
+    assert.deepEqual((await list({facet:'progress'})).values,['draft','partly_ready']);
     mixed=await status(items[0],'ready');
     assert.equal(mixed.header.progress,'ready');
     mixed=await status(items[1],'working');
@@ -79,10 +87,13 @@ test('mixed product categories are not stored on the order and work in lists, up
     await assert.rejects(batch([{...prepareBlack,prepared_cases:8}]),/未出荷残数/);
     mixed=await batch([prepareBlack]);
     assert.equal(Number(mixed.items[1].ready_case_quantity),6);
+    assert.equal(mixed.items[1].line_progress,'partly_ready');
+    assert.deepEqual(await mixedRows(),[[items[0].id,'ready'],[items[1].id,'partly_ready']]);
     await assert.rejects(shipBlack(),/準備済み数量/);
     const cancelledBlack=crypto.randomUUID();
     mixed=await shipBlack(6,cancelledBlack);
     assert.equal(Number(mixed.items[1].ready_case_quantity),0);
+    assert.deepEqual(await mixedRows(),[[items[0].id,'ready'],[items[1].id,'partial']]);
     await assert.rejects(shipBlack(1),/準備済み数量/);
     mixed=await rpc('office','orders_void_shipment',{...params(),p_shipment_id:cancelledBlack,p_reason:'数量訂正'});
     assert.equal(Number(mixed.items[1].ready_case_quantity),6);
@@ -93,6 +104,8 @@ test('mixed product categories are not stored on the order and work in lists, up
     assert.equal(mixed.header.progress,'partial');
     assert.deepEqual(mixed.items.map(i=>[i.department,Number(i.shipped_quantity)]),[['dry',0],['black',7]]);
     assert.equal(mixed.header.shipped_quantity_total,'7 ケース');
+    assert.deepEqual(await mixedRows(),[[items[0].id,'ready'],[items[1].id,'shipped']]);
+    assert.deepEqual((await detailList({open:true})).rows.filter(row=>row.id===id).map(row=>row.line_id),[items[0].id]);
     assert.deepEqual((await list({department:'black'})).rows.map(o=>o.id),[id]);
     mixed=await rpc('sales','orders_progress',{...params(),p_item_id:items[0].id,p_status:'ready'});
     const firstPartial=crypto.randomUUID();

@@ -88,7 +88,7 @@ function listRows(columns,progress){
     const startsOrder=progress&&index>0&&rows[index-1].id!==o.id;
     const cells={
       client_name:`<button type="button" class="order-link" data-action="open-order" data-id="${o.id}" aria-label="${esc(o.client_name)}の注文を開く">${esc(o.client_name)}</button>`,
-      delivery_name:esc(o.delivery_name),requested_ship_date:date(o.requested_ship_date),progress:badge(o.progress),
+      delivery_name:esc(o.delivery_name),requested_ship_date:date(o.requested_ship_date),progress:badge(progress?o.line_progress??o.progress:o.progress),
       product_name:progress?lineProductWithPhotos(products.get(o.product_id),esc(o.product_name??'—')):'',
       ...Object.fromEntries(progressQuantityColumns.map(([key])=>[key,esc(o[key]??'—')])),
       shipment_progress:`${o.shipped_item_count} / ${o.item_count}`,creator_name:esc(o.creator_name),
@@ -382,7 +382,10 @@ const readyCases=item=>Number(item.ready_case_quantity??(item.work_status==='rea
 const readyLoose=item=>Number(item.ready_loose_quantity??(item.work_status==='ready'?remainingLoose(item):0));
 const canShipItem=item=>readyCases(item)>0||readyLoose(item)>0;
 function itemProgress(item,draft){
+  if(state.detail.header.status!=='confirmed')return state.detail.header.progress;
   if(!hasRemaining(item))return 'shipped';
+  if(Number(item.shipped_quantity)>0||Number(item.shipped_loose_quantity)>0)return 'partial';
+  if(!draft&&item.line_progress)return item.line_progress;
   const status=draft?.status??item.work_status;
   const cases=draft?.prepared_cases??readyCases(item),loose=draft?.prepared_loose??readyLoose(item);
   return status==='working'&&(cases>0||loose>0)?'partly_ready':status;

@@ -256,7 +256,15 @@ select i.id,i.order_id,i.product_id,i.product_code,i.product_name,i.specificatio
   i.packing_snapshot is not null packing_configured,
   i.loose_quantity,coalesce(shipped.loose_quantity,0) shipped_loose_quantity,
   greatest((case when i.work_status='ready' then i.quantity when i.work_status='working' then i.prepared_quantity else 0 end)-coalesce(shipped.quantity,0),0) ready_case_quantity,
-  greatest((case when i.work_status='ready' then i.loose_quantity when i.work_status='working' then i.prepared_loose_quantity else 0 end)-coalesce(shipped.loose_quantity,0),0) ready_loose_quantity
+  greatest((case when i.work_status='ready' then i.loose_quantity when i.work_status='working' then i.prepared_loose_quantity else 0 end)-coalesce(shipped.loose_quantity,0),0) ready_loose_quantity,
+  case
+    when coalesce(shipped.quantity,0)>=i.quantity and coalesce(shipped.loose_quantity,0)>=i.loose_quantity then 'shipped'
+    when coalesce(shipped.quantity,0)>0 or coalesce(shipped.loose_quantity,0)>0 then 'partial'
+    when i.work_status='ready' then 'ready'
+    when i.work_status='working' and (i.prepared_quantity>0 or i.prepared_loose_quantity>0) then 'partly_ready'
+    when i.work_status='working' then 'working'
+    else 'confirmed'
+  end line_progress
 from public.orders_items i join public.orders_products p on p.id=i.product_id
 left join lateral (
   select sum(si.quantity) quantity,sum(si.loose_quantity) loose_quantity
@@ -458,24 +466,31 @@ begin
     select jsonb_build_object('values',coalesce(jsonb_agg(candidate order by candidate),'[]')) into v_result
       from (select distinct v.candidate
         from orders_private.order_summary o
-        cross join lateral unnest(case when v_facet='department' then o.departments else array[orders_private.progress_column_value(o,v_facet)] end) v(candidate)
+        left join orders_private.item_summary line
+          on v_facet='progress' and v_detail_rows and o.status='confirmed' and line.order_id=o.id
+        cross join lateral unnest(case
+          when v_facet='department' then o.departments
+          when v_facet='progress' then array[coalesce(line.line_progress,o.progress)]
+          else array[orders_private.progress_column_value(o,v_facet)] end) v(candidate)
         where position(v_term in lower(normalize(v.candidate,NFKC)))>0
           and (not v_hide_cancelled or o.status<>'cancelled')
         order by v.candidate limit 121) choices;
     return v_result;
   end if;
   with filtered as (
-    select o.*,i.id line_id,i.position line_position,i.product_id line_product_id,i.product_name,
+    select o.*,i.id line_id,i.position line_position,i.product_id line_product_id,i.product_name,row_state.progress line_progress,
       orders_private.progress_line_value(i,'order_quantity') order_quantity,
       orders_private.progress_line_value(i,'packed_quantity') packed_quantity
     from orders_private.order_summary o
     left join public.orders_items i on v_detail_rows and i.order_id=o.id
+    left join orders_private.item_summary item on item.id=i.id and o.status='confirmed'
+    cross join lateral (values (coalesce(item.line_progress,o.progress))) row_state(progress)
     where
       (coalesce(p_filters->>'department','')='' or (p_filters->>'department')=any(o.departments))
       and (not v_hide_cancelled or o.status<>'cancelled')
-      and (coalesce(p_filters->>'status','')='' or o.progress=p_filters->>'status')
+      and (coalesce(p_filters->>'status','')='' or row_state.progress=p_filters->>'status')
       and (coalesce(p_filters->>'mine','false')<>'true' or o.created_by=p_worker_id)
-      and (coalesce(p_filters->>'open','false')<>'true' or o.progress not in ('shipped','cancelled'))
+      and (coalesce(p_filters->>'open','false')<>'true' or row_state.progress not in ('shipped','cancelled'))
       and (coalesce(p_filters->>'confirmed','false')<>'true' or o.status='confirmed')
       and (nullif(p_filters->>'start','') is null or o.ordered_on >= (p_filters->>'start')::date)
       and (nullif(p_filters->>'end','') is null or o.ordered_on <= (p_filters->>'end')::date)
@@ -483,6 +498,7 @@ begin
         select 1 from jsonb_each(v_columns) f where not exists (
           select 1 from unnest(case
             when f.key='department' then o.departments
+            when f.key='progress' then array[row_state.progress]
             when f.key in ('product_name','order_quantity','packed_quantity','unprepared_quantity','ready_quantity','shipped_quantity') then array[orders_private.progress_line_value(i,f.key)]
             else array[orders_private.progress_column_value(o,f.key)] end) v(candidate)
           where position(lower(normalize(btrim(left(coalesce(f.value->>'text',''),160)),NFKC)) in lower(normalize(v.candidate,NFKC)))>0
@@ -499,8 +515,8 @@ begin
   )
   select jsonb_build_object('total',(select count(*) from filtered),'rows',coalesce(
     (select jsonb_agg(
-      (to_jsonb(p)-array['sort_ship_date','sort_quantity','line_position','line_id','line_product_id','product_name','order_quantity','packed_quantity','unprepared_quantity','ready_quantity','shipped_quantity'])||
-      case when v_detail_rows then jsonb_build_object('line_id',p.line_id,'product_id',p.line_product_id,'product_name',p.product_name,
+      (to_jsonb(p)-array['sort_ship_date','sort_quantity','line_position','line_id','line_product_id','line_progress','product_name','order_quantity','packed_quantity','unprepared_quantity','ready_quantity','shipped_quantity'])||
+      case when v_detail_rows then jsonb_build_object('line_id',p.line_id,'product_id',p.line_product_id,'product_name',p.product_name,'line_progress',p.line_progress,
         'order_quantity',p.order_quantity,'packed_quantity',p.packed_quantity)
         ||coalesce(orders_private.progress_quantity_buckets(line),'{}'::jsonb) else '{}' end
       order by p.sort_ship_date asc nulls last,p.sort_quantity desc nulls last,p.order_no desc,p.line_position,p.line_id)
