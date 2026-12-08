@@ -303,7 +303,8 @@ try {
       await ship.getByLabel('伝票番号',{exact:true}).fill('TEST-001');
       await ship.getByRole('button',{name:'出荷を登録',exact:true}).click();
       await order.getByRole('status').filter({hasText:'出荷を登録しました。'}).waitFor();
-      assert.deepEqual((await sales.locator('#order-list-rows td.numeric').allTextContents()).slice(0,4),['123','1','73','49']);
+      await sales.waitForFunction(expected=>[...document.querySelectorAll('#order-list-rows td.numeric')].slice(0,4)
+        .map(cell=>cell.textContent).join('|')===expected.join('|'),['123','1','73','49']);
       assert.equal(await order.locator('.badge.partial').count(),1);
       assert.equal(await order.locator('.detail-table tbody td').nth(7).innerText(),'6 ケース / 2 個');
       await office.getByText('他の担当者が更新しました',{exact:true}).waitFor({timeout:12000});
@@ -321,7 +322,8 @@ try {
       await ship.getByRole('button',{name:'出荷を登録',exact:true}).click();
       await ship.waitFor({state:'hidden'});
       await order.getByRole('status').filter({hasText:'出荷を登録しました。'}).waitFor();
-      assert.deepEqual((await sales.locator('#order-list-rows td.numeric').allTextContents()).slice(0,4),['123','0','0','123']);
+      await sales.waitForFunction(expected=>[...document.querySelectorAll('#order-list-rows td.numeric')].slice(0,4)
+        .map(cell=>cell.textContent).join('|')===expected.join('|'),['123','0','0','123']);
       assert.equal(await order.locator('.detail-table tbody td').nth(7).innerText(),'0 ケース');
       await order.getByLabel('出荷日',{exact:true}).fill(databaseDay);
       await order.getByLabel('着日',{exact:true}).fill('');
