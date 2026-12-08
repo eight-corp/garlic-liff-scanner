@@ -24,14 +24,14 @@ export function deploymentSql({orderSaveOnly=false,includeProductMaster=false,or
     ?[
       schemaSection(source,'-- Preserve case quantities','do $security$'),
       schemaSection(source,'create or replace view orders_private.item_summary','-- Derive the first destination'),
-      schemaSection(source,'create or replace function orders_private.progress_line_value','create or replace function public.orders_list'),
+      schemaSection(source,'create or replace function orders_private.progress_quantity_buckets','create or replace function public.orders_list'),
       save(),
       schemaSection(source,'create or replace function public.orders_progress','create or replace function public.orders_void_shipment'),
     ].join('\n')
     :orderWorkflow
     ?[
       schemaSection(source,'alter table public.orders_orders add column if not exists arrival_date','create table if not exists public.orders_items'),
-      schemaSection(source,'create or replace function public.orders_list','create or replace function public.orders_attachment'),
+      schemaSection(source,'create or replace function orders_private.progress_quantity_buckets','create or replace function public.orders_attachment'),
       save(),
     ].join('\n')
     :orderSaveOnly?save():source.trim().replace(/^begin;\s*/i,'').replace(/commit;$/i,'');
@@ -134,7 +134,7 @@ export function lineCategoriesDeploymentSql(){
 set local lock_timeout='5s';
 ${select('alter table public.orders_orders alter column department','create table if not exists public.orders_items')}
 ${select('create or replace view orders_private.item_summary','create or replace function orders_private.client_destination')}
-${select('create or replace function public.orders_list','create or replace function public.orders_detail')}
+${select('create or replace function orders_private.progress_quantity_buckets','create or replace function public.orders_detail')}
 ${select('create or replace function public.orders_save(','create or replace function orders_private.decide')}
 notify pgrst,'reload schema';
 select 'Order item categories applied' result;
@@ -144,7 +144,7 @@ commit;`;
 export function progressSortingDeploymentSql(){
   return `begin;
 set local lock_timeout='5s';
-${schemaSection(readSchema(),'create or replace function public.orders_list','create or replace function public.orders_detail')}
+${schemaSection(readSchema(),'create or replace function orders_private.progress_quantity_buckets','create or replace function public.orders_detail')}
 commit;
 select 'Progress shipping priority applied' as result,
   position('shipping_priority' in pg_get_functiondef('public.orders_list(text,jsonb)'::regprocedure))>0 as installed;`;
@@ -207,7 +207,15 @@ ${schemaSection(schema,'create or replace function public.orders_ship(','create 
 commit;`;
 }
 
+export function progressQuantitiesDeploymentSql(){
+  const schema=readSchema();
+  return `begin;
+set local lock_timeout='5s';
+${schemaSection(schema,'create or replace function orders_private.progress_quantity_buckets','create or replace function public.orders_detail')}
+commit;`;
+}
+
 if(process.argv[2]){
-  const generate={shipmentReadiness:shipmentReadinessDeploymentSql,dailyShippingStatus:()=>dailyShippingDeploymentSql({reportOnly:true}),dailyShipping:dailyShippingDeploymentSql,packingMethods:packingMethodsDeploymentSql,categoryMaster:categoryMasterDeploymentSql,office:officeDeploymentSql,progress:progressFiltersDeploymentSql,categories:lineCategoriesDeploymentSql,sorting:progressSortingDeploymentSql,shippedTotal:shippedTotalDeploymentSql,inputTabs:()=>deploymentSql({orderSaveOnly:true}),productCategory:()=>deploymentSql({orderSaveOnly:true,includeProductMaster:true}),orderWorkflow:()=>deploymentSql({orderWorkflow:true}),caseCounts:()=>deploymentSql({caseCounts:true}),photoRotation:()=>deploymentSql({photoRotation:true})}[process.argv[3]]||deploymentSql;
+  const generate={progressQuantities:progressQuantitiesDeploymentSql,shipmentReadiness:shipmentReadinessDeploymentSql,dailyShippingStatus:()=>dailyShippingDeploymentSql({reportOnly:true}),dailyShipping:dailyShippingDeploymentSql,packingMethods:packingMethodsDeploymentSql,categoryMaster:categoryMasterDeploymentSql,office:officeDeploymentSql,progress:progressFiltersDeploymentSql,categories:lineCategoriesDeploymentSql,sorting:progressSortingDeploymentSql,shippedTotal:shippedTotalDeploymentSql,inputTabs:()=>deploymentSql({orderSaveOnly:true}),productCategory:()=>deploymentSql({orderSaveOnly:true,includeProductMaster:true}),orderWorkflow:()=>deploymentSql({orderWorkflow:true}),caseCounts:()=>deploymentSql({caseCounts:true}),photoRotation:()=>deploymentSql({photoRotation:true})}[process.argv[3]]||deploymentSql;
   fs.writeFileSync(process.argv[2],generate());
 }

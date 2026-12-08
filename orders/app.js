@@ -33,9 +33,11 @@ const searchColumns=[
   shipmentProgressColumn,['creator_name','登録担当者'],['updated_at','更新日時']
 ];
 const {cancelled:cancelledLabel,...progressStatuses}=statuses;
+const progressQuantityColumns=[['packed_quantity','合計注文数'],['unprepared_quantity','未準備数'],['ready_quantity','出荷準備済み数'],['shipped_quantity','出荷数']];
+const numericListColumns=new Set(['shipment_progress',...progressQuantityColumns.map(([key])=>key)]);
 const progressColumns=[['progress','状態',progressStatuses],...searchColumns.flatMap(column=>
   column===statusColumn||column[0]==='creator_name'?[]:column===shipmentProgressColumn
-    ?[['product_name','商品名'],['packed_quantity','合計数量（個）']]:[column]
+    ?[['product_name','商品名'],...progressQuantityColumns]:[column]
 )];
 let columnMenu=null,columnRefresh=0;
 const state={session:null,boot:null,view:'input',master:'products',masterQuery:'',list:{rows:[],total:0},version:0,load:0,detail:null,draft:null,entryDraft:null,entryDirty:false,entrySaving:false,dirty:false,actionDirty:false,progressDrafts:new Map(),detailNotice:'',syncing:false,filters:{
@@ -81,11 +83,12 @@ function listRows(columns,progress){
     const cells={
       client_name:`<button type="button" class="order-link" data-action="open-order" data-id="${o.id}" aria-label="${esc(o.client_name)}の注文を開く">${esc(o.client_name)}</button>`,
       delivery_name:esc(o.delivery_name),requested_ship_date:date(o.requested_ship_date),progress:badge(o.progress),
-      product_name:progress?lineProductWithPhotos(products.get(o.product_id),esc(o.product_name??'—')):'',packed_quantity:esc(o.packed_quantity??'—'),
+      product_name:progress?lineProductWithPhotos(products.get(o.product_id),esc(o.product_name??'—')):'',
+      ...Object.fromEntries(progressQuantityColumns.map(([key])=>[key,esc(o[key]??'—')])),
       shipment_progress:`${o.shipped_item_count} / ${o.item_count}`,creator_name:esc(o.creator_name),
       updated_at:time(o.updated_at,progress?'Asia/Tokyo':undefined)
     };
-    return `<tr data-order="${o.id}"${startsOrder?' class="order-group-start"':''}>${columns.map(([key])=>`<td${key==='shipment_progress'||key==='packed_quantity'?' class="numeric"':''}>${cells[key]}</td>`).join('')}</tr>`;
+    return `<tr data-order="${o.id}"${startsOrder?' class="order-group-start"':''}>${columns.map(([key])=>`<td${numericListColumns.has(key)?' class="numeric"':''}>${cells[key]}</td>`).join('')}</tr>`;
   }).join('');
 }
 function renderList(){

@@ -213,7 +213,7 @@ try {
       assert.deepEqual(await office.locator('.main-nav button').allTextContents(),['注文入力','進捗一覧','注文検索','商品一覧','取引先一覧','配送業者一覧']);
       await office.getByRole('button',{name:'進捗一覧',exact:true}).click();
       await office.getByRole('heading',{name:'進捗一覧',exact:true}).waitFor();
-      assert.deepEqual(await office.locator('.list-table thead th span').allTextContents(),['状態','取引先','納品先','出荷日','商品名','合計数量（個）','更新日時']);
+      assert.deepEqual(await office.locator('.list-table thead th span').allTextContents(),['状態','取引先','納品先','出荷日','商品名','合計注文数','未準備数','出荷準備済み数','出荷数','更新日時']);
       assert.equal(await office.locator('.list-table tbody td').first().innerText(),'承認待ち');
       assert.equal(await office.locator('.list-table tbody td').nth(5).innerText(),'123');
       assert.equal(await office.locator('.list-table td').first().evaluate(el=>getComputedStyle(el).fontSize),'16px');
@@ -274,7 +274,7 @@ try {
       await ship.getByLabel('伝票番号',{exact:true}).fill('TEST-001');
       await ship.getByRole('button',{name:'出荷を登録',exact:true}).click();
       await order.getByRole('status').filter({hasText:'出荷を登録しました。'}).waitFor();
-      assert.equal(await sales.locator('#order-list-rows td').nth(5).innerText(),'123');
+      assert.deepEqual((await sales.locator('#order-list-rows td.numeric').allTextContents()).slice(0,4),['123','74','0','49']);
       assert.equal(await order.locator('.badge.partial').count(),1);
       assert.equal(await order.locator('.detail-table tbody td').nth(7).innerText(),'6 ケース / 2 個');
       await office.getByText('他の担当者が更新しました',{exact:true}).waitFor({timeout:12000});
@@ -287,7 +287,7 @@ try {
       await ship.getByRole('button',{name:'出荷を登録',exact:true}).click();
       await ship.waitFor({state:'hidden'});
       await order.getByRole('status').filter({hasText:'出荷を登録しました。'}).waitFor();
-      assert.equal(await sales.locator('#order-list-rows td').nth(5).innerText(),'123');
+      assert.deepEqual((await sales.locator('#order-list-rows td.numeric').allTextContents()).slice(0,4),['123','0','0','123']);
       assert.equal(await order.locator('.detail-table tbody td').nth(7).innerText(),'0 ケース');
       await order.getByRole('button',{name:'注文を閉じる',exact:true}).click();
       await sales.getByRole('button',{name:'注文検索',exact:true}).click();

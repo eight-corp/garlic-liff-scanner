@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import fs from 'node:fs'
 import {database,seed} from './database.mjs'
-import {deploymentSql} from './deployment.mjs'
+import {deploymentSql,progressQuantitiesDeploymentSql} from './deployment.mjs'
 
 test('loose pieces are saved, shipped separately and restored by shipment cancellation',async()=>{
   const {db,rpc}=await database()
@@ -16,30 +16,42 @@ test('loose pieces are saved, shipped separately and restored by shipment cancel
     await assert.rejects(save([{...line,loose_quantity:0}]),/数量/)
     let detail=await save([line])
     await db.exec(deploymentSql({caseCounts:true}))
+    await db.exec(progressQuantitiesDeploymentSql())
     assert.equal(Number(detail.items[0].loose_quantity),5)
     const cases={...s.items[0],quantity:2}
     detail=await save([cases],detail.header.revision)
     assert.equal(Number(detail.items[0].loose_quantity),5,'Older clients preserve the loose quantity')
     detail=await save([line],detail.header.revision,true)
-    const list=await rpc('viewer','orders_list',{p_filters:{detail_rows:true}})
+    const getList=(filters={})=>rpc('viewer','orders_list',{p_filters:{detail_rows:true,...filters}})
+    const list=await getList()
+    const amounts=({packed_quantity,unprepared_quantity,ready_quantity,shipped_quantity})=>
+      [packed_quantity,unprepared_quantity,ready_quantity,shipped_quantity]
+    assert.deepEqual(amounts(list.rows[0]),['5','5','0','0'])
     assert.equal(list.rows[0].product_id,s.product.id)
     assert.equal(list.rows[0].packed_quantity,'5','Loose-only lines have an exact total without a pack size')
     const args=()=>({p_order_id:s.orderId,p_revision:detail.header.revision})
     detail=await rpc('office','orders_approve',args())
     detail=await rpc('sales','orders_progress',{...args(),p_item_id:s.itemId,p_status:'ready'})
+    assert.deepEqual(amounts((await getList()).rows[0]),['5','0','5','0'])
     const ship=(loose,shipmentId=crypto.randomUUID())=>rpc('sales','orders_ship',{...args(),p_shipment_id:shipmentId,
       p_data:{shipped_on:'2026-10-25',items:[{item_id:s.itemId,quantity:0,loose_quantity:loose}]}})
     await assert.rejects(ship(6),/未出荷残数/)
     detail=await ship(2)
     assert.equal(detail.header.progress,'partial')
     assert.equal(detail.header.shipped_quantity_total,'2 個')
+    assert.deepEqual(amounts((await getList()).rows[0]),['5','0','3','2'])
+    assert.deepEqual((await getList({facet:'ready_quantity'})).values,['3'])
+    assert.equal((await getList({columns:{shipped_quantity:{include:['2']}}})).total,1)
+    assert.equal((await getList({columns:{unprepared_quantity:{include:['3']}}})).total,0)
     const shipmentId=crypto.randomUUID()
     detail=await ship(3,shipmentId)
     assert.equal(detail.header.progress,'shipped')
     assert.equal(Number(detail.items[0].shipped_loose_quantity),5)
+    assert.deepEqual(amounts((await getList()).rows[0]),['5','0','0','5'])
     detail=await rpc('office','orders_void_shipment',{...args(),p_shipment_id:shipmentId,p_reason:'バラを訂正'})
     assert.equal(detail.header.progress,'partial')
     assert.equal(Number(detail.items[0].shipped_loose_quantity),2)
+    assert.deepEqual(amounts((await getList()).rows[0]),['5','0','3','2'])
   }finally{await db.close()}
 })
 

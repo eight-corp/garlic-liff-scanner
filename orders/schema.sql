@@ -391,6 +391,27 @@ returns text language sql stable set search_path=pg_catalog as $$
     when 'updated_at' then to_char(o.updated_at at time zone 'Asia/Tokyo','YYYY/MM/DD HH24:MI')
   end;
 $$;
+create or replace function orders_private.progress_quantity_buckets(i public.orders_items)
+returns jsonb language sql stable set search_path=pg_catalog as $progress_buckets$
+  select jsonb_object_agg(bucket.key,coalesce(
+    rtrim(to_char(case when bucket.cases=0 then bucket.loose
+      else bucket.cases*line.effective_pack_size+bucket.loose end,'FM999,999,999,999,999,990.999'),'.'),'未設定'))
+  from orders_private.item_summary line
+  cross join lateral (
+    select greatest(line.quantity-line.shipped_quantity,0) cases,
+      greatest(line.loose_quantity-line.shipped_loose_quantity,0) loose
+  ) remaining
+  cross join lateral (values
+    ('unprepared_quantity',case when line.work_status<>'ready' then remaining.cases else 0 end,
+      case when line.work_status<>'ready' then remaining.loose else 0 end),
+    ('ready_quantity',case when line.work_status='ready' then remaining.cases else 0 end,
+      case when line.work_status='ready' then remaining.loose else 0 end),
+    ('shipped_quantity',line.shipped_quantity,line.shipped_loose_quantity)
+  ) bucket(key,cases,loose)
+  where line.id=i.id;
+$progress_buckets$;
+revoke all on function orders_private.progress_quantity_buckets(public.orders_items) from public,anon,authenticated;
+
 create or replace function orders_private.progress_line_value(i public.orders_items,k text)
 returns text language sql stable set search_path=pg_catalog as $$
   select case k
@@ -401,6 +422,7 @@ returns text language sql stable set search_path=pg_catalog as $$
     when 'packed_quantity' then case when i.id is not null then coalesce(
       rtrim(to_char(case when i.quantity=0 then i.loose_quantity
         else i.quantity*orders_private.effective_pack_size(i)+i.loose_quantity end,'FM999,999,999,999,999,990.999'),'.'),'未設定') end
+    else orders_private.progress_quantity_buckets(i)->>k
   end;
 $$;
 revoke all on function orders_private.progress_line_value(public.orders_items,text) from public,anon,authenticated;
@@ -416,7 +438,7 @@ declare v_result jsonb; v_offset integer:=greatest(0,coalesce((p_filters->>'offs
   v_term text:=lower(normalize(btrim(left(coalesce(p_filters->>'facet_text',''),160)),NFKC));
 begin
   perform orders_private.require_user(p_worker_id);
-  if v_facet in ('product_name','order_quantity','packed_quantity') then
+  if v_facet in ('product_name','order_quantity','packed_quantity','unprepared_quantity','ready_quantity','shipped_quantity') then
     select jsonb_build_object('values',coalesce(jsonb_agg(candidate order by candidate),'[]')) into v_result
       from (select distinct v.candidate from public.orders_items i
         cross join lateral (select orders_private.progress_line_value(i,v_facet) candidate) v
@@ -453,7 +475,7 @@ begin
         select 1 from jsonb_each(v_columns) f where not exists (
           select 1 from unnest(case
             when f.key='department' then o.departments
-            when f.key in ('product_name','order_quantity','packed_quantity') then array[orders_private.progress_line_value(i,f.key)]
+            when f.key in ('product_name','order_quantity','packed_quantity','unprepared_quantity','ready_quantity','shipped_quantity') then array[orders_private.progress_line_value(i,f.key)]
             else array[orders_private.progress_column_value(o,f.key)] end) v(candidate)
           where position(lower(normalize(btrim(left(coalesce(f.value->>'text',''),160)),NFKC)) in lower(normalize(v.candidate,NFKC)))>0
             and (jsonb_typeof(f.value->'include') is distinct from 'array' or f.value->'include' ? v.candidate)
@@ -469,11 +491,12 @@ begin
   )
   select jsonb_build_object('total',(select count(*) from filtered),'rows',coalesce(
     (select jsonb_agg(
-      (to_jsonb(p)-array['sort_ship_date','sort_quantity','line_position','line_id','line_product_id','product_name','order_quantity','packed_quantity'])||
+      (to_jsonb(p)-array['sort_ship_date','sort_quantity','line_position','line_id','line_product_id','product_name','order_quantity','packed_quantity','unprepared_quantity','ready_quantity','shipped_quantity'])||
       case when v_detail_rows then jsonb_build_object('line_id',p.line_id,'product_id',p.line_product_id,'product_name',p.product_name,
-        'order_quantity',p.order_quantity,'packed_quantity',p.packed_quantity) else '{}' end
+        'order_quantity',p.order_quantity,'packed_quantity',p.packed_quantity)
+        ||coalesce(orders_private.progress_quantity_buckets(line),'{}'::jsonb) else '{}' end
       order by p.sort_ship_date asc nulls last,p.sort_quantity desc nulls last,p.order_no desc,p.line_position,p.line_id)
-      from page p),'[]')) into v_result;
+      from page p left join public.orders_items line on line.id=p.line_id),'[]')) into v_result;
   return v_result;
 end; $$;
 create or replace function public.orders_detail(p_worker_id text,p_order_id uuid)
