@@ -1006,7 +1006,13 @@ try {
       const daily=office.getByRole('dialog',{name:'出荷集計',exact:true});
       await daily.getByRole('row').filter({hasText:'黒にんにく 合計'}).getByText('1 kg',{exact:true}).first().waitFor();
       await daily.getByRole('row').filter({hasText:'乾燥にんにく 合計'}).getByText('123 kg',{exact:true}).first().waitFor();
-      assert.equal(await daily.locator('.daily-shipping-table').count(),3);
+      const reportTables=daily.locator('.daily-shipping-table');
+      assert.equal(await reportTables.count(),3);
+      assert.deepEqual(await reportTables.evaluateAll(tables=>tables.map(table=>
+        [...table.rows].every(row=>[...row.cells].slice(1).every(cell=>{
+          const style=getComputedStyle(cell);
+          return style.borderInlineStartWidth==='1px'&&style.borderInlineStartStyle==='solid';
+        })))),[true,true,true]);
       const statusTable=daily.locator('.daily-status-counts');
       for(const status of ['承認待ち','未着手','差戻し']){
         assert.equal(await statusTable.getByRole('columnheader',{name:status,exact:true}).count(),1);

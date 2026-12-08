@@ -166,6 +166,7 @@ img[data-rotation="270"] { rotate: 270deg; }
 .daily-shipping-total { background: #edf4ef; font-weight: 700; }
 .daily-shipping-table .daily-shipping-total th { background: #edf4ef; }
 .daily-shipping-table th,.daily-shipping-table td { vertical-align: top; }
+.daily-shipping-table tr > * + * { border-inline-start: 1px solid #b1c1b7; }
 .daily-shipping-missing { margin-top: 2px; display: block; color: #925000; font-size: 12px; white-space: nowrap; }
 .dispatch-conversion { min-width: 0; border: 1px solid var(--line); border-radius: 4px; }
 .dispatch-conversion p { margin: 0 0 8px; }
