@@ -72,6 +72,7 @@ try {
       assert.deepEqual(await sales.locator('.main-nav [aria-current=page]').allTextContents(),['配送業者一覧']);
       await sales.getByRole('button',{name:'注文入力',exact:true}).click();
       assert.equal(await entry.locator('[name=ordered_on], [name=carrier_id]').count(),0);
+      assert.ok(await entry.locator('.draft-table th').evaluateAll(headers=>headers.every(th=>getComputedStyle(th).textAlign==='center')));
       assert.deepEqual(await entry.locator('.draft-table th').allTextContents(),['カテゴリ','品名','注文ケース数','バラ（個）','入数（個）','合計数量（個）','']);
       assert.equal(await entry.locator('.form-grid').getByLabel('カテゴリ',{exact:true}).count(),0);
       assert.equal(await entry.locator('[data-pack-total]').innerText(),'—');
@@ -215,6 +216,7 @@ try {
       assert.deepEqual(await office.locator('.main-nav button').allTextContents(),['注文入力','進捗一覧','注文検索','商品一覧','取引先一覧','配送業者一覧']);
       await office.getByRole('button',{name:'進捗一覧',exact:true}).click();
       await office.getByRole('heading',{name:'進捗一覧',exact:true}).waitFor();
+      await assertCenteredFilterHeadings(office.locator('#progress-column-table'));
       assert.deepEqual(await office.locator('.list-table thead th span').allTextContents(),['状態','取引先','納品先','出荷日','商品名','合計注文数','未準備数','出荷準備済み数','出荷数','更新日時']);
       assert.equal(await office.locator('.list-table tbody td').first().innerText(),'承認待ち');
       assert.equal(await office.locator('.list-table tbody td').nth(5).innerText(),'123');
@@ -355,6 +357,7 @@ try {
       await admin.locator('#action-dialog').getByRole('button',{name:'取消',exact:true}).click();
       await admin.getByRole('button',{name:'商品一覧',exact:true}).click();
       const productTable=admin.locator('#product-column-table');
+      await assertCenteredFilterHeadings(productTable);
       const visibleProducts=productTable.locator('tbody tr:visible');
       const totalProducts=await visibleProducts.count();
       assert.equal(await productTable.getByRole('button',{name:/を絞り込む$/}).count(),9);
@@ -756,6 +759,7 @@ try {
       assert.equal(importedClient.deliveries[0].name,'早見表の取引先');
       assert.equal(importedClient.product_packing[importedClient.product_ids[0]].shipping_instructions,'福山通運（午前指定）');
       const clientTable=admin.locator('#client-column-table');
+      await assertCenteredFilterHeadings(clientTable);
       const visibleClients=clientTable.locator('tbody tr:visible');
       const totalClients=await visibleClients.count();
       assert.equal(await clientTable.getByRole('button',{name:/を絞り込む$/}).count(),5);
@@ -1027,6 +1031,7 @@ try {
       await daily.getByRole('row').filter({hasText:'乾燥にんにく 合計'}).getByText('123 kg',{exact:true}).first().waitFor();
       const reportTables=daily.locator('.daily-shipping-table');
       assert.equal(await reportTables.count(),3);
+      assert.ok(await reportTables.locator('thead th').evaluateAll(headers=>headers.every(th=>getComputedStyle(th).textAlign==='center')));
       assert.deepEqual(await reportTables.evaluateAll(tables=>tables.map(table=>
         [...table.rows].every(row=>[...row.cells].slice(1).every(cell=>{
           const style=getComputedStyle(cell);
@@ -1044,6 +1049,18 @@ try {
     }catch(error){console.error('Page errors:',errors);for(const c of contexts)for(const page of c.pages())console.error((await page.locator('body').innerText()).slice(-6000));throw error;}finally {for(const c of contexts)await c.close();await db.close();}
   }
 }finally {await browser.close();}
+
+async function assertCenteredFilterHeadings(table){
+  const headings=table.locator('.progress-column-heading');
+  assert.ok(await headings.count()>0);
+  assert.ok(await headings.evaluateAll(rows=>rows.every(row=>{
+    const [label,button]=row.children;
+    const text=label.getBoundingClientRect();
+    return getComputedStyle(label).textAlign==='center'&&
+      Math.abs(text.left-row.getBoundingClientRect().left)<1&&
+      Math.abs(text.right-button.getBoundingClientRect().left)<1;
+  })));
+}
 
 async function assertSearchList(page){
   const filter=page.locator('#filter-form');
