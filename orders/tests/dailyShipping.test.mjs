@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {summarizeDailyShipping} from '../daily-shipping.js';
+import {database,seed} from './database.mjs';
+import {dailyShippingDeploymentSql} from './deployment.mjs';
+
+test('daily shipping totals use retail packs, nested nets and explicit conversions',()=>{
+  const line={category:'dry',status:'ready',specification:'',case_format:'',cases:1,loose:0,pack_size:10};
+  const report=summarizeDailyShipping([
+    {...line,name:'にんにく2Lサイズ 1玉',case_format:'12P×10ネット',cases:2,loose:1},
+    {...line,name:'にんにく2Lサイズ',case_format:'1kg×10ネット'},
+    {...line,name:'にんにくA品 Lサイズ',bulbs_per_unit:5,grams_per_unit:150,status:'working'},
+    {...line,name:'黒の極 160g3パックセット 化粧箱',category:'black',pack_size:8,status:'pending'},
+    {...line,name:'極黒 500g',category:'black',pack_size:12,loose:2,status:'pending'},
+    {...line,name:'極黒 500g',category:'black',pack_size:null,status:'shipped'},
+    {...line,name:'取消',status:'cancelled'},
+  ]);
+  assert.deepEqual(report.statuses,['pending','working','ready','shipped']);
+  assert.equal(report.categories.black.total.statuses.pending.grams,10840);
+  assert.equal(report.categories.black.total.total.missingWeight,1);
+  assert.deepEqual(report.categories.dry.rows.find(row=>row.label==='2L').total,
+    {lines:2,grams:10000,bulbs:252,missingWeight:1,missingBulbs:1});
+  assert.deepEqual(report.categories.dry.rows.find(row=>row.label==='A品 L').total,
+    {lines:1,grams:1500,bulbs:50,missingWeight:0,missingBulbs:0});
+});
+
+test('daily shipping accepts thousands separators and leaves weight ranges unset',()=>{
+  const line={category:'dry',status:'ready',cases:1,loose:0,pack_size:2};
+  const report=summarizeDailyShipping([
+    {...line,specification:'2L',name:'にんにく 1,200g'},
+    {...line,specification:'M',name:'にんにく 100～120g 2～3玉'},
+  ]);
+  const rows=report.categories.dry.rows;
+  assert.equal(rows.find(row=>row.label==='2L').total.grams,2400);
+  assert.equal(rows.find(row=>row.label==='M').total.missingWeight,1);
+  assert.equal(rows.find(row=>row.label==='M').total.missingBulbs,1);
+});
+
+test('daily shipping reads all scheduled lines with order progress and saved pack counts',async()=>{
+  const {db,rpc}=await database();
+  try{
+    const s=await seed(rpc,{linkBlack:true});
+    await db.exec(dailyShippingDeploymentSql());
+    const {day,next_day}= (await db.query("select ((now() at time zone 'Asia/Tokyo')::date)::text as day, ((now() at time zone 'Asia/Tokyo')::date+1)::text next_day")).rows[0];
+    const saveProduct=(product,fields)=>rpc('admin','orders_save_master',{p_kind:'products',p_id:product.id,p_revision:product.revision,p_data:{...product,...fields}});
+    const boot=await saveProduct(s.product,{pack_size:10,dispatch_grams_per_unit:'120.125',dispatch_bulbs_per_unit:12});
+    const product=boot.products.find(row=>row.id===s.product.id);
+    const order=(shipDate,items,p_submit=false)=>rpc('sales','orders_save',{
+      p_order_id:crypto.randomUUID(),p_revision:0,p_header:{...s.header,requested_ship_date:shipDate},
+      p_items:items.map(item=>({...item,id:crypto.randomUUID()})),p_submit,
+    });
+    await order(day,[{product_id:product.id,quantity:2,loose_quantity:1}],true);
+    await order(day,[{product_id:s.black.id,quantity:0,loose_quantity:5}]);
+    await order(next_day,[{product_id:s.black.id,quantity:0,loose_quantity:99}]);
+    const cancelled=await order(day,[{product_id:s.black.id,quantity:0,loose_quantity:30}],true);
+    await rpc('office','orders_decide',{p_order_id:cancelled.header.id,p_revision:cancelled.header.revision,p_action:'cancel',p_reason:'テスト'});
+    await saveProduct(product,{pack_size:20});
+    await assert.rejects(rpc('outsider','orders_daily_shipping'),/権限/);
+    const daily=await rpc('viewer','orders_daily_shipping');
+    assert.equal(daily.day,day);
+    assert.equal(daily.lines.length,2);
+    const dry=daily.lines.find(line=>line.category==='dry');
+    assert.equal(dry.status,'pending');
+    assert.equal(dry.pack_size,10);
+    assert.equal(dry.grams_per_unit,120.125);
+    const totals=summarizeDailyShipping(daily.lines);
+    assert.equal(totals.categories.dry.total.total.bulbs,252);
+    assert.equal(totals.categories.black.total.statuses.draft.grams,1000);
+  }finally{await db.close();}
+});

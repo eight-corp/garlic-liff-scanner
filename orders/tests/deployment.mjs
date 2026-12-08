@@ -7,6 +7,8 @@ function schemaSection(schema,start,end){
   return schema.slice(from,to).trim();
 }
 
+const dailyConversionSchema=schema=>schemaSection(schema,'-- Product conversion for daily shipping totals.','-- End product conversion.');
+
 export function deploymentSql({orderSaveOnly=false,includeProductMaster=false,orderWorkflow=false,caseCounts=false,photoRotation=false}={}){
   const source=readSchema();
   const save=()=>schemaSection(source,'create or replace function public.orders_save(','create or replace function orders_private.decide');
@@ -53,7 +55,7 @@ begin
   end loop;
 end; $guard$;
 ${schema}
-${orderSaveOnly&&includeProductMaster?schemaSection(source,'create or replace function orders_private.save_master(','create or replace function orders_private.decode_product_photo'):''}
+${orderSaveOnly&&includeProductMaster?[dailyConversionSchema(source),schemaSection(source,'create or replace function orders_private.save_master(','create or replace function orders_private.decode_product_photo')].join('\n'):''}
 do $verify$
 declare r record; n bigint; h text; filter_sql text;
 begin
@@ -165,6 +167,7 @@ export function categoryMasterDeploymentSql(){
   return `begin;
 set local lock_timeout='5s';
 set local statement_timeout='60s';
+${dailyConversionSchema(schema)}
 ${select('-- Product category master','create table if not exists public.orders_products')}
 ${select('-- Keep category IDs stable','alter table public.orders_products add column if not exists photo_edition')}
 ${select('create or replace function public.orders_bootstrap','create or replace function orders_private.progress_column_value')}
@@ -178,13 +181,25 @@ export function packingMethodsDeploymentSql(){
   const schema=readSchema();
   return `begin;
 set local lock_timeout='5s';
+${dailyConversionSchema(schema)}
 ${schemaSection(schema,'-- A single case can be sent as its own parcel.','alter table public.orders_products\n  add column if not exists case_format')}
 ${schemaSection(schema,'create or replace function orders_private.save_master(','create or replace function orders_private.decode_product_photo')}
 notify pgrst,'reload schema';
 commit;`;
 }
 
+export function dailyShippingDeploymentSql(){
+  const schema=readSchema();
+  return `begin;
+set local lock_timeout='5s';
+${dailyConversionSchema(schema)}
+${schemaSection(schema,'create or replace function orders_private.save_master(','create or replace function orders_private.decode_product_photo')}
+${schemaSection(schema,'create or replace function public.orders_daily_shipping','do $permissions$')}
+notify pgrst,'reload schema';
+commit;`;
+}
+
 if(process.argv[2]){
-  const generate={packingMethods:packingMethodsDeploymentSql,categoryMaster:categoryMasterDeploymentSql,office:officeDeploymentSql,progress:progressFiltersDeploymentSql,categories:lineCategoriesDeploymentSql,sorting:progressSortingDeploymentSql,shippedTotal:shippedTotalDeploymentSql,inputTabs:()=>deploymentSql({orderSaveOnly:true}),productCategory:()=>deploymentSql({orderSaveOnly:true,includeProductMaster:true}),orderWorkflow:()=>deploymentSql({orderWorkflow:true}),caseCounts:()=>deploymentSql({caseCounts:true}),photoRotation:()=>deploymentSql({photoRotation:true})}[process.argv[3]]||deploymentSql;
+  const generate={dailyShipping:dailyShippingDeploymentSql,packingMethods:packingMethodsDeploymentSql,categoryMaster:categoryMasterDeploymentSql,office:officeDeploymentSql,progress:progressFiltersDeploymentSql,categories:lineCategoriesDeploymentSql,sorting:progressSortingDeploymentSql,shippedTotal:shippedTotalDeploymentSql,inputTabs:()=>deploymentSql({orderSaveOnly:true}),productCategory:()=>deploymentSql({orderSaveOnly:true,includeProductMaster:true}),orderWorkflow:()=>deploymentSql({orderWorkflow:true}),caseCounts:()=>deploymentSql({caseCounts:true}),photoRotation:()=>deploymentSql({photoRotation:true})}[process.argv[3]]||deploymentSql;
   fs.writeFileSync(process.argv[2],generate());
 }

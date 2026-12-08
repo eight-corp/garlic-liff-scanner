@@ -73,6 +73,11 @@ alter table public.orders_products
   add column if not exists case_format text not null default '' check(length(case_format)<=200),
   add column if not exists packing_limits jsonb not null default '{}' check(jsonb_typeof(packing_limits)='object'),
   add column if not exists archived_at timestamptz;
+-- Product conversion for daily shipping totals.
+alter table public.orders_products
+  add column if not exists dispatch_grams_per_unit numeric(10,3) check(dispatch_grams_per_unit>0),
+  add column if not exists dispatch_bulbs_per_unit integer check(dispatch_bulbs_per_unit between 1 and 999999);
+-- End product conversion.
 -- Keep category IDs stable for existing products.
 alter table public.orders_products drop constraint if exists orders_products_department_check;
 do $category_fk$
@@ -767,6 +772,7 @@ declare v_id uuid:=coalesce(p_id,gen_random_uuid()); v_exists boolean; v_revisio
   v_carrier uuid; v_products uuid[]; v_postal text; v_text text;
   v_link jsonb; v_product_id uuid;
   v_delivery_ids uuid[]:='{}'; v_delivery_id uuid; v_delivery jsonb; v_position integer:=0;
+  v_grams numeric(10,3); v_bulbs integer;
   v_duplicates integer; v_warnings jsonb:='[]'; v_limit integer; v_method text; v_format text;
 begin
   perform pg_advisory_xact_lock(20261121,1);
@@ -817,11 +823,22 @@ begin
     end if;
     v_format:=coalesce(p_data->>'case_format',r.case_format,'');
     if length(v_format)>200 then raise exception '1ケースの荷姿は200文字以内です。'; end if;
-    insert into public.orders_products(id,code,name,specification,department,unit,pack_size,case_pack_size,band_box_count,notes,active,case_format,parcel_case_limit,packing_method)
-      values(v_id,v_code,v_name,left(coalesce(p_data->>'specification',''),200),p_data->>'department',v_unit,v_pack,v_case,v_band,v_notes,coalesce((p_data->>'active')::boolean,true),v_format,v_limit,v_method)
+    v_text:=nullif(btrim(p_data->>'dispatch_grams_per_unit'),'');
+    if v_text is not null and (v_text!~'^[0-9]{1,7}(\.[0-9]{1,3})?$' or v_text::numeric<=0) then
+      raise exception '集計用重量は0より大きい数値（g、小数3桁まで）で入力してください。';
+    end if;
+    v_grams:=case when p_data?'dispatch_grams_per_unit' then v_text::numeric else r.dispatch_grams_per_unit end;
+    v_text:=nullif(btrim(p_data->>'dispatch_bulbs_per_unit'),'');
+    if v_text is not null and (v_text!~'^[0-9]{1,6}$' or v_text::numeric<=0) then
+      raise exception '集計用玉数は1～999999の整数で入力してください。';
+    end if;
+    v_bulbs:=case when p_data?'dispatch_bulbs_per_unit' then v_text::integer else r.dispatch_bulbs_per_unit end;
+    insert into public.orders_products(id,code,name,specification,department,unit,pack_size,case_pack_size,band_box_count,notes,active,case_format,parcel_case_limit,packing_method,dispatch_grams_per_unit,dispatch_bulbs_per_unit)
+      values(v_id,v_code,v_name,left(coalesce(p_data->>'specification',''),200),p_data->>'department',v_unit,v_pack,v_case,v_band,v_notes,coalesce((p_data->>'active')::boolean,true),v_format,v_limit,v_method,v_grams,v_bulbs)
       on conflict(id) do update set code=excluded.code,name=excluded.name,specification=excluded.specification,department=excluded.department,unit=excluded.unit,
         pack_size=excluded.pack_size,case_pack_size=excluded.case_pack_size,band_box_count=excluded.band_box_count,notes=excluded.notes,active=excluded.active,
         case_format=excluded.case_format,parcel_case_limit=excluded.parcel_case_limit,packing_method=excluded.packing_method,
+        dispatch_grams_per_unit=excluded.dispatch_grams_per_unit,dispatch_bulbs_per_unit=excluded.dispatch_bulbs_per_unit,
         revision=orders_products.revision+1,updated_at=now();
   elsif p_kind='clients' then
     select * into c from public.orders_clients where id=v_id;
@@ -1302,6 +1319,28 @@ begin
 end; $$;
 revoke all on function public.orders_product_photo_two(text,uuid) from public,anon,authenticated;
 grant execute on function public.orders_product_photo_two(text,uuid) to anon,authenticated;
+
+create or replace function public.orders_daily_shipping(p_worker_id text)
+returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $daily_shipping$
+declare v_day date:=(now() at time zone 'Asia/Tokyo')::date;
+begin
+  perform orders_private.require_user(p_worker_id);
+  return jsonb_build_object('day',v_day,'unclassified_count',(
+    select count(*) from public.orders_orders o join public.orders_items i on i.order_id=o.id
+    join public.orders_products p on p.id=i.product_id
+    where o.requested_ship_date=v_day and o.status<>'cancelled' and p.department='unclassified'
+  ),'lines',coalesce((
+    select jsonb_agg(jsonb_build_object('status',o.progress,'category',p.department,
+      'name',i.product_name,'specification',i.specification,'case_format',p.case_format,
+      'cases',i.quantity,'loose',i.loose_quantity,'pack_size',orders_private.effective_pack_size(i),
+      'grams_per_unit',p.dispatch_grams_per_unit,'bulbs_per_unit',p.dispatch_bulbs_per_unit))
+    from orders_private.order_summary o join public.orders_items i on i.order_id=o.id
+    join public.orders_products p on p.id=i.product_id
+    where o.requested_ship_date=v_day and o.status<>'cancelled' and p.department in ('black','dry')
+  ),'[]'::jsonb));
+end; $daily_shipping$;
+revoke all on function public.orders_daily_shipping(text) from public,anon,authenticated;
+grant execute on function public.orders_daily_shipping(text) to anon,authenticated;
 
 do $permissions$
 declare r record;

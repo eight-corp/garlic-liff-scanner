@@ -159,3 +159,14 @@ img[data-rotation="270"] { rotate: 270deg; }
 .packing-thumb img { display: block; width: 56px; height: 56px; object-fit: contain; }
 
 .progress-cell .row label { flex: 1; }
+
+#action-dialog:has(.daily-shipping-table) { width: min(1240px, calc(100% - 16px)); }
+.daily-shipping-section { margin-top: 18px; }
+.daily-shipping-section h3 { margin-bottom: 6px; }
+.daily-shipping-table tbody th { background: #fff; }
+.daily-shipping-total { background: #edf4ef; font-weight: 700; }
+.daily-shipping-table .daily-shipping-total th { background: #edf4ef; }
+.daily-shipping-table th,.daily-shipping-table td { vertical-align: top; }
+.daily-shipping-missing { margin-top: 2px; display: block; color: #925000; font-size: 12px; white-space: nowrap; }
+.dispatch-conversion { min-width: 0; border: 1px solid var(--line); border-radius: 4px; }
+.dispatch-conversion p { margin: 0 0 8px; }

@@ -1,3 +1,4 @@
+import {summarizeDailyShipping} from './daily-shipping.js?v=20261208';
 import {departments,statuses,workStatuses,eventNames,esc,number,remaining,remainingLoose,orderNumber,today,date,time,orderAmounts,matchesOrderChoice,packedQuantity,formatPackedQuantity,productNameKey,productTextKey} from './model.js?v=20261204-order-case-counts';
 
 const auth=window.BusinessAuth;
@@ -91,7 +92,7 @@ function renderList(){
   if(!progress||!$('progress-column-table')){
     unobserveProductPhotos($('view'));
     $('view').innerHTML=`<div class="page-heading"><div><h2>${progress?'進捗一覧':'過去注文検索'}</h2><div id="order-list-count" class="muted"></div></div>
-      ${progress?button('clear-filters','絞り込み解除','reset'):''}</div>
+      ${progress?`<div class="row">${button('daily-shipping','当日出荷集計','package')}${button('clear-filters','絞り込み解除','reset')}</div>`:''}</div>
     ${progress?'':filterForm()}<div class="table-wrap"><table class="list-table" ${progress?'id="progress-column-table"':''}><thead><tr>
       ${columns.map(([key,label])=>progress?`<th scope="col"><div class="progress-column-heading"><span>${label}</span><button type="button" class="column-filter-toggle" data-action="column-filter" data-column="${key}" aria-expanded="false" aria-controls="progress-column-menu" title="${label}を絞り込む" aria-label="${label}を絞り込む">${icon('filter')}</button></div></th>`:`<th>${label}</th>`).join('')}
     </tr></thead><tbody id="order-list-rows"></tbody></table><div id="order-list-empty" class="empty" hidden>該当する注文はありません</div></div>
@@ -898,7 +899,13 @@ function masterDialog(id,kind=state.master){
   let fields,deleteButton='';
   if(kind==='products'){
     const photos=productPhotoThumbnails(record,productPhotoSlots(record),'master-edit-photo');
-    fields=productFields(record)+`${photos?`<div class="full master-edit-photos" role="group" aria-label="登録済みの商品写真">${photos}</div>`:''}
+    const conversion=`<fieldset class="full dispatch-conversion"><legend>出荷集計の換算</legend>
+      <p class="muted">入数やバラで数える1個あたりの換算値です。空欄のときは商品名・規格・荷姿から判定します。</p>
+      <div class="form-grid">
+        ${field('集計用重量（g／個）','dispatch_grams_per_unit',record.dispatch_grams_per_unit??'','text','inputmode="decimal" maxlength="11"')}
+        ${field('集計用玉数（玉／個）','dispatch_bulbs_per_unit',record.dispatch_bulbs_per_unit??'','text','inputmode="numeric" maxlength="6"')}
+      </div></fieldset>`;
+    fields=productFields(record)+conversion+`${photos?`<div class="full master-edit-photos" role="group" aria-label="登録済みの商品写真">${photos}</div>`:''}
       <label class="full">${record.has_photo?'商品写真を差し替え':'商品写真を追加'}<input type="file" name="photo" accept="image/*"></label>
       <label class="full">${record.has_photo_2?'商品写真2を差し替え':'商品写真2を追加'}<input type="file" name="photo_2" accept="image/*"></label>`;
     if(id&&!clientProductReturn){
@@ -931,6 +938,35 @@ function masterDialog(id,kind=state.master){
   actionDialog(masterNames[kind]+'・'+(id?'編集':'追加'),`<form id="master-form" data-kind="${kind}" data-id="${record.id}" data-revision="${record.revision}" novalidate>${clientProductReturn?'<p class="muted shared-product-note">変更は、この商品を使うすべての取引先に反映されます。</p>':''}<div class="form-grid">${fields}<label class="check"><input name="active" type="checkbox" ${record.active?'checked':''}>有効</label></div><div class="dialog-actions">${deleteButton}${button('close-action',clientProductReturn?'取引先に戻る':'取消',clientProductReturn?'left':'close')}<button class="primary" type="submit">${icon('save')}保存</button></div></form>`);
   updateJanWarning($('master-form'));
   if(kind!=='carriers')observeProductPhotos($('action-body'));
+}
+
+function dailyShippingCell(cell,showBulbs){
+  if(!cell)return '<td class="numeric muted">—</td>';
+  const metric=(value,missing,unit)=>`<div>${missing===cell.lines?'—':number(value)+' '+unit}
+    ${missing?`<small class="daily-shipping-missing">${unit}換算未設定 ${number(missing)}明細</small>`:''}</div>`;
+  return `<td class="numeric">${metric(cell.grams/1000,cell.missingWeight,'kg')}
+    ${showBulbs?metric(cell.bulbs,cell.missingBulbs,'玉'):''}</td>`;
+}
+async function openDailyShipping(){
+  await busy($('view'),async()=>{
+    const data=await rpc('orders_daily_shipping');
+    if(state.view!=='progress')return;
+    const report=summarizeDailyShipping(data.lines);
+    const groups=Object.entries(report.categories).map(([category,group])=>{
+      const name=categoryName(category)??departments[category];
+      const showBulbs=category==='dry';
+      const row=(record,isTotal=false)=>`<tr${isTotal?' class="daily-shipping-total"':''}><th scope="row">${esc(isTotal?name+' 合計':record.label)}</th>
+        ${report.statuses.map(status=>dailyShippingCell(record.statuses[status],showBulbs)).join('')}${dailyShippingCell(record.total,showBulbs)}</tr>`;
+      return `<section class="daily-shipping-section"><h3>${esc(name)}</h3>${group.rows.length?`<div class="table-wrap"><table class="daily-shipping-table"><thead><tr>
+        <th scope="col">規格</th>${report.statuses.map(status=>`<th scope="col">${statuses[status]}</th>`).join('')}<th scope="col">合計</th>
+        </tr></thead><tbody>${row(group.total,true)}${group.rows.map(record=>row(record)).join('')}</tbody></table></div>`:
+        '<p class="muted">対象の明細はありません。</p>'}</section>`;
+    }).join('');
+    actionDialog('当日出荷集計',`<p><strong>${date(data.day)}</strong> 出荷予定</p>
+      <p class="muted">現在の注文ステータスごとに注文数量を集計します。換算未設定の明細は数量の合計に含まれません。</p>
+      ${data.unclassified_count?`<p class="daily-shipping-missing">未分類の商品が ${number(data.unclassified_count)}明細あります。</p>`:''}
+      ${groups}<div class="dialog-actions">${button('close-action','閉じる','close')}</div>`);
+  });
 }
 
 function readClientProductPacking(row){
@@ -989,6 +1025,7 @@ document.addEventListener('click',async event=>{
   }
   const control=event.target.closest('[data-action]');const action=control?.dataset.action;
   if(!action){const row=event.target.closest('tr[data-order]');if(row)void openOrder(row.dataset.order);return;}
+  if(action==='daily-shipping'){await openDailyShipping();return;}
   if(action==='dismiss-notice'){notice('');return;}
   if(action==='clear-entry'){if(state.entryDirty&&!confirm('入力中の内容をクリアしますか？'))return;state.entryDraft=newDraft();state.entryDirty=false;renderInput();return;}
   if(action==='open-order'){void openOrder(control.dataset.id);return;}
@@ -1292,6 +1329,7 @@ document.addEventListener('submit',async event=>{
     const {photo,photo_2:photoTwo,...data}=Object.fromEntries(values);
     data.active=form.elements.active.checked;
     if(kind==='products'){
+      for(const key of ['dispatch_grams_per_unit','dispatch_bulbs_per_unit'])data[key]=data[key].normalize('NFKC').trim();
       data.pack_size=data.pack_size.normalize('NFKC').trim();
       data.parcel_case_limit=data.parcel_case_limit.normalize('NFKC').trim();
     }

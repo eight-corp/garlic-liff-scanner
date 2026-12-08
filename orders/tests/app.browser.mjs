@@ -470,7 +470,7 @@ try {
       await admin.getByRole('button',{name:'追加',exact:true}).click();
       const master=admin.locator('#action-dialog');
       assert.equal(await master.getByLabel('JANコード',{exact:true}).getAttribute('required'),null);
-      assert.deepEqual(await master.locator('#master-form .form-grid > label').evaluateAll(labels=>labels.map(label=>label.firstChild.textContent.trim())),['カテゴリ','商品名','規格','入数','1個口にまとめるケース数','まとめ方','JANコード','備考','商品写真を追加','商品写真2を追加','']);
+      assert.deepEqual(await master.locator('#master-form .form-grid > label').evaluateAll(labels=>labels.map(label=>label.firstChild.textContent.trim())),['カテゴリ','商品名','規格','入数','1個口にまとめるケース数','まとめ方','JANコード','備考','集計用重量（g／個）','集計用玉数（玉／個）','商品写真を追加','商品写真2を追加','']);
       await master.getByLabel('JANコード',{exact:true}).fill('0490123456789');await master.getByLabel('商品名',{exact:true}).fill('にんにくペースト');
       await master.getByLabel('カテゴリ',{exact:true}).selectOption('processed');await master.getByLabel('備考',{exact:true}).fill('試験用の備考');
       await master.getByLabel('入数',{exact:true}).fill('１２');
@@ -912,6 +912,16 @@ try {
       await cancelledRow.waitFor({state:'hidden'});
       if(artifacts)await admin.screenshot({path:path.join(artifacts,`orders-master-${width}.png`)});
       for(const page of [sales,admin])assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'Only tables, not the whole page, scroll horizontally');
+      await rpc('sales','orders_save',{p_order_id:crypto.randomUUID(),p_revision:0,
+        p_header:{...s.header,requested_ship_date:databaseDay},
+        p_items:[{id:crypto.randomUUID(),product_id:s.black.id,quantity:0,loose_quantity:5}]});
+      await office.getByRole('button',{name:'当日出荷集計',exact:true}).click();
+      const daily=office.getByRole('dialog',{name:'当日出荷集計',exact:true});
+      await daily.getByText(databaseDay.replaceAll('-','/'),{exact:true}).waitFor();
+      await daily.getByRole('row').filter({hasText:'黒にんにく 合計'}).getByText('1 kg',{exact:true}).first().waitFor();
+      await daily.getByRole('row').filter({hasText:'乾燥にんにく 合計'}).getByText('123 kg',{exact:true}).first().waitFor();
+      assert.equal(await daily.locator('.daily-shipping-table').count(),2);
+      await daily.getByRole('button',{name:'閉じる',exact:true}).click();
       assert.deepEqual(errors,[]);
       console.log(`PASS ${width}px: create, common permissions, approval, live peer updates, progress, partial shipments, search, viewer safety and product master`);
     }catch(error){console.error('Page errors:',errors);for(const c of contexts)for(const page of c.pages())console.error((await page.locator('body').innerText()).slice(-6000));throw error;}finally {for(const c of contexts)await c.close();await db.close();}
