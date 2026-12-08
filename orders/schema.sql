@@ -266,6 +266,7 @@ select o.id,o.order_no,coalesce(categories.department_ids[1],o.department) depar
     when not exists(select 1 from orders_private.item_summary i where i.order_id=o.id and (i.shipped_quantity<i.quantity or i.shipped_loose_quantity<i.loose_quantity)) then 'shipped'
     when exists(select 1 from orders_private.item_summary i where i.order_id=o.id and (i.shipped_quantity>0 or i.shipped_loose_quantity>0)) then 'partial'
     when not exists(select 1 from public.orders_items i where i.order_id=o.id and i.work_status<>'ready') then 'ready'
+    when exists(select 1 from public.orders_items i where i.order_id=o.id and i.work_status='ready') then 'partly_ready'
     when exists(select 1 from public.orders_items i where i.order_id=o.id and i.work_status<>'unstarted') then 'working'
     else 'confirmed' end progress,o.delivery_id,o.planned_carrier_id,o.planned_carrier_name,
   coalesce(categories.department_ids,array_remove(array[o.department],null)) departments,
@@ -742,7 +743,7 @@ begin
     q:=coalesce((x->>'quantity')::numeric,0);
     v_loose:=coalesce((x->>'loose_quantity')::numeric,0);
     select * into i from orders_private.item_summary where id=(x->>'item_id')::uuid and order_id=p_order_id;
-    if not found or i.work_status<>'ready' then raise exception '出荷準備完了の明細だけ出荷できます。'; end if;
+    if not found or i.work_status not in ('working','ready') then raise exception '作業中または出荷準備完了の明細を選んでください。'; end if;
     if q<0 or q<>round(q,3) or q>i.quantity-i.shipped_quantity
       or v_loose<0 or v_loose<>trunc(v_loose) or v_loose>i.loose_quantity-i.shipped_loose_quantity
       or (q=0 and v_loose=0) then raise exception '出荷数量が未出荷残数を超えているか、数量が不正です。'; end if;

@@ -1,5 +1,5 @@
-import {summarizeDailyShipping} from './daily-shipping.js?v=20261208';
-import {departments,statuses,workStatuses,eventNames,esc,number,remaining,remainingLoose,orderNumber,today,date,time,orderAmounts,matchesOrderChoice,packedQuantity,formatPackedQuantity,productNameKey,productTextKey} from './model.js?v=20261204-order-case-counts';
+import {summarizeDailyShipping} from './daily-shipping.js?v=20261208-partly-ready';
+import {departments,statuses,workStatuses,eventNames,esc,number,remaining,remainingLoose,orderNumber,today,date,time,orderAmounts,matchesOrderChoice,packedQuantity,formatPackedQuantity,productNameKey,productTextKey} from './model.js?v=20261208-partly-ready';
 
 const auth=window.BusinessAuth;
 auth.init(window.BusinessConfig.url,window.BusinessConfig.key);
@@ -338,6 +338,7 @@ async function previewAttachment(control){
   },ctx?.error||'order-error');
 }
 const hasRemaining=item=>remaining(item)>0||remainingLoose(item)>0;
+const canShipItem=item=>['working','ready'].includes(item.work_status)&&hasRemaining(item);
 const caseAndLoose=(cases,loose)=>[cases||!loose?number(cases)+' ケース':'',loose?number(loose)+' 個':''].filter(Boolean).join(' / ');
 function shippedPercent(item){
   const pack=item.effective_pack_size||1;
@@ -370,7 +371,7 @@ function renderDetail(){state.draft=null;orderHeading();const {header:h,items,sh
   <div class="row">${badge(h.progress)}${canEditOrder()?button('edit-order','注文を変更','edit'):''}${capabilities().canApprove&&h.status==='pending'?button('approve-order','注文を確定','approve','primary')+button('return-order','差戻し','reset'):''}${capabilities().canApprove&&h.status!=='cancelled'&&!shipped?button('cancel-order','注文取消','close','danger'):''}${capabilities().canMaster&&h.status==='cancelled'&&!shipped?button('delete-order','注文を完全削除','trash','danger'):''}</div>
   ${h.return_reason?`<div class="error">差戻し理由：${esc(h.return_reason)}</div>`:''}
   <dl class="definition-grid">${definition('取引先名',h.client_name)}${definition('登録担当者',h.creator_name)}${definition('納品先名',h.delivery_name)}${definition('出荷日',date(h.requested_ship_date))}${definition('着日',date(h.arrival_date))}${h.planned_carrier_name?definition('配送業者',h.planned_carrier_name):''}${definition('備考',h.notes,true)}</dl>
-  <div class="section-heading"><h3>注文明細</h3>${canWork&&items.some(i=>i.work_status==='ready'&&hasRemaining(i))?button('ship-order','出荷を登録','truck','primary'):''}</div>
+  <div class="section-heading"><h3>注文明細</h3>${canWork&&items.some(canShipItem)?button('ship-order','出荷を登録','truck','primary'):''}</div>
   <div class="table-wrap"><table class="detail-table"><thead><tr><th scope="col" class="progress-cell">進捗</th><th scope="col">商品・規格</th><th scope="col">注文ケース数</th><th scope="col" class="numeric">バラ（個）</th><th scope="col" class="numeric">入数（個）</th><th scope="col" class="numeric">合計数量（個）</th><th scope="col">出荷済</th><th scope="col">未出荷</th></tr></thead>
     <tbody>${items.map(item=>renderOrderLine(item,products.get(item.product_id),canWork)).join('')}</tbody></table></div>
   ${attachmentSection(state.detail.attachments)}
@@ -394,14 +395,16 @@ function shipmentTotal(value,packSize,loose,included=true){
   return total===null?'—':formatPackedQuantity(total)+' 個';
 }
 function shipmentDialog(){
-  const items=state.detail.items.filter(i=>i.work_status==='ready'&&hasRemaining(i));
+  const items=state.detail.items.filter(canShipItem);
   if(!items.length)return;
+  const hasReadyItems=items.some(item=>item.work_status==='ready');
   actionDialog('出荷を登録',`<form id="shipment-form" data-shipment="${crypto.randomUUID()}" novalidate>
     <div class="form-grid">${field('出荷日','shipped_on',today(),'date','required')}${carrierSelect(state.detail.header.planned_carrier_id||clientCarrier(items))}${field('伝票番号','tracking_no','','text','maxlength="120"')}<label class="full">備考<textarea name="notes" maxlength="2000"></textarea></label></div>
     <div class="section-heading"><h3>出荷明細</h3></div>
     <div class="table-wrap"><table class="ship-table"><thead><tr><th></th><th>商品名</th><th class="numeric">残数</th><th>出荷ケース数</th><th>バラ（個）</th><th class="numeric">合計数量（個）</th></tr></thead><tbody>${items.map(i=>{
       const rem=remaining(i),loose=remainingLoose(i),packSize=i.effective_pack_size;
-      return `<tr data-ship-item="${i.id}" data-ship-pack-size="${packSize??''}"><td><input type="checkbox" name="include" aria-label="${esc(i.product_name)}を出荷" checked></td><td class="ship-product">${esc(i.product_name)}</td><td class="numeric item-quantities">${caseAndLoose(rem,loose)}</td><td><input class="quantity-input" name="quantity" aria-label="${esc(i.product_name)}の出荷ケース数" inputmode="decimal" value="${rem}"></td><td><input class="quantity-input" name="loose_quantity" aria-label="${esc(i.product_name)}の出荷バラ個数" inputmode="numeric" value="${loose||''}"></td><td class="numeric"><strong data-ship-total>${shipmentTotal(rem,packSize,loose)}</strong></td></tr>`;
+      const included=i.work_status==='ready'||!hasReadyItems;
+      return `<tr data-ship-item="${i.id}" data-ship-pack-size="${packSize??''}"><td><input type="checkbox" name="include" aria-label="${esc(i.product_name)}を出荷" ${included?'checked':''}></td><td class="ship-product">${esc(i.product_name)}</td><td class="numeric item-quantities">${caseAndLoose(rem,loose)}</td><td><input class="quantity-input" name="quantity" aria-label="${esc(i.product_name)}の出荷ケース数" inputmode="decimal" value="${rem}" ${included?'':'disabled'}></td><td><input class="quantity-input" name="loose_quantity" aria-label="${esc(i.product_name)}の出荷バラ個数" inputmode="numeric" value="${loose||''}" ${included?'':'disabled'}></td><td class="numeric"><strong data-ship-total>${shipmentTotal(rem,packSize,loose,included)}</strong></td></tr>`;
     }).join('')}</tbody></table></div>
     <div class="dialog-actions">${button('close-action','戻る','left')}<button type="submit" class="primary">${icon('truck')}出荷を登録</button></div></form>`);
 }
@@ -981,7 +984,7 @@ function dailyShippingCell(cell,showBulbs){
     ${showBulbs?metric(cell.bulbs,cell.missingBulbs,'玉'):''}</td>`;
 }
 function progressFlow(){
-  const stages=['draft','pending','confirmed','working','ready','partial','shipped'];
+  const stages=['draft','pending','confirmed','working','partly_ready','ready','partial','shipped'];
   return `<div class="progress-flow" role="region" aria-label="ステータス遷移図" tabindex="0">
     <ol>${stages.map(status=>`<li><span class="badge ${status}">${statuses[status]}</span>
       ${status==='pending'?'<small>↓ 差戻し → 再申請 ↑</small>':''}</li>`).join('')}</ol>

@@ -238,13 +238,13 @@ try {
       await sales.getByRole('button',{name:'進捗一覧',exact:true}).click();
       await sales.getByRole('button',{name:'取引先を絞り込む',exact:true}).waitFor();
       await sales.getByRole('button',openClientOrder).click();
-      await order.getByLabel('乾燥にんにくの進捗',{exact:true}).selectOption('ready');
+      await order.getByLabel('乾燥にんにくの進捗',{exact:true}).selectOption('working');
       assert.equal(await order.locator('.progress-cell label').innerText(),'備考');
       assert.equal(await order.locator('.progress-cell button[type=submit]').innerText(),'保存');
       await order.getByLabel('乾燥にんにくの備考',{exact:true}).fill('梱包完了');
       await order.getByRole('button',{name:'乾燥にんにくの進捗を保存',exact:true}).click();
       await order.getByRole('status').filter({hasText:'進捗を保存しました。'}).waitFor();
-      await office.waitForFunction(()=>document.querySelector('#order-dialog select[name="status"]')?.value==='ready',{},{timeout:12000});
+      await office.waitForFunction(()=>document.querySelector('#order-dialog select[name="status"]')?.value==='working',{},{timeout:12000});
       await officeOrder.getByLabel('乾燥にんにくの備考',{exact:true}).fill('未保存の現場メモ');
       await order.getByRole('button',{name:'出荷を登録',exact:true}).click();
       let ship=sales.locator('#action-dialog');
@@ -928,7 +928,7 @@ try {
         p_header:{...s.header,requested_ship_date:databaseDay},
         p_items:[{id:crypto.randomUUID(),product_id:s.black.id,quantity:0,loose_quantity:5}]});
       const flow=office.getByRole('region',{name:'ステータス遷移図',exact:true});
-      assert.deepEqual(await flow.locator('li .badge').allTextContents(),['下書き','承認待ち','未着手','作業中','出荷準備完了','一部出荷','出荷済み']);
+      assert.deepEqual(await flow.locator('li .badge').allTextContents(),['下書き','承認待ち','未着手','作業中','一部出荷準備完了','出荷準備完了','一部出荷','出荷済み']);
       assert.match(await flow.innerText(),/差戻し.*再申請/);
       await office.getByRole('button',{name:'当日出荷集計',exact:true}).click();
       const daily=office.getByRole('dialog',{name:'当日出荷集計',exact:true});

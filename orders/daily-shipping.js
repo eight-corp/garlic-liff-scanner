@@ -1,4 +1,4 @@
-import { productCaseCount, productTextKey, statuses } from './model.js?v=20261204-order-case-counts';
+import { productCaseCount, productTextKey, statuses } from './model.js?v=20261208-partly-ready';
 
 const statusOrder=Object.keys(statuses).filter(status=>status!=='cancelled');
 const collator=new Intl.Collator('ja',{numeric:true});

@@ -1,5 +1,5 @@
 export const departments={dry:'乾燥にんにく',black:'黒にんにく',processed:'にんにく加工品',unclassified:'未分類'};
-export const statuses={draft:'下書き',pending:'承認待ち',returned:'差戻し',confirmed:'未着手',working:'作業中',ready:'出荷準備完了',partial:'一部出荷',shipped:'出荷済み',cancelled:'取消'};
+export const statuses={draft:'下書き',pending:'承認待ち',returned:'差戻し',confirmed:'未着手',working:'作業中',partly_ready:'一部出荷準備完了',ready:'出荷準備完了',partial:'一部出荷',shipped:'出荷済み',cancelled:'取消'};
 export const workStatuses={unstarted:'未着手',working:'作業中',ready:'出荷準備完了'};
 export const eventNames={created:'注文作成',saved:'注文変更',submitted:'承認依頼',approved:'注文確定',returned:'差戻し',cancelled:'注文取消',progress:'進捗更新',shipped:'出荷登録',shipment_voided:'出荷取消'};
 export const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
