@@ -375,7 +375,7 @@ try {
       await assertCenteredFilterHeadings(productTable);
       const visibleProducts=productTable.locator('tbody tr:visible');
       const totalProducts=await visibleProducts.count();
-      assert.equal(await productTable.getByRole('button',{name:/を絞り込む$/}).count(),9);
+      assert.equal(await productTable.getByRole('button',{name:/を絞り込む$/}).count(),10);
       const categoryFilter=productTable.getByRole('button',{name:'カテゴリを絞り込む',exact:true});
       const productMenu=admin.locator('#progress-column-menu');
       await categoryFilter.click();
@@ -523,10 +523,10 @@ try {
         p_data:{...sharedProduct,parcel_case_limit:limit,packing_method:method,...extra},
       });
       await registerProduct(3,'band');
-      await registerProduct(5,'outer_box',{name:'試験用にんにく１００ｇ',case_format:'１００ｇ × ２４袋'});
+      await registerProduct(5,'outer_box',{name:'試験用にんにく１００ｇ',case_format:'１００ｇ × ２４袋',dispatch_grams_per_unit:100});
       await registerProduct(3,'band',{photo_data:'/9j/AA=='});
       await registerProduct(3,'band',{case_format:'200g×24袋'});
-      await registerProduct(4,'band',{case_format:'化粧箱'});
+      await registerProduct(4,'band',{case_format:'化粧箱',dispatch_bulbs_per_unit:1});
       await registerProduct(4,'band',{name:'【試験用】にんにく １００ｇ',case_format:'木箱',pack_size:null});
       await registerProduct(3,'band',{case_format:'100g×12袋',pack_size:12});
       for(const photo of ['/9j/AA==','/9j/AQ==',null]){
@@ -544,6 +544,16 @@ try {
       assert.equal(await example.count(),3);
       assert.deepEqual((await example.locator('td:nth-child(4)').allTextContents()).sort(),['10','2','—'].sort());
       const group=repeated.filter({hasText:'（3件）'});
+      assert.equal(await group.getByText('両方未入力（2/3件）',{exact:true}).count(),1);
+      const withBulbs=repeated.filter({has:admin.getByText('入力あり',{exact:true})});
+      assert.equal(await withBulbs.getByText('入力あり',{exact:true}).count(),1);
+      await productTable.getByRole('button',{name:'集計数量を絞り込む',exact:true}).click();
+      await productMenu.getByRole('checkbox',{name:'入力あり',exact:true}).uncheck();
+      assert.equal(await withBulbs.isVisible(),false);
+      assert.equal(await group.isVisible(),true);
+      await admin.keyboard.press('Escape');
+      await admin.getByRole('button',{name:'絞り込み解除',exact:true}).click();
+      assert.equal(await withBulbs.isVisible(),true);
       assert.match(await group.locator('td:nth-child(5)').innerText(),/3ケース（バンド）/);
       assert.match(await group.locator('td:nth-child(5)').innerText(),/5ケース（大箱）/);
       assert.equal(await group.getByRole('button',{name:'試験用ニンニク100gの写真を拡大',exact:true}).count(),1);
@@ -551,6 +561,7 @@ try {
       const chooseRecord=admin.getByRole('dialog',{name:'編集する商品を選択'});
       const recordButtons=chooseRecord.locator('.product-record-choice');
       assert.equal(await recordButtons.count(),3);
+      assert.equal(await recordButtons.filter({hasText:'集計数量は両方未入力'}).count(),2);
       assert.match(await recordButtons.first().innerText(),/写真あり/);
       assert.match(await recordButtons.nth(1).innerText(),/写真なし/);
       const secondRecord=await recordButtons.nth(1).boundingBox();
@@ -571,7 +582,7 @@ try {
       if(artifacts)await admin.screenshot({path:path.join(artifacts,`orders-product-edit-${width}.png`)});
       await master.getByRole('button',{name:'保存',exact:true}).click();
       await admin.locator('.master-table').getByText('にんにくペースト',{exact:true}).waitFor();
-      assert.deepEqual(await admin.locator('.master-table thead th').allTextContents(),['カテゴリ','商品名','規格','入数','1個口の荷姿','JANコード','備考','取扱取引先','有効']);
+      assert.deepEqual(await admin.locator('.master-table thead th').allTextContents(),['カテゴリ','商品名','規格','入数','1個口の荷姿','JANコード','備考','取扱取引先','集計数量','有効']);
       const productRow=admin.locator('.master-table tbody tr').filter({hasText:'にんにくペースト'});
       assert.equal(await productRow.locator('td').nth(3).innerText(),'12');
       assert.equal(await productRow.locator('td').nth(4).innerText(),'3ケース（方法未選択）');
