@@ -54,11 +54,31 @@ test('daily shipping reads all scheduled lines with order progress and saved pac
     await order(next_day,[{product_id:s.black.id,quantity:0,loose_quantity:99}]);
     const cancelled=await order(day,[{product_id:s.black.id,quantity:0,loose_quantity:30}],true);
     await rpc('office','orders_decide',{p_order_id:cancelled.header.id,p_revision:cancelled.header.revision,p_action:'cancel',p_reason:'テスト'});
+    const extra=(await rpc('admin','orders_save_master',{p_kind:'products',p_id:null,p_revision:0,
+      p_data:{name:'分類待ちの商品',department:'unclassified'}}));
+    const unclassified=extra.products.find(product=>product.name==='分類待ちの商品');
+    const client=extra.clients.find(row=>row.id===s.client.id);
+    await rpc('admin','orders_save_master',{p_kind:'clients',p_id:client.id,p_revision:client.revision,
+      p_data:{...client,product_ids:[...client.product_ids,unclassified.id]}});
+    const unclassifiedOrder=()=>order(day,[{product_id:unclassified.id,quantity:0,loose_quantity:1}],true);
+    const confirmed=await unclassifiedOrder();
+    await rpc('office','orders_approve',{p_order_id:confirmed.header.id,p_revision:confirmed.header.revision});
+    const returned=await unclassifiedOrder();
+    await rpc('office','orders_decide',{p_order_id:returned.header.id,p_revision:returned.header.revision,p_action:'return',p_reason:'確認待ち'});
     await saveProduct(product,{pack_size:20});
     await assert.rejects(rpc('outsider','orders_daily_shipping'),/権限/);
     const daily=await rpc('viewer','orders_daily_shipping');
     assert.equal(daily.day,day);
     assert.equal(daily.lines.length,2);
+    assert.deepEqual(daily.status_counts,{
+      draft:{orders:1,unclassified:0},pending:{orders:1,unclassified:0},
+      confirmed:{orders:1,unclassified:1},returned:{orders:1,unclassified:1},
+    });
+    assert.equal(daily.unclassified_count,2);
+    const tomorrow=await rpc('viewer','orders_daily_shipping',{p_day:next_day});
+    assert.equal(tomorrow.day,next_day);
+    assert.deepEqual(tomorrow.status_counts,{draft:{orders:1,unclassified:0}});
+    assert.equal(tomorrow.lines[0].loose,99);
     const dry=daily.lines.find(line=>line.category==='dry');
     assert.equal(dry.status,'pending');
     assert.equal(dry.pack_size,10);

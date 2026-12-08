@@ -188,18 +188,17 @@ notify pgrst,'reload schema';
 commit;`;
 }
 
-export function dailyShippingDeploymentSql(){
+export function dailyShippingDeploymentSql({reportOnly=false}={}){
   const schema=readSchema();
   return `begin;
 set local lock_timeout='5s';
-${dailyConversionSchema(schema)}
-${schemaSection(schema,'create or replace function orders_private.save_master(','create or replace function orders_private.decode_product_photo')}
+${reportOnly?'':[dailyConversionSchema(schema),schemaSection(schema,'create or replace function orders_private.save_master(','create or replace function orders_private.decode_product_photo')].join('\n')}
 ${schemaSection(schema,'create or replace function public.orders_daily_shipping','do $permissions$')}
 notify pgrst,'reload schema';
 commit;`;
 }
 
 if(process.argv[2]){
-  const generate={dailyShipping:dailyShippingDeploymentSql,packingMethods:packingMethodsDeploymentSql,categoryMaster:categoryMasterDeploymentSql,office:officeDeploymentSql,progress:progressFiltersDeploymentSql,categories:lineCategoriesDeploymentSql,sorting:progressSortingDeploymentSql,shippedTotal:shippedTotalDeploymentSql,inputTabs:()=>deploymentSql({orderSaveOnly:true}),productCategory:()=>deploymentSql({orderSaveOnly:true,includeProductMaster:true}),orderWorkflow:()=>deploymentSql({orderWorkflow:true}),caseCounts:()=>deploymentSql({caseCounts:true}),photoRotation:()=>deploymentSql({photoRotation:true})}[process.argv[3]]||deploymentSql;
+  const generate={dailyShippingStatus:()=>dailyShippingDeploymentSql({reportOnly:true}),dailyShipping:dailyShippingDeploymentSql,packingMethods:packingMethodsDeploymentSql,categoryMaster:categoryMasterDeploymentSql,office:officeDeploymentSql,progress:progressFiltersDeploymentSql,categories:lineCategoriesDeploymentSql,sorting:progressSortingDeploymentSql,shippedTotal:shippedTotalDeploymentSql,inputTabs:()=>deploymentSql({orderSaveOnly:true}),productCategory:()=>deploymentSql({orderSaveOnly:true,includeProductMaster:true}),orderWorkflow:()=>deploymentSql({orderWorkflow:true}),caseCounts:()=>deploymentSql({caseCounts:true}),photoRotation:()=>deploymentSql({photoRotation:true})}[process.argv[3]]||deploymentSql;
   fs.writeFileSync(process.argv[2],generate());
 }

@@ -915,12 +915,22 @@ try {
       await rpc('sales','orders_save',{p_order_id:crypto.randomUUID(),p_revision:0,
         p_header:{...s.header,requested_ship_date:databaseDay},
         p_items:[{id:crypto.randomUUID(),product_id:s.black.id,quantity:0,loose_quantity:5}]});
+      const flow=office.getByRole('region',{name:'ステータス遷移図',exact:true});
+      assert.deepEqual(await flow.locator('li .badge').allTextContents(),['下書き','承認待ち','未着手','作業中','出荷準備完了','一部出荷','出荷済み']);
+      assert.match(await flow.innerText(),/差戻し.*再申請/);
       await office.getByRole('button',{name:'当日出荷集計',exact:true}).click();
       const daily=office.getByRole('dialog',{name:'当日出荷集計',exact:true});
       await daily.getByText(databaseDay.replaceAll('-','/'),{exact:true}).waitFor();
       await daily.getByRole('row').filter({hasText:'黒にんにく 合計'}).getByText('1 kg',{exact:true}).first().waitFor();
       await daily.getByRole('row').filter({hasText:'乾燥にんにく 合計'}).getByText('123 kg',{exact:true}).first().waitFor();
-      assert.equal(await daily.locator('.daily-shipping-table').count(),2);
+      assert.equal(await daily.locator('.daily-shipping-table').count(),3);
+      const statusTable=daily.locator('.daily-status-counts');
+      for(const status of ['承認待ち','未着手','差戻し']){
+        assert.equal(await statusTable.getByRole('columnheader',{name:status,exact:true}).count(),1);
+      }
+      assert.equal(await statusTable.getByRole('rowheader',{name:'注文数',exact:true}).count(),1);
+      await daily.getByLabel('出荷日',{exact:true}).fill('2099-12-31');
+      await daily.getByText('2099/12/31',{exact:true}).waitFor();
       await daily.getByRole('button',{name:'閉じる',exact:true}).click();
       assert.deepEqual(errors,[]);
       console.log(`PASS ${width}px: create, common permissions, approval, live peer updates, progress, partial shipments, search, viewer safety and product master`);

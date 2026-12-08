@@ -170,3 +170,13 @@ img[data-rotation="270"] { rotate: 270deg; }
 .daily-shipping-missing { margin-top: 2px; display: block; color: #925000; font-size: 12px; white-space: nowrap; }
 .dispatch-conversion { min-width: 0; border: 1px solid var(--line); border-radius: 4px; }
 .dispatch-conversion p { margin: 0 0 8px; }
+
+.progress-flow { overflow-x: auto; max-width: 100%; margin-bottom: 10px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 5px; background: #fff; }
+.progress-flow ol { display: flex; align-items: center; gap: 8px; width: max-content; margin: 0; padding: 0; list-style: none; }
+.progress-flow li { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.progress-flow li:not(:last-child)::after { content: '→'; color: var(--muted); }
+.progress-flow li:has(small) { display: grid; grid-template-columns: auto auto; gap: 2px 8px; padding-block: 2px; }
+.progress-flow li:has(small)::after { grid-column: 2; grid-row: 1 / 3; }
+.progress-flow small { font-size: 11px; text-align: center; color: #983c32; line-height: 1.1; }
+.daily-shipping-date { max-width: 180px; margin-bottom: 10px; }
+.daily-status-counts { margin-block: 6px 10px; }

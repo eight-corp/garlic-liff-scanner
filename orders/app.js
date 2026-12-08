@@ -93,7 +93,7 @@ function renderList(){
     unobserveProductPhotos($('view'));
     $('view').innerHTML=`<div class="page-heading"><div><h2>${progress?'進捗一覧':'過去注文検索'}</h2><div id="order-list-count" class="muted"></div></div>
       ${progress?`<div class="row">${button('daily-shipping','当日出荷集計','package')}${button('clear-filters','絞り込み解除','reset')}</div>`:''}</div>
-    ${progress?'':filterForm()}<div class="table-wrap"><table class="list-table" ${progress?'id="progress-column-table"':''}><thead><tr>
+    ${progress?progressFlow():filterForm()}<div class="table-wrap"><table class="list-table" ${progress?'id="progress-column-table"':''}><thead><tr>
       ${columns.map(([key,label])=>progress?`<th scope="col"><div class="progress-column-heading"><span>${label}</span><button type="button" class="column-filter-toggle" data-action="column-filter" data-column="${key}" aria-expanded="false" aria-controls="progress-column-menu" title="${label}を絞り込む" aria-label="${label}を絞り込む">${icon('filter')}</button></div></th>`:`<th>${label}</th>`).join('')}
     </tr></thead><tbody id="order-list-rows"></tbody></table><div id="order-list-empty" class="empty" hidden>該当する注文はありません</div></div>
     <div class="pager"><span id="order-list-page"></span><button class="icon-button" type="button" data-action="previous-page" title="前のページ" aria-label="前のページ">${icon('left')}</button><button class="icon-button" type="button" data-action="next-page" title="次のページ" aria-label="次のページ">${icon('right')}</button></div>`;
@@ -947,26 +947,55 @@ function dailyShippingCell(cell,showBulbs){
   return `<td class="numeric">${metric(cell.grams/1000,cell.missingWeight,'kg')}
     ${showBulbs?metric(cell.bulbs,cell.missingBulbs,'玉'):''}</td>`;
 }
+function progressFlow(){
+  const stages=['draft','pending','confirmed','working','ready','partial','shipped'];
+  return `<div class="progress-flow" role="region" aria-label="ステータス遷移図" tabindex="0">
+    <ol>${stages.map(status=>`<li><span class="badge ${status}">${statuses[status]}</span>
+      ${status==='pending'?'<small>↓ 差戻し → 再申請 ↑</small>':''}</li>`).join('')}</ol>
+  </div>`;
+}
+
+function dailyShippingReport(data){
+  const report=summarizeDailyShipping(data.lines);
+  const counts=data.status_counts??{};
+  const columns=Object.keys(progressStatuses).filter(status=>
+    ['pending','confirmed','returned'].includes(status)||Object.hasOwn(counts,status)||report.statuses.includes(status));
+  const countRow=(label,key)=>`<tr><th scope="row">${label}</th>
+    ${columns.map(status=>`<td class="numeric">${number(counts[status]?.[key]??0)}</td>`).join('')}
+    <td class="numeric">${number(columns.reduce((sum,status)=>sum+Number(counts[status]?.[key]??0),0))}</td></tr>`;
+  const headings=columns.map(status=>`<th scope="col">${statuses[status]}</th>`).join('')+'<th scope="col">合計</th>';
+  const groups=Object.entries(report.categories).map(([category,group])=>{
+    const name=categoryName(category)??departments[category];
+    const showBulbs=category==='dry';
+    const row=(record,isTotal=false)=>`<tr${isTotal?' class="daily-shipping-total"':''}><th scope="row">${esc(isTotal?name+' 合計':record.label)}</th>
+      ${columns.map(status=>dailyShippingCell(record.statuses[status],showBulbs)).join('')}${dailyShippingCell(record.total.lines?record.total:null,showBulbs)}</tr>`;
+    return `<section class="daily-shipping-section"><h3>${esc(name)}</h3><div class="table-wrap"><table class="daily-shipping-table"><thead><tr>
+      <th scope="col">規格</th>${headings}</tr></thead><tbody>${row(group.total,true)}${group.rows.map(record=>row(record)).join('')}</tbody></table></div></section>`;
+  }).join('');
+  return `<p><strong>${date(data.day)}</strong> 出荷予定</p>
+    <div class="table-wrap daily-status-counts"><table class="daily-shipping-table"><thead><tr><th scope="col">ステータス</th>${headings}</tr></thead>
+      <tbody>${countRow('注文数','orders')}${countRow('未分類の明細数','unclassified')}</tbody></table></div>
+    <p class="muted">注文数量を現在のステータス別に表示します。重量や玉数が未設定の明細は、換算未設定の件数に表示します。</p>${groups}`;
+}
+
 async function openDailyShipping(){
   await busy($('view'),async()=>{
-    const data=await rpc('orders_daily_shipping');
+    const data=await rpc('orders_daily_shipping',{p_day:null});
     if(state.view!=='progress')return;
-    const report=summarizeDailyShipping(data.lines);
-    const groups=Object.entries(report.categories).map(([category,group])=>{
-      const name=categoryName(category)??departments[category];
-      const showBulbs=category==='dry';
-      const row=(record,isTotal=false)=>`<tr${isTotal?' class="daily-shipping-total"':''}><th scope="row">${esc(isTotal?name+' 合計':record.label)}</th>
-        ${report.statuses.map(status=>dailyShippingCell(record.statuses[status],showBulbs)).join('')}${dailyShippingCell(record.total,showBulbs)}</tr>`;
-      return `<section class="daily-shipping-section"><h3>${esc(name)}</h3>${group.rows.length?`<div class="table-wrap"><table class="daily-shipping-table"><thead><tr>
-        <th scope="col">規格</th>${report.statuses.map(status=>`<th scope="col">${statuses[status]}</th>`).join('')}<th scope="col">合計</th>
-        </tr></thead><tbody>${row(group.total,true)}${group.rows.map(record=>row(record)).join('')}</tbody></table></div>`:
-        '<p class="muted">対象の明細はありません。</p>'}</section>`;
-    }).join('');
-    actionDialog('当日出荷集計',`<p><strong>${date(data.day)}</strong> 出荷予定</p>
-      <p class="muted">現在の注文ステータスごとに注文数量を集計します。換算未設定の明細は数量の合計に含まれません。</p>
-      ${data.unclassified_count?`<p class="daily-shipping-missing">未分類の商品が ${number(data.unclassified_count)}明細あります。</p>`:''}
-      ${groups}<div class="dialog-actions">${button('close-action','閉じる','close')}</div>`);
+    actionDialog('当日出荷集計',`<label class="daily-shipping-date">出荷日<input type="date" id="daily-shipping-day" value="${esc(data.day)}"></label>
+      <div id="daily-shipping-content">${dailyShippingReport(data)}</div>
+      <div class="dialog-actions">${button('close-action','閉じる','close')}</div>`);
   });
+}
+async function changeDailyShippingDate(input){
+  if(!input.value){input.value=input.defaultValue;return;}
+  const saved=await busy($('action-dialog'),async()=>{
+    const data=await rpc('orders_daily_shipping',{p_day:input.value});
+    $('daily-shipping-content').innerHTML=dailyShippingReport(data);
+    input.defaultValue=data.day;
+    return true;
+  },'action-error');
+  if(!saved)input.value=input.defaultValue;
 }
 
 function readClientProductPacking(row){
@@ -1192,6 +1221,7 @@ document.addEventListener('click',async event=>{
   if(action==='logout'){if(!confirm('ログアウトしますか？'))return;await busy($('view'),async()=>{await auth.logout();location.href='../menu.html?openExternalBrowser=1';});}
 });
 document.addEventListener('input',event=>{
+  if(event.target.id==='daily-shipping-day')return;
   if(event.target.id==='progress-column-text'&&columnMenu){
     changeColumnFilter(columnMenu,{...state.filters.progress.columns[columnMenu.key],text:event.target.value},true);return;
   }
@@ -1215,6 +1245,7 @@ document.addEventListener('input',event=>{
   const progress=event.target.closest('[data-progress]');if(progress){state.progressDrafts.set(progress.dataset.progress,{status:progress.elements.status.value,note:progress.elements.note.value});state.dirty=true;}
 });
 document.addEventListener('change',async event=>{
+  if(event.target.id==='daily-shipping-day'){await changeDailyShippingDate(event.target);return;}
   if(event.target.id==='packing-import-file'){
     await loadProductImport(event.target.files[0]);
     return;

@@ -1320,25 +1320,46 @@ end; $$;
 revoke all on function public.orders_product_photo_two(text,uuid) from public,anon,authenticated;
 grant execute on function public.orders_product_photo_two(text,uuid) to anon,authenticated;
 
-create or replace function public.orders_daily_shipping(p_worker_id text)
+create or replace function public.orders_daily_shipping(p_worker_id text,p_day date)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $daily_shipping$
-declare v_day date:=(now() at time zone 'Asia/Tokyo')::date;
+declare v_day date:=coalesce(p_day,(now() at time zone 'Asia/Tokyo')::date); v_report jsonb;
 begin
   perform orders_private.require_user(p_worker_id);
-  return jsonb_build_object('day',v_day,'unclassified_count',(
-    select count(*) from public.orders_orders o join public.orders_items i on i.order_id=o.id
+  with scheduled as materialized (
+    select id,progress from orders_private.order_summary
+    where requested_ship_date=v_day and status<>'cancelled'
+  ), lines as materialized (
+    select o.progress,p.department,i.product_name,i.specification,p.case_format,i.quantity,i.loose_quantity,
+      orders_private.effective_pack_size(i) pack_size,p.dispatch_grams_per_unit,p.dispatch_bulbs_per_unit
+    from scheduled o join public.orders_items i on i.order_id=o.id
     join public.orders_products p on p.id=i.product_id
-    where o.requested_ship_date=v_day and o.status<>'cancelled' and p.department='unclassified'
-  ),'lines',coalesce((
-    select jsonb_agg(jsonb_build_object('status',o.progress,'category',p.department,
-      'name',i.product_name,'specification',i.specification,'case_format',p.case_format,
-      'cases',i.quantity,'loose',i.loose_quantity,'pack_size',orders_private.effective_pack_size(i),
-      'grams_per_unit',p.dispatch_grams_per_unit,'bulbs_per_unit',p.dispatch_bulbs_per_unit))
-    from orders_private.order_summary o join public.orders_items i on i.order_id=o.id
-    join public.orders_products p on p.id=i.product_id
-    where o.requested_ship_date=v_day and o.status<>'cancelled' and p.department in ('black','dry')
-  ),'[]'::jsonb));
+  ), counts as (
+    select o.progress,count(*) order_count,(
+      select count(*) from lines l where l.progress=o.progress and l.department='unclassified'
+    ) unclassified
+    from scheduled o group by o.progress
+  )
+  select jsonb_build_object('day',v_day,
+    'status_counts',coalesce((select jsonb_object_agg(progress,jsonb_build_object(
+      'orders',order_count,'unclassified',unclassified)) from counts),'{}'::jsonb),
+    'unclassified_count',coalesce((select sum(unclassified) from counts),0),
+    'lines',coalesce((
+      select jsonb_agg(jsonb_build_object('status',progress,'category',department,
+        'name',product_name,'specification',specification,'case_format',case_format,
+        'cases',quantity,'loose',loose_quantity,'pack_size',pack_size,
+        'grams_per_unit',dispatch_grams_per_unit,'bulbs_per_unit',dispatch_bulbs_per_unit))
+      from lines where department in ('black','dry')
+    ),'[]'::jsonb)
+  ) into v_report;
+  return v_report;
 end; $daily_shipping$;
+revoke all on function public.orders_daily_shipping(text,date) from public,anon,authenticated;
+grant execute on function public.orders_daily_shipping(text,date) to anon,authenticated;
+
+create or replace function public.orders_daily_shipping(p_worker_id text)
+returns jsonb language sql set search_path=pg_catalog,public as $daily_current$
+  select public.orders_daily_shipping(p_worker_id,null::date);
+$daily_current$;
 revoke all on function public.orders_daily_shipping(text) from public,anon,authenticated;
 grant execute on function public.orders_daily_shipping(text) to anon,authenticated;
 
