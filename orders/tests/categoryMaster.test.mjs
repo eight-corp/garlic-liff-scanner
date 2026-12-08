@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { database, seed } from './database.mjs'
-import { categoryMasterDeploymentSql } from './deployment.mjs'
+import { categoryMasterDeploymentSql, categoryOrderDeploymentSql } from './deployment.mjs'
 
 test('category master supports rice, custom categories, permissions, and stable references', async () => {
   const {db,rpc}=await database()
@@ -37,9 +37,20 @@ test('category master supports rice, custom categories, permissions, and stable 
     await assert.rejects(rpc('admin','orders_save_master',{p_kind:'products',p_id:null,p_revision:0,
       p_data:{name:'無効な分類',department:'missing'}}),/カテゴリを選択/)
     await save([{id:'rice',revision:1,name:'米穀'}])
+    await db.exec(categoryOrderDeploymentSql())
+    const current=(await bootstrap('viewer')).categories
+    const rice=current.find(category=>category.id==='rice')
+    const order=[rice,...current.filter(category=>category.id!=='rice')]
+      .map(({id,revision})=>({id,revision}))
+    const reordered=await rpc('admin','orders_save_categories',{p_category_order:order,
+      p_changes:[{id:'rice',revision:rice.revision,name:'米穀'}, {name:'魚'}]})
+    assert.deepEqual(reordered.categories.slice(0,-1).map(category=>category.id),order.map(category=>category.id))
+    assert.equal(reordered.categories.at(-1).name,'魚')
+    await assert.rejects(rpc('viewer','orders_save_categories',{p_category_order:order,p_changes:[]}),/権限/)
+    await assert.rejects(rpc('admin','orders_save_categories',{p_category_order:order,p_changes:[]}),/開き直して/)
     await db.exec(categoryMasterDeploymentSql())
     const reapplied=await bootstrap('viewer')
-    assert.equal(reapplied.categories.find(row=>row.id==='rice').name,'米穀')
+    assert.equal(reapplied.categories[0].name,'米穀')
     assert.equal(reapplied.categories.find(row=>row.id===newCategory.id).name,'野菜')
     const privileges=await db.query("select has_table_privilege('anon','public.orders_categories','SELECT,INSERT,UPDATE,DELETE') as exposed, relrowsecurity from pg_class where oid='public.orders_categories'::regclass")
     assert.deepEqual(privileges.rows,[{exposed:false,relrowsecurity:true}])

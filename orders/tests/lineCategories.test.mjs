@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {database,seed} from './database.mjs';
-import {batchProgressDeploymentSql,lineCategoriesDeploymentSql,lineStatusDeploymentSql,shipmentReadinessDeploymentSql,shippedTotalDeploymentSql} from './deployment.mjs';
+import {batchProgressDeploymentSql,lineCategoriesDeploymentSql,lineStatusDeploymentSql,saveAndShipDeploymentSql,shipmentReadinessDeploymentSql,shippedTotalDeploymentSql} from './deployment.mjs';
 
 test('mixed product categories are not stored on the order and work in lists, updates and split shipments',async()=>{
   const {db,rpc}=await database();
@@ -15,6 +15,7 @@ test('mixed product categories are not stored on the order and work in lists, up
     await db.exec(shipmentReadinessDeploymentSql());
     await db.exec(batchProgressDeploymentSql());
     await db.exec(lineStatusDeploymentSql());
+    await db.exec(saveAndShipDeploymentSql());
     const existing=await rpc('viewer','orders_detail',{p_order_id:s.orderId});
     assert.equal(existing.items[0].department,'dry');
     assert.equal(existing.header.revision,legacy.header.revision);
@@ -85,6 +86,25 @@ test('mixed product categories are not stored on the order and work in lists, up
     await assert.rejects(shipBlack(),/準備済み数量/);
     const prepareBlack={...readyBlack,status:'working',prepared_cases:6,prepared_loose:0};
     await assert.rejects(batch([{...prepareBlack,prepared_cases:8}]),/未出荷残数/);
+    const combinedId=crypto.randomUUID();
+    const combined={...params(),p_shipment_id:combinedId,p_dates:null,p_changes:[prepareBlack],
+      p_data:{shipped_on:'2026-10-25',items:[{item_id:items[1].id,quantity:3}]}};
+    await assert.rejects(rpc('viewer','orders_save_and_ship',combined),/権限/);
+    await assert.rejects(rpc('sales','orders_save_and_ship',{...combined,
+      p_data:{...combined.p_data,items:[{item_id:items[1].id,quantity:7}]}}),/準備済み数量/);
+    const afterFailure=await rpc('sales','orders_detail',{p_order_id:id});
+    assert.equal(afterFailure.header.revision,mixed.header.revision);
+    assert.equal(Number(afterFailure.items[1].ready_case_quantity),0);
+    assert.equal(afterFailure.shipments.length,0);
+    mixed=await rpc('sales','orders_save_and_ship',combined);
+    assert.equal(Number(mixed.items[1].ready_case_quantity),3);
+    assert.equal(Number(mixed.items[1].shipped_quantity),3);
+    const replay=await rpc('sales','orders_save_and_ship',combined);
+    assert.equal(replay.header.revision,mixed.header.revision);
+    assert.equal(replay.shipments.length,1);
+    await assert.rejects(rpc('sales','orders_save_and_ship',{...combined,p_changes:[{...prepareBlack,prepared_cases:5}]}),/出荷IDが重複/);
+    mixed=await rpc('office','orders_void_shipment',{...params(),p_shipment_id:combinedId,p_reason:'出荷訂正'});
+    assert.equal(Number(mixed.items[1].ready_case_quantity),6);
     mixed=await batch([prepareBlack]);
     assert.equal(Number(mixed.items[1].ready_case_quantity),6);
     assert.equal(mixed.items[1].line_progress,'partly_ready');

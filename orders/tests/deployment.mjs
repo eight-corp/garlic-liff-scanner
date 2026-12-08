@@ -237,6 +237,22 @@ notify pgrst,'reload schema';
 commit;`;
 }
 
+export function saveAndShipDeploymentSql(){
+  return `begin;
+set local lock_timeout='5s';
+${schemaSection(readSchema(),'create or replace function public.orders_save_and_ship','create or replace function public.orders_void_shipment')}
+notify pgrst,'reload schema';
+commit;`;
+}
+
+export function categoryOrderDeploymentSql(){
+  return `begin;
+set local lock_timeout='5s';
+${schemaSection(readSchema(),'create or replace function public.orders_save_categories','create or replace function orders_private.progress_column_value')}
+notify pgrst,'reload schema';
+commit;`;
+}
+
 function progressDatesDeploymentSql(){
   return `begin;
 set local lock_timeout='5s';
@@ -246,6 +262,6 @@ commit;`;
 }
 
 if(process.argv[2]){
-  const generate={lineStatus:lineStatusDeploymentSql,progressDates:progressDatesDeploymentSql,batchProgress:batchProgressDeploymentSql,progressQuantities:progressQuantitiesDeploymentSql,shipmentReadiness:shipmentReadinessDeploymentSql,dailyShippingStatus:()=>dailyShippingDeploymentSql({reportOnly:true}),dailyShipping:dailyShippingDeploymentSql,packingMethods:packingMethodsDeploymentSql,categoryMaster:categoryMasterDeploymentSql,office:officeDeploymentSql,progress:progressFiltersDeploymentSql,categories:lineCategoriesDeploymentSql,sorting:progressSortingDeploymentSql,shippedTotal:shippedTotalDeploymentSql,inputTabs:()=>deploymentSql({orderSaveOnly:true}),productCategory:()=>deploymentSql({orderSaveOnly:true,includeProductMaster:true}),orderWorkflow:()=>deploymentSql({orderWorkflow:true}),caseCounts:()=>deploymentSql({caseCounts:true}),photoRotation:()=>deploymentSql({photoRotation:true})}[process.argv[3]]||deploymentSql;
+  const generate={categoryOrder:categoryOrderDeploymentSql,saveAndShip:saveAndShipDeploymentSql,lineStatus:lineStatusDeploymentSql,progressDates:progressDatesDeploymentSql,batchProgress:batchProgressDeploymentSql,progressQuantities:progressQuantitiesDeploymentSql,shipmentReadiness:shipmentReadinessDeploymentSql,dailyShippingStatus:()=>dailyShippingDeploymentSql({reportOnly:true}),dailyShipping:dailyShippingDeploymentSql,packingMethods:packingMethodsDeploymentSql,categoryMaster:categoryMasterDeploymentSql,office:officeDeploymentSql,progress:progressFiltersDeploymentSql,categories:lineCategoriesDeploymentSql,sorting:progressSortingDeploymentSql,shippedTotal:shippedTotalDeploymentSql,inputTabs:()=>deploymentSql({orderSaveOnly:true}),productCategory:()=>deploymentSql({orderSaveOnly:true,includeProductMaster:true}),orderWorkflow:()=>deploymentSql({orderWorkflow:true}),caseCounts:()=>deploymentSql({caseCounts:true}),photoRotation:()=>deploymentSql({photoRotation:true})}[process.argv[3]]||deploymentSql;
   fs.writeFileSync(process.argv[2],generate());
 }

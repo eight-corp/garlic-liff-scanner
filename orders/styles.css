@@ -128,6 +128,8 @@ img[data-rotation="270"] { rotate: 270deg; }
 .product-clients-cell { white-space: nowrap; }
 .product-clients-cell button { min-height: 30px; padding: 3px 6px; font-size: 14px; }
 .category-table { max-height: min(50dvh, 440px); margin-bottom: 12px; }
+.category-order-actions { display: flex; justify-content: center; }
+.category-order-actions button { flex: none; }
 .master-table.products td:last-child { white-space: nowrap; }
 .master-product-name { display: flex; align-items: center; gap: 8px; }
 .master-product-name .master-name { text-align: left; overflow-wrap: anywhere; }

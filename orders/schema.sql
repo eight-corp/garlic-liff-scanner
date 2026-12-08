@@ -363,13 +363,27 @@ begin
     'canOperate',public.business_can('black_garlic_shipping','operator'),'canApprove',orders_private.can_approve(),
     'canMaster',public.business_can('black_garlic_shipping','admin'));
 end; $$;
-create or replace function public.orders_save_categories(p_worker_id text,p_changes jsonb)
+create or replace function public.orders_save_categories(p_worker_id text,p_changes jsonb,p_category_order jsonb)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $category_save$
 declare v_change jsonb; v_id text; v_name text;
 begin
   perform orders_private.require_user(p_worker_id,'admin');
   if jsonb_typeof(p_changes) is distinct from 'array' then raise exception 'カテゴリの変更内容が不正です。'; end if;
   perform pg_advisory_xact_lock(20261121,2);
+  if p_category_order is not null then
+    if jsonb_typeof(p_category_order) is distinct from 'array' then
+      raise exception 'カテゴリの並び順が不正です。';
+    end if;
+    if jsonb_array_length(p_category_order)<>(select count(*) from public.orders_categories)
+      or jsonb_array_length(p_category_order)<>(select count(distinct value->>'id') from jsonb_array_elements(p_category_order))
+      or exists(
+        select 1 from jsonb_array_elements(p_category_order) entry(value)
+          left join public.orders_categories c on c.id=entry.value->>'id'
+        where c.id is null or c.revision is distinct from (entry.value->>'revision')::integer
+      ) then
+      raise exception 'カテゴリが更新されています。開き直してください。' using errcode='40001';
+    end if;
+  end if;
   set constraints public.orders_categories_name_unique deferred;
   for v_change in select value from jsonb_array_elements(p_changes) loop
     v_id:=nullif(v_change->>'id','');
@@ -385,11 +399,23 @@ begin
       if not found then raise exception 'カテゴリが更新されています。開き直してください。' using errcode='40001'; end if;
     end if;
   end loop;
+  if p_category_order is not null then
+    update public.orders_categories c set position=reordered.ordinality,revision=c.revision+1
+      from jsonb_array_elements(p_category_order) with ordinality reordered(value,ordinality)
+      where c.id=reordered.value->>'id' and c.position is distinct from reordered.ordinality;
+  end if;
   set constraints public.orders_categories_name_unique immediate;
   return public.orders_bootstrap(p_worker_id);
 exception when unique_violation then
   raise exception '同じ名前のカテゴリが登録されています。' using errcode='23505';
 end; $category_save$;
+revoke all on function public.orders_save_categories(text,jsonb,jsonb) from public,anon,authenticated;
+grant execute on function public.orders_save_categories(text,jsonb,jsonb) to anon,authenticated;
+
+create or replace function public.orders_save_categories(p_worker_id text,p_changes jsonb)
+returns jsonb language sql set search_path=pg_catalog,public as $category_names$
+  select public.orders_save_categories(p_worker_id,p_changes,null::jsonb);
+$category_names$;
 revoke all on function public.orders_save_categories(text,jsonb) from public,anon,authenticated;
 grant execute on function public.orders_save_categories(text,jsonb) to anon,authenticated;
 
@@ -876,6 +902,28 @@ begin
   perform orders_private.event(p_order_id,p_worker_id,'shipped',jsonb_build_object('shipment_id',p_shipment_id,'lines',n));
   return public.orders_detail(p_worker_id,p_order_id);
 end; $$;
+create or replace function public.orders_save_and_ship(p_worker_id text,p_order_id uuid,p_revision integer,p_shipment_id uuid,
+  p_data jsonb,p_changes jsonb,p_dates jsonb)
+returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $save_and_ship$
+declare v_revision integer; v_data jsonb; v_saved jsonb;
+begin
+  perform orders_private.require_user(p_worker_id,'operator');
+  if jsonb_typeof(p_data) is distinct from 'object' or jsonb_typeof(p_changes) is distinct from 'array' then
+    raise exception '明細または出荷の内容が不正です。';
+  end if;
+  v_data:=p_data||jsonb_build_object('progress_changes',p_changes,'schedule_changes',p_dates);
+  -- Serialize the preparation update and let the shipment RPC recognize retries by ID.
+  select revision into v_revision from public.orders_orders where id=p_order_id for update;
+  if not found then raise exception '注文が見つかりません。'; end if;
+  if not exists(select 1 from public.orders_shipments where id=p_shipment_id) then
+    v_saved:=public.orders_save_progress(p_worker_id,p_order_id,p_revision,p_changes,p_dates);
+    v_revision:=(v_saved #>> '{header,revision}')::integer;
+  end if;
+  return public.orders_ship(p_worker_id,p_order_id,v_revision,p_shipment_id,v_data);
+end; $save_and_ship$;
+revoke all on function public.orders_save_and_ship(text,uuid,integer,uuid,jsonb,jsonb,jsonb) from public,anon,authenticated;
+grant execute on function public.orders_save_and_ship(text,uuid,integer,uuid,jsonb,jsonb,jsonb) to anon,authenticated;
+
 create or replace function public.orders_void_shipment(p_worker_id text,p_order_id uuid,p_revision integer,p_shipment_id uuid,p_reason text)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
 begin

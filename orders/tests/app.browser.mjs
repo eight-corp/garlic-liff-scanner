@@ -254,13 +254,18 @@ try {
       assert.equal(await saveLines.isDisabled(),true);
       await lineRow.getByRole('cell',{name:'10 ケース',exact:true}).click();
       const lineProgress=sales.getByRole('dialog',{name:'進捗を変更',exact:true});
+      assert.equal(await lineProgress.locator('#shipment-form').isVisible(),false);
       await lineProgress.getByLabel('進捗',{exact:true}).selectOption('ready');
-      assert.equal(await lineProgress.locator('#shipment-form').count(),0);
+      assert.equal(await lineProgress.locator('#shipment-form').isVisible(),true);
+      assert.equal(await lineProgress.getByLabel('準備済みケース数',{exact:true}).isVisible(),false);
       await lineProgress.getByRole('button',{name:'閉じる',exact:true}).click();
       assert.equal(await saveLines.isDisabled(),true);
       await lineRow.getByRole('cell',{name:'10 ケース',exact:true}).click();
       await lineProgress.getByLabel('進捗',{exact:true}).selectOption('working');
+      assert.equal(await lineProgress.getByLabel('準備済みバラ個数',{exact:true}).isVisible(),true);
       await lineProgress.getByLabel('準備済みケース数',{exact:true}).fill('8');
+      assert.equal(await lineProgress.getByLabel('出荷ケース数',{exact:true}).inputValue(),'8');
+      assert.equal(await lineProgress.getByLabel('出荷日',{exact:true}).isVisible(),true);
       await lineProgress.getByLabel('準備済みバラ個数',{exact:true}).fill('2');
       await lineProgress.getByRole('button',{name:'反映',exact:true}).click();
       const note=order.getByLabel('乾燥にんにくの備考',{exact:true});
@@ -291,8 +296,8 @@ try {
       assert.equal(await ship.getByText('準備済み残数 8 ケース / 2 個',{exact:true}).count(),1);
       const selectProgress=lineProgress.getByLabel('進捗',{exact:true});
       await selectProgress.selectOption('ready');
-      await shipSubmit.click();
-      await lineProgress.locator('#action-error').getByText('進捗を反映し、「明細を保存」してから出荷を登録してください。',{exact:true}).waitFor();
+      assert.equal(await shipQuantity.inputValue(),'10');
+      assert.equal(await ship.getByRole('button',{name:'明細を保存して出荷登録',exact:true}).isEnabled(),true);
       await selectProgress.selectOption('working');
       assert.equal(await shipTotal.innerText(),'98 個');
       const shipLoose=ship.getByLabel('出荷バラ個数',{exact:true});
@@ -325,14 +330,11 @@ try {
       if(artifacts)await sales.screenshot({path:path.join(artifacts,`orders-partial-${width}.png`)});
       await lineRow.getByRole('cell',{name:'10 ケース',exact:true}).click();
       await lineProgress.getByLabel('進捗',{exact:true}).selectOption('ready');
-      await lineProgress.getByRole('button',{name:'反映',exact:true}).click();
-      await saveLines.click();
-      await order.getByRole('status').filter({hasText:'明細を保存しました。'}).waitFor();
-      await shipButton.click();
+      assert.equal(await lineProgress.getByLabel('準備済みケース数',{exact:true}).isVisible(),false);
       assert.equal(await shipQuantity.inputValue(),'6');
       assert.equal(await shipLoose.inputValue(),'2');
       assert.equal(await shipTotal.innerText(),'74 個');
-      await ship.getByRole('button',{name:'出荷を登録',exact:true}).click();
+      await ship.getByRole('button',{name:'明細を保存して出荷登録',exact:true}).click();
       await ship.waitFor({state:'hidden'});
       await order.getByRole('status').filter({hasText:'出荷を登録しました。'}).waitFor();
       await sales.waitForFunction(expected=>[...document.querySelectorAll('#order-list-rows td.numeric')].slice(0,4)
@@ -409,11 +411,14 @@ try {
       await categories.waitFor({state:'hidden'});
       await adminCategories.click();
       await categories.getByLabel('野菜のカテゴリ名',{exact:true}).fill('青果');
+      await categories.getByRole('button',{name:'米を上へ',exact:true}).click();
       await categories.getByRole('button',{name:'保存',exact:true}).click();
       await categories.waitFor({state:'hidden'});
       await admin.getByRole('button',{name:'乾燥にんにくを編集',exact:true}).click();
       const productCategory=admin.locator('#master-form').getByLabel('カテゴリ',{exact:true});
       assert.equal(await productCategory.locator('option[value=rice]').textContent(),'米');
+      const categoryIds=await productCategory.locator('option').evaluateAll(options=>options.map(option=>option.value));
+      assert.ok(categoryIds.indexOf('rice')<categoryIds.indexOf('processed'));
       assert.equal(await productCategory.locator('option').filter({hasText:'青果'}).count(),1);
       await admin.locator('#master-form').getByRole('button',{name:'取消',exact:true}).click();
       const clientLookup=admin.locator('tr').filter({has:admin.getByRole('button',{name:'乾燥にんにくを編集',exact:true})})
@@ -1099,6 +1104,23 @@ try {
         await salesFilter.getByRole('checkbox',{name:'出荷済み',exact:true}).check();
         await sameOrderRows.filter({hasText:'乾燥にんにく'}).waitFor({state:'hidden'});
         assert.deepEqual(await sameOrderRows.locator('td:first-child .badge').allTextContents(),['出荷済み']);
+        await office.reload();
+        await office.getByRole('button',{name:testClient+'の注文を開く',exact:true}).first().click();
+        await officeOrder.getByRole('button',{name:testProduct+'の進捗を変更',exact:true}).click();
+        const completed=office.getByRole('dialog',{name:'出荷済みの商品',exact:true});
+        await completed.getByRole('button',{name:'出荷取消',exact:true}).click();
+        const reversal=office.getByRole('dialog',{name:'出荷記録を取消',exact:true});
+        await reversal.getByRole('button',{name:'戻る',exact:true}).click();
+        await completed.getByRole('button',{name:'出荷取消',exact:true}).click();
+        await reversal.getByLabel('取消理由',{exact:true}).fill('出荷を差し戻す');
+        await reversal.getByRole('button',{name:'出荷取消',exact:true}).click();
+        await officeOrder.getByRole('status').filter({hasText:'出荷記録を取消しました。'}).waitFor();
+        const restored=await rpc('office','orders_detail',{p_order_id:detail.header.id});
+        const restoredItem=restored.items.find(item=>item.id===items[1].id);
+        assert.equal(restoredItem.line_progress,'ready');
+        assert.equal(restoredItem.ready_case_quantity,1);
+        assert.equal(restoredItem.shipped_quantity,0);
+        assert.equal(restored.shipments[0].void_reason,'出荷を差し戻す');
       }
       assert.deepEqual(errors,[]);
       console.log(`PASS ${width}px: create, common permissions, approval, live peer updates, progress, partial shipments, search, viewer safety and product master`);
