@@ -192,8 +192,9 @@ function openColumnMenu(trigger){
   const menu=columnMenu={key,label,choices,scope,trigger,request:0};
   if(scope!=='progress'){
     const index=columns.findIndex(([column])=>column===key);
+    const positions=new Map(scope==='products'&&key==='category'?categoryOptions().map(({name},position)=>[name,position]):[]);
     menu.values=[...new Set([...table.tBodies[0].rows].flatMap(row=>JSON.parse(row.dataset.columnValues)[index]))]
-      .sort((a,b)=>a.localeCompare(b,'ja',{numeric:true}));
+      .sort((a,b)=>(positions.get(a)??positions.size)-(positions.get(b)??positions.size)||a.localeCompare(b,'ja',{numeric:true}));
   }
   $('progress-column-title').textContent=label;
   const input=$('progress-column-text');

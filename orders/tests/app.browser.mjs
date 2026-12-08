@@ -412,6 +412,7 @@ try {
       await adminCategories.click();
       await categories.getByLabel('野菜のカテゴリ名',{exact:true}).fill('青果');
       await categories.getByRole('button',{name:'米を上へ',exact:true}).click();
+      await categories.getByRole('button',{name:'黒にんにくを上へ',exact:true}).click();
       await categories.getByRole('button',{name:'保存',exact:true}).click();
       await categories.waitFor({state:'hidden'});
       await admin.getByRole('button',{name:'乾燥にんにくを編集',exact:true}).click();
@@ -421,6 +422,11 @@ try {
       assert.ok(categoryIds.indexOf('rice')<categoryIds.indexOf('processed'));
       assert.equal(await productCategory.locator('option').filter({hasText:'青果'}).count(),1);
       await admin.locator('#master-form').getByRole('button',{name:'取消',exact:true}).click();
+      await categoryFilter.click();
+      assert.deepEqual(await productMenu.locator('[data-column-value]').evaluateAll(inputs=>inputs.map(input=>input.value)),
+        ['黒にんにく','乾燥にんにく','未分類']);
+      await admin.keyboard.press('Escape');
+      await productMenu.waitFor({state:'hidden'});
       const clientLookup=admin.locator('tr').filter({has:admin.getByRole('button',{name:'乾燥にんにくを編集',exact:true})})
         .getByRole('button',{name:/^乾燥にんにくの取扱取引先/});
       await clientLookup.click();
