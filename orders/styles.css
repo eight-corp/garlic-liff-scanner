@@ -44,7 +44,7 @@
   .draft-table .remove{grid-column:4;grid-row:3}
 }
 .progress-column-heading{display:flex;align-items:center;justify-content:space-between;gap:6px}
-#progress-column-table th,#product-column-table th{padding:2px 4px 2px 10px}
+#progress-column-table th,.master-table[data-filter-scope] th{padding:2px 4px 2px 10px}
 .column-filter-toggle{display:grid;place-items:center;width:32px;height:32px;flex:none;border:0;border-radius:4px;background:transparent;color:var(--muted)}
 .column-filter-toggle svg{width:15px;height:15px}
 .column-filter-toggle:hover,.column-filter-toggle[aria-expanded="true"],.column-filter-toggle.filtered{background:#d5e7dd;color:#1e6547}

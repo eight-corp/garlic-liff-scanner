@@ -41,10 +41,13 @@ const progressColumns=[['progress','状態',progressStatuses],...searchColumns.f
 )];
 const productColumns=[['category','カテゴリ'],['name','商品名'],['specification','規格'],['pack_size','入数'],
   ['packing','1個口の荷姿'],['code','JANコード'],['notes','備考'],['clients','取扱取引先'],['active','有効']];
+const clientColumns=[['code','コード'],['name','取引先名'],['deliveries','納品先'],['products','取扱商品'],['active','有効']];
+const masterFilterColumns={products:productColumns,clients:clientColumns};
 let columnMenu=null,columnRefresh=0;
 const state={session:null,boot:null,view:'progress',master:'products',masterQuery:'',list:{rows:[],total:0},version:0,load:0,detail:null,draft:null,entryDraft:null,entryDirty:false,entrySaving:false,dirty:false,actionDirty:false,progressDrafts:new Map(),detailNotice:'',syncing:false,filters:{
   progress:{columns:{},offset:0},
   products:{columns:{}},
+  clients:{columns:{}},
   search:{q:'',department:'',status:'',start:'',end:'',mine:false,open:false,offset:0}
 }};
 function notice(text,error=false,warning=false){$('notice').hidden=!text;$('notice').className=error?'error':warning?'warning':'';$('notice').innerHTML=`<span>${esc(text)}</span><button type="button" class="icon-button" data-action="dismiss-notice" title="閉じる" aria-label="通知を閉じる">${icon('close')}</button>`;}
@@ -123,14 +126,14 @@ function columnHeading(key,label){
     title="${label}を絞り込む" aria-label="${label}を絞り込む">${icon('filter')}</button></div></th>`;
 }
 function updateColumnIndicators(){
-  const table=$('product-column-table')||$('progress-column-table');
+  const table=$('view').querySelector('table[data-filter-scope]')||$('progress-column-table');
   if(!table)return;
   const filters=state.filters[table.dataset.filterScope||'progress'].columns;
   table.querySelectorAll('[data-column]').forEach(el=>{
     el.classList.toggle('filtered',!!filters[el.dataset.column]);
     el.setAttribute('aria-expanded',String(columnMenu?.key===el.dataset.column&&$('progress-column-menu').matches(':popover-open')));
   });
-  $('view').querySelector('[data-action="clear-filters"],[data-action="clear-product-filters"]').disabled=!Object.keys(filters).length;
+  $('view').querySelector('[data-action="clear-filters"],[data-action="clear-master-filters"]').disabled=!Object.keys(filters).length;
 }
 function placeColumnMenu(){
   if(!columnMenu)return;
@@ -148,7 +151,7 @@ function placeColumnMenu(){
 function refreshColumnChecks(menu){
   const filter=state.filters[menu.scope].columns[menu.key]||{};
   const all=$('progress-column-all');
-  if(menu.scope==='products'){
+  if(menu.scope!=='progress'){
     const entries=menu.entries??[];
     const count=entries.filter(([value])=>selectedColumnValue(filter,value)).length;
     all.checked=entries.length>0&&count===entries.length;
@@ -159,14 +162,14 @@ function refreshColumnChecks(menu){
     all.indeterminate=!!(filter.include?.length||filter.exclude?.length);
     all.disabled=false;
   }
-  $('progress-column-all-label').textContent=menu.scope==='products'&&filter.text?.trim()?'一致した候補をすべて選択':'すべて';
+  $('progress-column-all-label').textContent=menu.scope!=='progress'&&filter.text?.trim()?'一致した候補をすべて選択':'すべて';
   $('progress-column-options').querySelectorAll('input').forEach(el=>el.checked=selectedColumnValue(filter,el.value));
 }
 async function loadColumnChoices(menu){
   const request=++menu.request,term=state.filters[menu.scope].columns[menu.key]?.text||'',list=$('progress-column-options');
   try{
     let entries;
-    if(menu.scope==='products')entries=menu.values.filter(value=>columnText(value,term.trim())).map(value=>[value,value]);
+    if(menu.scope!=='progress')entries=menu.values.filter(value=>columnText(value,term.trim())).map(value=>[value,value]);
     else if(menu.choices)entries=Object.entries(menu.choices).filter(([,label])=>columnText(label,term));
     else{
       const result=await rpc('orders_list',{p_filters:{facet:menu.key,facet_text:term,hide_cancelled:true}});
@@ -174,7 +177,7 @@ async function loadColumnChoices(menu){
     }
     if(columnMenu!==menu||request!==menu.request||!$('progress-column-menu').matches(':popover-open'))return;
     menu.loadedTerm=term;
-    menu.entries=menu.scope==='products'?entries:entries.slice(0,120);
+    menu.entries=menu.scope!=='progress'?entries:entries.slice(0,120);
     list.innerHTML=menu.entries.map(([value,label])=>`<label class="check"><input type="checkbox" data-column-value value="${esc(value)}"><span>${esc(label||'（空白）')}</span></label>`).join('')
       +(entries.length===0?'<p class="muted">一致する候補がありません</p>':entries.length>menu.entries.length?'<p class="muted">先頭120件</p>':'');
     refreshColumnChecks(menu);
@@ -184,12 +187,12 @@ function openColumnMenu(trigger){
   const popover=$('progress-column-menu');
   if(columnMenu?.trigger===trigger&&popover.matches(':popover-open')){popover.hidePopover();return;}
   const table=trigger.closest('table'),scope=table.dataset.filterScope||'progress';
-  const columns=scope==='products'?productColumns:progressColumns;
+  const columns=masterFilterColumns[scope]||progressColumns;
   const [key,label,choices]=columns.find(([key])=>key===trigger.dataset.column);
   const menu=columnMenu={key,label,choices,scope,trigger,request:0};
-  if(scope==='products'){
+  if(scope!=='progress'){
     const index=columns.findIndex(([column])=>column===key);
-    menu.values=[...new Set([...table.tBodies[0].rows].map(row=>JSON.parse(row.dataset.productValues)[index]))]
+    menu.values=[...new Set([...table.tBodies[0].rows].flatMap(row=>JSON.parse(row.dataset.columnValues)[index]))]
       .sort((a,b)=>a.localeCompare(b,'ja',{numeric:true}));
   }
   $('progress-column-title').textContent=label;
@@ -204,8 +207,8 @@ function changeColumnFilter(menu,filter,typing=false){
   const f=state.filters[menu.scope];
   if(filter.text?.trim()||filter.include||filter.exclude?.length)f.columns[menu.key]=filter;
   else delete f.columns[menu.key];
-  if(menu.scope==='products'){
-    updateProductRows();
+  if(menu.scope!=='progress'){
+    updateMasterRows();
     if(menu.loadedTerm!==(filter.text||''))void loadColumnChoices(menu);else refreshColumnChecks(menu);
     return;
   }
@@ -903,19 +906,22 @@ function groupProductRows(products){
   return result.sort((a,b)=>compareProductNames(a[0],b[0]));
 }
 
-function updateProductRows(){
-  const table=$('product-column-table');
-  const filters=Object.entries(state.filters.products.columns).map(([key,filter])=>
-    [productColumns.findIndex(([column])=>column===key),filter]);
+function updateMasterRows(){
+  const table=$('view').querySelector('table[data-filter-scope]');
+  const {filterScope:kind}=table.dataset;
+  const columns=masterFilterColumns[kind];
+  const filters=Object.entries(state.filters[kind].columns).map(([key,filter])=>
+    [columns.findIndex(([column])=>column===key),filter]);
   let visible=0;
   for(const row of table.tBodies[0].rows){
-    const values=JSON.parse(row.dataset.productValues);
-    row.hidden=filters.some(([index,filter])=>!selectedColumnValue(filter,values[index])||!columnText(values[index],filter.text?.trim()||''));
+    const values=JSON.parse(row.dataset.columnValues);
+    row.hidden=filters.some(([index,filter])=>!values[index].some(value=>
+      selectedColumnValue(filter,value)&&columnText(value,filter.text?.trim()||'')));
     if(!row.hidden)visible++;
   }
-  const empty=$('product-list-empty');
+  const empty=table.parentElement.querySelector('[data-master-list-empty]');
   empty.hidden=visible>0;
-  empty.textContent=table.tBodies[0].rows.length||state.masterQuery?'条件に一致する商品がありません':'登録がありません';
+  empty.textContent=table.tBodies[0].rows.length||state.masterQuery?`条件に一致する${kind==='products'?'商品':'取引先'}がありません`:'登録がありません';
   updateColumnIndicators();
 }
 function renderMaster(){
@@ -923,16 +929,16 @@ function renderMaster(){
   unobserveProductPhotos($('view'));
   state.load++;
   const kind=state.master,query=state.masterQuery.toLocaleLowerCase();
-  const productNames=ids=>(ids||[]).map(id=>state.boot.products.find(p=>p.id===id)).filter(Boolean).map(p=>p.name).join('、');
-  const deliveryNames=r=>(r.deliveries||[]).filter(d=>d.active).map(d=>d.name).join('、');
+  const productLabels=ids=>(ids||[]).map(id=>state.boot.products.find(p=>p.id===id)).filter(Boolean).map(p=>p.name);
+  const deliveryLabels=r=>(r.deliveries||[]).filter(d=>d.active).map(d=>d.name);
   const productList=kind==='products';
   const productQuery=productList&&productNameKey(query);
-  const matches=r=>[r.code,r.name,r.specification,r.pack_size,parcelPackingLabel(r),r.notes,categoryName(r.department)??'未分類',productNames(r.product_ids),deliveryNames(r)].join(' ').toLocaleLowerCase().includes(query)
+  const matches=r=>[r.code,r.name,r.specification,r.pack_size,parcelPackingLabel(r),r.notes,categoryName(r.department)??'未分類',productLabels(r.product_ids).join('、'),deliveryLabels(r).join('、')].join(' ').toLocaleLowerCase().includes(query)
     ||(productQuery&&productNameKey(r.name).includes(productQuery));
   const rows=state.boot[kind].filter(r=>!r.archived_at);
   if(productList)rows.sort(compareProductNames);
   const groups=(productList?groupProductRows(rows):rows.map(row=>[row])).filter(group=>group.some(matches));
-  const columns=kind==='clients'?['コード','取引先名','納品先','取扱商品','有効']:['コード','名称','有効'];
+  const filterColumns=masterFilterColumns[kind],tableId=productList?'product':'client';
   const clientsByProduct=new Map();
   if(productList)for(const client of state.boot.clients)for(const productId of client.product_ids||[]){
     const clients=clientsByProduct.get(productId)||[];
@@ -944,7 +950,7 @@ function renderMaster(){
     const [r]=group;
     if(productList)return [categoryName(r.department)??'未分類',r.name,r.specification,
       r.pack_size==null?'—':number(r.pack_size),collect(group,p=>parcelPackingLabel(p)||'—'),r.code,collect(group,p=>p.notes)];
-    if(kind==='clients')return [r.code,r.name,deliveryNames(r),productNames(r.product_ids)];
+    if(kind==='clients')return [r.code,r.name,deliveryLabels(r),productLabels(r.product_ids)];
     return [r.code,r.name];
   };
   const canEdit=capabilities().canMaster;
@@ -954,9 +960,9 @@ function renderMaster(){
       +button('bulk-delete-products','未使用商品を一括削除','trash','danger',rows.some(p=>p.can_delete)?'':'disabled')
     :kind==='clients'?button('import-clients','梱包早見表から取込','plus'):'';
   $('view').removeAttribute('aria-busy');
-  $('view').innerHTML=`<div class="page-heading"><h2>${masterNames[kind]}</h2><div class="row">${productList?button('clear-product-filters','絞り込み解除','reset'):''}${canEdit?productActions+button('new-master','追加','plus','primary'):''}</div></div>
+  $('view').innerHTML=`<div class="page-heading"><h2>${masterNames[kind]}</h2><div class="row">${filterColumns?button('clear-master-filters','絞り込み解除','reset'):''}${canEdit?productActions+button('new-master','追加','plus','primary'):''}</div></div>
     <form id="master-filter" class="filters"><label class="wide">検索<input type="search" name="q" value="${esc(state.masterQuery)}" placeholder="${kind==='products'?'JANコード・商品名・カテゴリ':kind==='clients'?'名称・店舗名・納品先・取扱商品':'コード・名称'}"></label><button type="submit" class="primary">${icon('search')}検索</button></form>
-    <div class="table-wrap"><table class="master-table ${kind}" ${productList?'id="product-column-table" data-filter-scope="products"':''}><thead><tr>${productList?productColumns.map(([key,label])=>columnHeading(key,label)).join(''):columns.map(c=>`<th scope="col">${c}</th>`).join('')}</tr></thead><tbody>${groups.map(group=>{
+    <div class="table-wrap"><table class="master-table ${kind}" ${filterColumns?`id="${tableId}-column-table" data-filter-scope="${kind}"`:''}><thead><tr>${filterColumns?filterColumns.map(([key,label])=>columnHeading(key,label)).join(''):'<th scope="col">コード</th><th scope="col">名称</th><th scope="col">有効</th>'}</tr></thead><tbody>${groups.map(group=>{
       const [r]=group;
       const grouped=group.length>1;
       const action=grouped?'choose-product-record':'edit-master';
@@ -964,19 +970,18 @@ function renderMaster(){
       const photos=productList?productPhotoThumbnails(r,productPhotoSlots(r),'master-list-photo'):'';
       const rowValues=values(group),active=r.active?'有効':'無効';
       const cells=rowValues.map((value,index)=>{
-        if(index!==1)return `<td>${esc(value)}</td>`;
+        if(index!==1)return `<td>${esc(Array.isArray(value)?value.join('、'):value)}</td>`;
         const count=grouped?`（${group.length}件）`:'';
         const name=canEdit?`<button type="button" class="order-link master-name" aria-label="${esc(value)}を編集${count}">${esc(value)}${count}</button>`:esc(value);
         return `<td>${photos?`<div class="master-product-name"><div class="master-list-photos">${photos}</div>${name}</div>`:name}</td>`;
       }).join('');
-      const filterValues=productList?esc(JSON.stringify([...rowValues,number(clientCount)+'件',active].map(value=>String(value??'')))):'';
-      return `<tr class="${r.active?'':'inactive'}"${productList?` data-product-values="${filterValues}"`:''}${canEdit?` data-action="${action}" data-id="${esc(r.id)}"`:''}>${cells}${productList?`<td class="product-clients-cell">${clientCount?
+      const filterValues=filterColumns?esc(JSON.stringify([...rowValues,...(productList?[number(clientCount)+'件']:[]),active]
+        .map(value=>Array.isArray(value)&&value.length?value:[Array.isArray(value)?'':String(value??'')]))):'';
+      return `<tr class="${r.active?'':'inactive'}"${filterColumns?` data-column-values="${filterValues}"`:''}${canEdit?` data-action="${action}" data-id="${esc(r.id)}"`:''}>${cells}${productList?`<td class="product-clients-cell">${clientCount?
         button('product-clients',number(clientCount)+'件','search','secondary',`data-id="${esc(r.id)}" aria-label="${esc(r.name)}の取扱取引先 ${number(clientCount)}件"`):'0件'}</td>`:''}<td>${active}</td></tr>`;
-    }).join('')}</tbody></table>${productList?'<div id="product-list-empty" class="empty" hidden></div>':groups.length?'':'<div class="empty">登録がありません</div>'}</div>`;
-  if(productList){
-    updateProductRows();
-    observeProductPhotos($('view'));
-  }
+    }).join('')}</tbody></table>${filterColumns?`<div id="${tableId}-list-empty" data-master-list-empty class="empty" hidden></div>`:groups.length?'':'<div class="empty">登録がありません</div>'}</div>`;
+  if(filterColumns)updateMasterRows();
+  if(productList)observeProductPhotos($('view'));
 }
 function productGroup(id){
   return groupProductRows(state.boot.products.filter(p=>!p.archived_at)).find(rows=>rows.some(p=>p.id===id));
@@ -1365,10 +1370,10 @@ document.addEventListener('click',async event=>{
   if(action==='clear-column-filter'&&columnMenu){
     $('progress-column-text').value='';changeColumnFilter(columnMenu,{});return;
   }
-  if(action==='clear-product-filters'){
+  if(action==='clear-master-filters'){
     $('progress-column-menu').hidePopover();
-    state.filters.products.columns={};
-    updateProductRows();
+    state.filters[state.master].columns={};
+    updateMasterRows();
     return;
   }
   if(action==='clear-filters'){
@@ -1432,7 +1437,7 @@ document.addEventListener('change',async event=>{
   }
   if(columnMenu&&(target.id==='progress-column-all'||target.hasAttribute('data-column-value'))){
     const filter={...state.filters[columnMenu.scope].columns[columnMenu.key]};
-    if(target.id==='progress-column-all'&&columnMenu.scope==='products'){
+    if(target.id==='progress-column-all'&&columnMenu.scope!=='progress'){
       const mode=filter.include?'include':'exclude',values=new Set(filter[mode]);
       for(const [value] of columnMenu.entries){
         if(target.checked===(mode==='include'))values.add(value);else values.delete(value);
