@@ -538,7 +538,7 @@ try {
       for(const photo of ['/9j/AA==','/9j/AQ==',null]){
         await registerProduct(3,'band',{name:'異なる写真の試験商品',photo_data:photo});
       }
-      await registerProduct(6,'band',{name:'にんにく2Lサイズ 1玉',case_format:'12P×2ネット',pack_size:2,photo_data:'/9j/AA=='});
+      await registerProduct(6,'band',{name:'にんにく2Lサイズ 1玉',case_format:'12P×2ネット',pack_size:2,photo_data:'/9j/AA==',dispatch_grams_per_unit:225.5,dispatch_bulbs_per_unit:12});
       await registerProduct(6,'band',{name:'にんにく2Lサイズ(1玉入)',case_format:'',pack_size:null,photo_data:'/9j/AA=='});
       await registerProduct(6,'band',{name:'にんにく2Lサイズ(1玉入)',case_format:'12P×10ネット',pack_size:10});
       await admin.reload();
@@ -551,8 +551,10 @@ try {
       assert.deepEqual((await example.locator('td:nth-child(4)').allTextContents()).sort(),['10','2','—'].sort());
       const group=repeated.filter({hasText:'（3件）'});
       assert.equal(await group.getByText('両方未入力（2/3件）',{exact:true}).count(),1);
-      const withBulbs=repeated.filter({has:admin.getByText('入力あり',{exact:true})});
-      assert.equal(await withBulbs.getByText('入力あり',{exact:true}).count(),1);
+      assert.equal(await group.getByText('重量 100 g／個',{exact:true}).count(),1);
+      const withBulbs=repeated.filter({has:admin.getByText('玉数 1 玉／個',{exact:true})});
+      assert.equal(await withBulbs.count(),1);
+      assert.equal(await example.getByText('重量 225.5 g／個 / 玉数 12 玉／個',{exact:true}).count(),1);
       await productTable.getByRole('button',{name:'集計数量を絞り込む',exact:true}).click();
       await productMenu.getByRole('checkbox',{name:'入力あり',exact:true}).uncheck();
       assert.equal(await withBulbs.isVisible(),false);
@@ -568,6 +570,7 @@ try {
       const recordButtons=chooseRecord.locator('.product-record-choice');
       assert.equal(await recordButtons.count(),3);
       assert.equal(await recordButtons.filter({hasText:'集計数量は両方未入力'}).count(),2);
+      assert.equal(await recordButtons.filter({hasText:'重量 100 g／個'}).count(),1);
       assert.match(await recordButtons.first().innerText(),/写真あり/);
       assert.match(await recordButtons.nth(1).innerText(),/写真なし/);
       const secondRecord=await recordButtons.nth(1).boundingBox();

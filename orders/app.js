@@ -971,7 +971,10 @@ function updatePhotoRotation(){
   dialog.querySelector('[data-action="save-photo-rotation"]').disabled=photoEdit.angle===photoEdit.saved;
 }
 
-const missingDispatchConversion=product=>product.dispatch_grams_per_unit==null&&product.dispatch_bulbs_per_unit==null;
+function dispatchConversionLabel(product){
+  const {dispatch_grams_per_unit:grams,dispatch_bulbs_per_unit:bulbs}=product;
+  return [grams==null?'':`重量 ${number(grams)} g／個`,bulbs==null?'':`玉数 ${number(bulbs)} 玉／個`].filter(Boolean).join(' / ');
+}
 
 function groupProductRows(products){
   const identities=new Map();
@@ -1062,8 +1065,10 @@ function renderMaster(){
       const clientCount=productList?new Set(group.flatMap(product=>clientsByProduct.get(product.id)||[])).size:0;
       const photos=productList?productPhotoThumbnails(r,productPhotoSlots(r),'master-list-photo'):'';
       const rowValues=values(group),active=r.active?'有効':'無効';
-      const missingConversions=productList?group.filter(missingDispatchConversion).length:0;
-      const conversion=missingConversions?'両方未入力':'入力あり';
+      const conversions=productList?group.map(dispatchConversionLabel):[];
+      const missingConversions=conversions.filter(value=>!value).length;
+      const recordedConversions=[...new Set(conversions.filter(Boolean))];
+      const conversion=[...(missingConversions?['両方未入力']:[]),...(recordedConversions.length?['入力あり']:[])];
       const cells=rowValues.map((value,index)=>{
         if(index!==1)return `<td>${esc(Array.isArray(value)?value.join('、'):value)}</td>`;
         const count=grouped?`（${group.length}件）`:'';
@@ -1073,7 +1078,7 @@ function renderMaster(){
       const filterValues=filterColumns?esc(JSON.stringify([...rowValues,...(productList?[number(clientCount)+'件',conversion]:[]),active]
         .map(value=>Array.isArray(value)&&value.length?value:[Array.isArray(value)?'':String(value??'')]))):'';
       return `<tr class="${r.active?'':'inactive'}"${filterColumns?` data-column-values="${filterValues}"`:''}${canEdit?` data-action="${action}" data-id="${esc(r.id)}"`:''}>${cells}${productList?`<td class="product-clients-cell">${clientCount?
-        button('product-clients',number(clientCount)+'件','search','secondary',`data-id="${esc(r.id)}" aria-label="${esc(r.name)}の取扱取引先 ${number(clientCount)}件"`):'0件'}</td><td>${missingConversions?`<span class="badge missing-conversion">${conversion}${grouped?`（${number(missingConversions)}/${number(group.length)}件）`:''}</span>`:conversion}</td>`:''}<td>${active}</td></tr>`;
+        button('product-clients',number(clientCount)+'件','search','secondary',`data-id="${esc(r.id)}" aria-label="${esc(r.name)}の取扱取引先 ${number(clientCount)}件"`):'0件'}</td><td>${recordedConversions.map(value=>`<div>${esc(value)}</div>`).join('')}${missingConversions?`<span class="badge missing-conversion">両方未入力${grouped?`（${number(missingConversions)}/${number(group.length)}件）`:''}</span>`:''}</td>`:''}<td>${active}</td></tr>`;
     }).join('')}</tbody></table>${filterColumns?`<div id="${tableId}-list-empty" data-master-list-empty class="empty" hidden></div>`:groups.length?'':'<div class="empty">登録がありません</div>'}</div>`;
   if(filterColumns)updateMasterRows();
   if(productList)observeProductPhotos($('view'));
@@ -1129,7 +1134,7 @@ function chooseProductRecord(id){
       const name=`${index+1}. ${product.name}`;
       return `<button type="button" class="secondary product-record-choice" data-action="edit-master" data-id="${product.id}"
         aria-label="${esc(name)}" aria-describedby="product-record-${product.id}">
-        ${icon('edit')}<span><strong>${esc(name)}</strong><small id="product-record-${product.id}">${product.has_photo?'写真あり':'写真なし'}${missingDispatchConversion(product)?' ／ 集計数量は両方未入力':''}${product.notes?' ／ '+esc(product.notes):''}</small></span>
+        ${icon('edit')}<span><strong>${esc(name)}</strong><small id="product-record-${product.id}">${product.has_photo?'写真あり':'写真なし'} ／ ${esc(dispatchConversionLabel(product)||'集計数量は両方未入力')}${product.notes?' ／ '+esc(product.notes):''}</small></span>
       </button>`;
     }).join('')}</div>
     <div class="dialog-actions">${button('close-action','閉じる','close')}</div>`);
