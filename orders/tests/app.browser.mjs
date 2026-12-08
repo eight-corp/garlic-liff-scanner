@@ -41,12 +41,14 @@ try {
       const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
       await page.clock.setFixedTime(databaseDay+'T12:00:00+09:00');
       await page.goto('https://orders.test/orders/');
-      await page.getByRole('heading',{name:actor==='viewer'?'過去注文検索':'注文入力',exact:true}).waitFor();
-      if(actor!=='viewer')await page.locator('#entry-form').waitFor();
+      await page.getByRole('heading',{name:'進捗一覧',exact:true}).waitFor();
+      assert.equal(await page.locator('.main-nav [aria-current=page]').innerText(),'進捗一覧');
       return page;
     }
     try {
       const sales=await pageFor('sales');
+      await sales.getByRole('button',{name:'注文入力',exact:true}).click();
+      await sales.locator('#entry-form').waitFor();
       const openClientOrder={name:s.client.name+'の注文を開く',exact:true};
       assert.equal(await sales.locator('#filter-form,.list-table').count(),0,'Order input has no search or list');
       assert.equal(await sales.getByRole('button',{name:'注文を追加',exact:true}).count(),0);
