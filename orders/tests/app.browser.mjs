@@ -522,7 +522,15 @@ try {
       await admin.locator('#packing-import-form').getByRole('button',{name:'閉じる',exact:true}).click();
       const listedEditions=admin.locator('.master-table tbody tr').filter({hasText:'新旧の照合用商品'});
       assert.equal(await listedEditions.count(),2);
-      assert.deepEqual((await listedEditions.locator('td:nth-child(7)').allTextContents()).sort(),['新','旧']);
+      assert.deepEqual((await listedEditions.locator('.product-photo-edition').allTextContents()).sort(),['新','旧']);
+      assert.deepEqual(await listedEditions.locator('td:nth-child(7)').allTextContents(),['','']);
+      assert.ok(await listedEditions.locator('.product-photo-edition').evaluateAll(labels=>labels.every(label=>
+        label.getBoundingClientRect().right<=label.nextElementSibling.getBoundingClientRect().left)));
+      const newEdition=(await rpc('admin','orders_bootstrap')).products.find(product=>product.name==='新旧の照合用商品'&&product.photo_edition==='新');
+      await rpc('admin','orders_save_master',{p_kind:'products',p_id:newEdition.id,p_revision:newEdition.revision,
+        p_data:{...newEdition,notes:'新\n手作業で追記した備考'}});
+      await admin.getByRole('button',{name:'再読み込み',exact:true}).click();
+      await listedEditions.getByText('手作業で追記した備考',{exact:true}).waitFor();
       const sharedProduct={name:'試験用ニンニク100g',department:'black',pack_size:24,case_format:'100g×24袋'};
       const registerProduct=(limit,method,extra)=>rpc('admin','orders_save_master',{
         p_kind:'products',p_id:null,p_revision:0,

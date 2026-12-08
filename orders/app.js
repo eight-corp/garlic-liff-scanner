@@ -976,10 +976,21 @@ function dispatchConversionLabel(product){
   return [grams==null?'':`重量 ${number(grams)} g／個`,bulbs==null?'':`玉数 ${number(bulbs)} 玉／個`].filter(Boolean).join(' / ');
 }
 
+function productPhotoEdition(product){
+  const firstLine=(product.notes??'').split(/\r?\n/,1)[0].trim();
+  return product.photo_edition??(/^[新旧]$/.test(firstLine)?firstLine:'');
+}
+function productListNotes(product){
+  const notes=product.notes??'';
+  const [firstLine,...rest]=notes.split(/\r?\n/);
+  const edition=productPhotoEdition(product);
+  return edition&&firstLine.trim()===edition?rest.join('\n'):notes;
+}
+
 function groupProductRows(products){
   const identities=new Map();
   for(const product of products){
-    const identity=JSON.stringify([productNameKey(product.name),product.photo_edition??null,product.department,product.code,
+    const identity=JSON.stringify([productNameKey(product.name),productPhotoEdition(product),product.department,product.code,
       productTextKey(product.specification),product.unit,product.active,product.pack_size??null,productTextKey(product.case_format)]);
     if(!identities.has(identity))identities.set(identity,new Map());
     const groups=identities.get(identity);
@@ -1045,7 +1056,7 @@ function renderMaster(){
   const values=group=>{
     const [r]=group;
     if(productList)return [categoryName(r.department)??'未分類',r.name,r.specification,
-      r.pack_size==null?'—':number(r.pack_size),collect(group,p=>parcelPackingLabel(p)||'—'),r.code,collect(group,p=>p.notes)];
+      r.pack_size==null?'—':number(r.pack_size),collect(group,p=>parcelPackingLabel(p)||'—'),r.code,collect(group,productListNotes)];
     if(kind==='clients')return [r.code,r.name,deliveryLabels(r),productLabels(r.product_ids)];
     return [r.code,r.name];
   };
@@ -1064,6 +1075,7 @@ function renderMaster(){
       const action=grouped?'choose-product-record':'edit-master';
       const clientCount=productList?new Set(group.flatMap(product=>clientsByProduct.get(product.id)||[])).size:0;
       const photos=productList?productPhotoThumbnails(r,productPhotoSlots(r),'master-list-photo'):'';
+      const edition=productList?productPhotoEdition(r):'';
       const rowValues=values(group),active=r.active?'有効':'無効';
       const conversions=productList?group.map(dispatchConversionLabel):[];
       const missingConversions=conversions.filter(value=>!value).length;
@@ -1073,7 +1085,10 @@ function renderMaster(){
         if(index!==1)return `<td>${esc(Array.isArray(value)?value.join('、'):value)}</td>`;
         const count=grouped?`（${group.length}件）`:'';
         const name=canEdit?`<button type="button" class="order-link master-name" aria-label="${esc(value)}を編集${count}">${esc(value)}${count}</button>`:esc(value);
-        return `<td>${photos?`<div class="master-product-name"><div class="master-list-photos">${photos}</div>${name}</div>`:name}</td>`;
+        return `<td>${photos||edition?`<div class="master-product-name">
+          ${edition?`<span class="badge product-photo-edition">${esc(edition)}</span>`:''}
+          ${photos?`<div class="master-list-photos">${photos}</div>`:''}
+          ${name}</div>`:name}</td>`;
       }).join('');
       const filterValues=filterColumns?esc(JSON.stringify([...rowValues,...(productList?[number(clientCount)+'件',conversion]:[]),active]
         .map(value=>Array.isArray(value)&&value.length?value:[Array.isArray(value)?'':String(value??'')]))):'';
