@@ -96,7 +96,7 @@ function renderList(){
   if(!progress||!$('progress-column-table')){
     unobserveProductPhotos($('view'));
     $('view').innerHTML=`<div class="page-heading"><div><h2>${progress?'進捗一覧':'過去注文検索'}</h2><div id="order-list-count" class="muted"></div></div>
-      ${progress?`<div class="row">${button('daily-shipping','当日出荷集計','package')}${button('clear-filters','絞り込み解除','reset')}</div>`:''}</div>
+      ${progress?`<div class="row">${button('progress-shipping','出荷集計','package')}${button('clear-filters','絞り込み解除','reset')}</div>`:''}</div>
     ${progress?progressFlow():filterForm()}<div class="table-wrap"><table class="list-table" ${progress?'id="progress-column-table"':''}><thead><tr>
       ${columns.map(([key,label])=>progress?`<th scope="col"><div class="progress-column-heading"><span>${label}</span><button type="button" class="column-filter-toggle" data-action="column-filter" data-column="${key}" aria-expanded="false" aria-controls="progress-column-menu" title="${label}を絞り込む" aria-label="${label}を絞り込む">${icon('filter')}</button></div></th>`:`<th>${label}</th>`).join('')}
     </tr></thead><tbody id="order-list-rows"></tbody></table><div id="order-list-empty" class="empty" hidden>該当する注文はありません</div></div>
@@ -1059,30 +1059,19 @@ function dailyShippingReport(data){
     return `<section class="daily-shipping-section"><h3>${esc(name)}</h3><div class="table-wrap"><table class="daily-shipping-table"><thead><tr>
       <th scope="col">規格</th>${headings}</tr></thead><tbody>${row(group.total,true)}${group.rows.map(record=>row(record)).join('')}</tbody></table></div></section>`;
   }).join('');
-  return `<p><strong>${date(data.day)}</strong> 出荷予定</p>
-    <div class="table-wrap daily-status-counts"><table class="daily-shipping-table"><thead><tr><th scope="col">ステータス</th>${headings}</tr></thead>
+  return `<div class="table-wrap daily-status-counts"><table class="daily-shipping-table"><thead><tr><th scope="col">ステータス</th>${headings}</tr></thead>
       <tbody>${countRow('注文数','orders')}${countRow('未分類の明細数','unclassified')}</tbody></table></div>
     <p class="muted">注文数量を現在のステータス別に表示します。重量や玉数が未設定の明細は、換算未設定の件数に表示します。</p>${groups}`;
 }
 
-async function openDailyShipping(){
+async function openProgressShipping(){
   await busy($('view'),async()=>{
-    const data=await rpc('orders_daily_shipping',{p_day:null});
+    const data=await rpc('orders_progress_shipping');
     if(state.view!=='progress')return;
-    actionDialog('当日出荷集計',`<label class="daily-shipping-date">出荷日<input type="date" id="daily-shipping-day" value="${esc(data.day)}"></label>
-      <div id="daily-shipping-content">${dailyShippingReport(data)}</div>
+    actionDialog('出荷集計',`<p>進捗一覧の全件を集計しています。</p>
+      ${dailyShippingReport(data)}
       <div class="dialog-actions">${button('close-action','閉じる','close')}</div>`);
   });
-}
-async function changeDailyShippingDate(input){
-  if(!input.value){input.value=input.defaultValue;return;}
-  const saved=await busy($('action-dialog'),async()=>{
-    const data=await rpc('orders_daily_shipping',{p_day:input.value});
-    $('daily-shipping-content').innerHTML=dailyShippingReport(data);
-    input.defaultValue=data.day;
-    return true;
-  },'action-error');
-  if(!saved)input.value=input.defaultValue;
 }
 
 function readClientProductPacking(row){
@@ -1149,7 +1138,7 @@ document.addEventListener('click',async event=>{
   }
   if(action==='edit-line-progress'){openLineProgress(control.dataset.id);return;}
   if(action==='save-line-progress'){await saveLineProgress();return;}
-  if(action==='daily-shipping'){await openDailyShipping();return;}
+  if(action==='progress-shipping'){await openProgressShipping();return;}
   if(action==='dismiss-notice'){notice('');return;}
   if(action==='clear-entry'){if(state.entryDirty&&!confirm('入力中の内容をクリアしますか？'))return;state.entryDraft=newDraft();state.entryDirty=false;renderInput();return;}
   if(action==='open-order'){void openOrder(control.dataset.id);return;}
@@ -1321,7 +1310,6 @@ document.addEventListener('input',event=>{
     if(event.target.name==='status')progressForm.querySelector('[data-prepared-fields]').hidden=event.target.value!=='working';
     return;
   }
-  if(event.target.id==='daily-shipping-day')return;
   if(event.target.hasAttribute('data-progress-note')){
     const item=editableProgressItem(event.target.dataset.progressNote);
     if(item)stageLineProgress(item,{note:event.target.value});
@@ -1349,7 +1337,6 @@ document.addEventListener('input',event=>{
   if(quantityId&&ctx.draft){const row=ctx.draft.items.find(i=>i.id===quantityId);if(row)row[event.target.dataset.quantity?'quantity':'loose_quantity']=event.target.value;ctx.markDirty();refreshPackTotals(ctx.inline?'entry-form':'draft-form',ctx.draft);}
 });
 document.addEventListener('change',async event=>{
-  if(event.target.id==='daily-shipping-day'){await changeDailyShippingDate(event.target);return;}
   if(event.target.id==='packing-import-file'){
     await loadProductImport(event.target.files[0]);
     return;

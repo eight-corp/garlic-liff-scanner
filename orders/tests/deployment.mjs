@@ -193,7 +193,7 @@ export function dailyShippingDeploymentSql({reportOnly=false}={}){
   return `begin;
 set local lock_timeout='5s';
 ${reportOnly?'':[dailyConversionSchema(schema),schemaSection(schema,'create or replace function orders_private.save_master(','create or replace function orders_private.decode_product_photo')].join('\n')}
-${schemaSection(schema,'create or replace function public.orders_daily_shipping','do $permissions$')}
+${schemaSection(schema,'create or replace function orders_private.shipping_summary','do $permissions$')}
 notify pgrst,'reload schema';
 commit;`;
 }

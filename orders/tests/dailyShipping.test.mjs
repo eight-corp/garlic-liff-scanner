@@ -36,7 +36,7 @@ test('daily shipping accepts thousands separators and leaves weight ranges unset
   assert.equal(rows.find(row=>row.label==='M').total.missingBulbs,1);
 });
 
-test('daily shipping reads all scheduled lines with order progress and saved pack counts',async()=>{
+test('progress shipping includes every date and uses order progress and saved pack counts',async()=>{
   const {db,rpc}=await database();
   try{
     const s=await seed(rpc,{linkBlack:true});
@@ -79,6 +79,13 @@ test('daily shipping reads all scheduled lines with order progress and saved pac
     assert.equal(tomorrow.day,next_day);
     assert.deepEqual(tomorrow.status_counts,{draft:{orders:1,unclassified:0}});
     assert.equal(tomorrow.lines[0].loose,99);
+    await assert.rejects(rpc('outsider','orders_progress_shipping'),/権限/);
+    const report=await rpc('viewer','orders_progress_shipping');
+    const progress=await rpc('viewer','orders_list',{p_filters:{hide_cancelled:true}});
+    assert.equal(Object.values(report.status_counts).reduce((sum,state)=>sum+state.orders,0),progress.total);
+    assert.deepEqual(report.status_counts,{...daily.status_counts,draft:{orders:2,unclassified:0}});
+    assert.equal(report.lines.length,3);
+    assert.deepEqual(report.lines.filter(line=>line.category==='black').map(line=>line.loose).sort((a,b)=>a-b),[5,99]);
     const dry=daily.lines.find(line=>line.category==='dry');
     assert.equal(dry.status,'pending');
     assert.equal(dry.pack_size,10);

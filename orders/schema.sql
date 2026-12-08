@@ -1404,14 +1404,14 @@ end; $$;
 revoke all on function public.orders_product_photo_two(text,uuid) from public,anon,authenticated;
 grant execute on function public.orders_product_photo_two(text,uuid) to anon,authenticated;
 
-create or replace function public.orders_daily_shipping(p_worker_id text,p_day date)
-returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $daily_shipping$
-declare v_day date:=coalesce(p_day,(now() at time zone 'Asia/Tokyo')::date); v_report jsonb;
+create or replace function orders_private.shipping_summary(p_worker_id text,p_day date)
+returns jsonb language plpgsql set search_path=pg_catalog,public as $shipping_summary$
+declare v_report jsonb;
 begin
   perform orders_private.require_user(p_worker_id);
   with scheduled as materialized (
     select id,progress from orders_private.order_summary
-    where requested_ship_date=v_day and status<>'cancelled'
+    where status<>'cancelled' and (p_day is null or requested_ship_date=p_day)
   ), lines as materialized (
     select o.progress,p.department,i.product_name,i.specification,p.case_format,i.quantity,i.loose_quantity,
       orders_private.effective_pack_size(i) pack_size,p.dispatch_grams_per_unit,p.dispatch_bulbs_per_unit
@@ -1423,7 +1423,7 @@ begin
     ) unclassified
     from scheduled o group by o.progress
   )
-  select jsonb_build_object('day',v_day,
+  select jsonb_build_object('day',p_day,
     'status_counts',coalesce((select jsonb_object_agg(progress,jsonb_build_object(
       'orders',order_count,'unclassified',unclassified)) from counts),'{}'::jsonb),
     'unclassified_count',coalesce((select sum(unclassified) from counts),0),
@@ -1436,7 +1436,20 @@ begin
     ),'[]'::jsonb)
   ) into v_report;
   return v_report;
-end; $daily_shipping$;
+end; $shipping_summary$;
+revoke all on function orders_private.shipping_summary(text,date) from public,anon,authenticated;
+
+create or replace function public.orders_progress_shipping(p_worker_id text)
+returns jsonb language sql security definer set search_path=pg_catalog,public as $progress_shipping$
+  select orders_private.shipping_summary(p_worker_id,null::date);
+$progress_shipping$;
+revoke all on function public.orders_progress_shipping(text) from public,anon,authenticated;
+grant execute on function public.orders_progress_shipping(text) to anon,authenticated;
+
+create or replace function public.orders_daily_shipping(p_worker_id text,p_day date)
+returns jsonb language sql security definer set search_path=pg_catalog,public as $daily_shipping$
+  select orders_private.shipping_summary(p_worker_id,coalesce(p_day,(now() at time zone 'Asia/Tokyo')::date));
+$daily_shipping$;
 revoke all on function public.orders_daily_shipping(text,date) from public,anon,authenticated;
 grant execute on function public.orders_daily_shipping(text,date) to anon,authenticated;
 
