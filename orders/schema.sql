@@ -778,16 +778,33 @@ begin
   return public.orders_detail(p_worker_id,p_order_id);
 end; $single_progress$;
 
-create or replace function public.orders_save_progress(p_worker_id text,p_order_id uuid,p_revision integer,p_changes jsonb)
+create or replace function public.orders_save_progress(p_worker_id text,p_order_id uuid,p_revision integer,p_changes jsonb,p_dates jsonb)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $batch_progress$
-declare r public.orders_orders; v_change jsonb;
+declare r public.orders_orders; v_change jsonb; v_ship date; v_arrival date;
 begin
   r:=orders_private.lock_order(p_worker_id,p_order_id,p_revision);
   if r.status<>'confirmed' then raise exception '確定済みの注文だけ明細を更新できます。'; end if;
   if jsonb_typeof(p_changes) is distinct from 'array' then raise exception '明細の変更内容が不正です。'; end if;
-  if jsonb_array_length(p_changes) not between 1 and 100 or
+  if jsonb_array_length(p_changes)>100 or (jsonb_array_length(p_changes)=0 and p_dates is null) or
     (select count(distinct (value->>'item_id')::uuid) from jsonb_array_elements(p_changes))<>jsonb_array_length(p_changes) then
     raise exception '更新する明細が不正です。';
+  end if;
+  if p_dates is not null then
+    if jsonb_typeof(p_dates)<>'object' or not (p_dates ? 'arrival_date') or
+      coalesce(p_dates->>'requested_ship_date','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then
+      raise exception '出荷日と着日を確認してください。';
+    end if;
+    if coalesce(p_dates->>'arrival_date','')<>'' and p_dates->>'arrival_date' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then
+      raise exception '着日を確認してください。';
+    end if;
+    v_ship:=(p_dates->>'requested_ship_date')::date;
+    v_arrival:=nullif(p_dates->>'arrival_date','')::date;
+    if v_ship is distinct from r.requested_ship_date or v_arrival is distinct from r.arrival_date then
+      update public.orders_orders set requested_ship_date=v_ship,arrival_date=v_arrival where id=p_order_id;
+      perform orders_private.event(p_order_id,p_worker_id,'schedule',jsonb_build_object(
+        'previous_ship_date',r.requested_ship_date,'previous_arrival_date',r.arrival_date,
+        'requested_ship_date',v_ship,'arrival_date',v_arrival));
+    end if;
   end if;
   for v_change in select value from jsonb_array_elements(p_changes) loop
     perform orders_private.set_line_progress(p_worker_id,p_order_id,(v_change->>'item_id')::uuid,v_change->>'status',v_change->>'note',
@@ -795,6 +812,13 @@ begin
   end loop;
   return public.orders_detail(p_worker_id,p_order_id);
 end; $batch_progress$;
+revoke all on function public.orders_save_progress(text,uuid,integer,jsonb,jsonb) from public,anon,authenticated;
+grant execute on function public.orders_save_progress(text,uuid,integer,jsonb,jsonb) to anon,authenticated;
+
+create or replace function public.orders_save_progress(p_worker_id text,p_order_id uuid,p_revision integer,p_changes jsonb)
+returns jsonb language sql set search_path=pg_catalog,public as $line_batch$
+  select public.orders_save_progress(p_worker_id,p_order_id,p_revision,p_changes,null::jsonb);
+$line_batch$;
 revoke all on function public.orders_save_progress(text,uuid,integer,jsonb) from public,anon,authenticated;
 grant execute on function public.orders_save_progress(text,uuid,integer,jsonb) to anon,authenticated;
 

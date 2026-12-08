@@ -52,7 +52,18 @@ test('mixed product categories are not stored on the order and work in lists, up
     assert.ok(unchanged.items.every(item=>item.work_status==='unstarted'&&!item.work_note));
     await assert.rejects(batch([readyBlack,readyBlack]),/明細が不正/);
     const previousRevision=mixed.header.revision;
-    mixed=await batch([readyBlack,{item_id:items[0].id,status:'working',note:'乾燥の作業備考'}]);
+    const dates={requested_ship_date:'2026-10-28',arrival_date:'2026-10-29'};
+    const saveDetail=(p_changes,p_dates,actor='sales')=>rpc(actor,'orders_save_progress',{...params(),p_changes,p_dates});
+    await assert.rejects(saveDetail([],dates,'viewer'),/権限/);
+    await assert.rejects(saveDetail([readyBlack],{...dates,requested_ship_date:''}),/出荷日/);
+    await assert.rejects(saveDetail([{...readyBlack,item_id:crypto.randomUUID()}],dates),/未出荷の明細/);
+    assert.equal((await rpc('viewer','orders_detail',{p_order_id:id})).header.requested_ship_date,header.requested_ship_date);
+    mixed=await saveDetail([readyBlack,{item_id:items[0].id,status:'working',note:'乾燥の作業備考'}],dates);
+    assert.equal(mixed.header.requested_ship_date,dates.requested_ship_date);
+    assert.equal(mixed.header.arrival_date,dates.arrival_date);
+    assert.equal(mixed.events.find(event=>event.kind==='schedule').detail.previous_ship_date,header.requested_ship_date);
+    mixed=await saveDetail([],{...dates,arrival_date:''});
+    assert.equal(mixed.header.arrival_date,null);
     assert.deepEqual(mixed.items.map(item=>[item.work_status,item.work_note]),[
       ['working','乾燥の作業備考'],['ready','黒の作業備考'],
     ]);
