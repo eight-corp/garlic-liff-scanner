@@ -287,8 +287,12 @@ try {
       await office.waitForFunction(()=>document.querySelector('#order-dialog .line-progress-button')?.textContent==='一部出荷準備完了',{},{timeout:12000});
       await officeOrder.getByLabel('乾燥にんにくの備考',{exact:true}).fill('未保存の現場メモ');
       assert.equal(await order.getByRole('button',{name:'出荷を登録',exact:true}).count(),0);
-      assert.deepEqual((await lineRow.locator('td').allTextContents()).slice(2,8).map(value=>value.trim()),
-        ['12 個','10 ケース','3 個','123 個','8 ケース / 2 個','0 ケース']);
+      const detailTotals=order.locator('.detail-quantity-summary');
+      const totalValues=()=>detailTotals.locator('dd').evaluateAll(cells=>cells.map(cell=>cell.firstChild.textContent));
+      assert.deepEqual(await totalValues(),['123 個','25 個','98 個','0 個']);
+      assert.equal(await detailTotals.evaluate(grid=>grid.scrollWidth<=grid.clientWidth+1),true);
+      assert.deepEqual((await lineRow.locator('[data-line-quantity]').allTextContents()).map(text=>text.trim()),
+        ['2 ケース / 1 個','8 ケース / 2 個','0 ケース']);
       const shipButton=lineRow.getByRole('button',{name:'乾燥にんにくの出荷登録',exact:true});
       await shipButton.click();
       const ship=lineProgress.locator('#shipment-form');
@@ -326,8 +330,10 @@ try {
       await sales.waitForFunction(expected=>[...document.querySelectorAll('#order-list-rows td.numeric')].slice(0,4)
         .map(cell=>cell.textContent).join('|')===expected.join('|'),['123','25','49','49']);
       assert.equal(await lineRow.locator('.badge.partial').count(),1);
-      assert.equal(await lineRow.locator('td').nth(6).innerText(),'4 ケース / 1 個');
-      assert.equal(await lineRow.locator('td').nth(7).innerText(),'4 ケース / 1 個');
+      assert.deepEqual(await totalValues(),['123 個','25 個','49 個','49 個']);
+      assert.deepEqual((await lineRow.locator('[data-line-quantity]').allTextContents()).map(text=>text.trim()),
+        ['2 ケース / 1 個','4 ケース / 1 個','4 ケース / 1 個']);
+      assert.equal(await detailTotals.locator('[data-quantity-total="ready"] small').innerText(),'4 ケース / バラ 1 個');
       await office.clock.fastForward(60_001);
       await office.getByText('他の担当者が更新しました',{exact:true}).waitFor({timeout:12000});
       assert.equal(await officeOrder.getByLabel('乾燥にんにくの備考',{exact:true}).inputValue(),'未保存の現場メモ');
@@ -343,8 +349,9 @@ try {
       await order.getByRole('status').filter({hasText:'出荷を登録しました。'}).waitFor();
       await sales.waitForFunction(expected=>[...document.querySelectorAll('#order-list-rows td.numeric')].slice(0,4)
         .map(cell=>cell.textContent).join('|')===expected.join('|'),['123','0','0','123']);
-      assert.equal(await lineRow.locator('td').nth(6).innerText(),'0 ケース');
-      assert.equal(await lineRow.locator('td').nth(7).innerText(),'10 ケース / 3 個');
+      assert.deepEqual(await totalValues(),['123 個','0 個','0 個','123 個']);
+      assert.deepEqual((await lineRow.locator('[data-line-quantity]').allTextContents()).map(text=>text.trim()),
+        ['0 ケース','0 ケース','10 ケース / 3 個']);
       assert.equal(await shipButton.count(),0);
       await order.getByLabel('出荷日',{exact:true}).fill(databaseDay);
       await order.getByLabel('着日',{exact:true}).fill('');
@@ -974,9 +981,13 @@ try {
       await detailThumbnails.last().locator('img').waitFor();
       assert.equal(await detailThumbnails.last().locator('img').evaluate(img=>img.naturalWidth),64);
       assert.equal(await detailThumbnails.last().evaluate(photo=>photo.getBoundingClientRect().right<=photo.closest('.order-line-product').querySelector('.order-line-name').getBoundingClientRect().left),true);
-      assert.deepEqual(await officeOrder.locator('.detail-table th').allTextContents(),['進捗','商品・規格','入数','注文ケース数','バラ数','合計数量','準備済み数量','出荷数量','備考']);
+      assert.deepEqual(await officeOrder.locator('.detail-table th').allTextContents(),['進捗','商品・規格','入数','注文ケース数','バラ数','合計数量','準備が必要な数量','出荷できる数量','出荷済み数量','備考']);
       assert.equal(await detailLines.first().locator('td').first().getAttribute('class'),'progress-cell');
       assert.deepEqual(await detailLines.evaluateAll(lines=>lines.map(row=>[row.cells[2].textContent,row.cells[5].textContent])),[['12 個','12 個'],['未設定','—']]);
+      const mixedTotals=officeOrder.locator('.detail-quantity-summary');
+      assert.deepEqual(await mixedTotals.locator('dd').evaluateAll(cells=>cells.map(cell=>cell.firstChild.textContent)),
+        ['個数未確定','個数未確定','0 個','0 個']);
+      assert.equal(await mixedTotals.locator('[data-quantity-total="ordered"] small').innerText(),'16 ケース / バラ 0 個');
       await officeOrder.getByRole('button',{name:'注文を閉じる',exact:true}).click();
       const statusFilter=office.getByRole('button',{name:'状態を絞り込む',exact:true});
       await statusFilter.click();

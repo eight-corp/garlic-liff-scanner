@@ -439,7 +439,41 @@ function shippedPercent(item){
   const shipped=Number(item.shipped_quantity)*pack+Number(item.shipped_loose_quantity??0);
   return total>0?Math.min(100,shipped/total*100):0;
 }
-function renderOrderLine(item,product,canWork){
+const detailQuantityLabels={
+  ordered:'合計注文数量',unprepared:'準備が必要な数量',ready:'出荷できる数量',shipped:'出荷済み数量'
+};
+function detailQuantities(item){
+  const cases=readyCases(item),loose=readyLoose(item);
+  return {
+    ordered:[Number(item.quantity),Number(item.loose_quantity??0)],
+    unprepared:[Math.max(0,Math.round((remaining(item)-cases)*1000)/1000),Math.max(0,remainingLoose(item)-loose)],
+    ready:[cases,loose],
+    shipped:[Number(item.shipped_quantity??0),Number(item.shipped_loose_quantity??0)]
+  };
+}
+function detailQuantitySummary(items,cancelled){
+  const lines=items.map(item=>({pack:item.effective_pack_size,quantities:detailQuantities(item)}));
+  return `<section aria-labelledby="detail-quantity-heading">
+    <div class="section-heading"><h3 id="detail-quantity-heading">数量の内訳</h3><small class="muted">保存済みの数量</small></div>
+    <dl class="detail-quantity-summary">${Object.entries(detailQuantityLabels).map(([key,label])=>{
+      if(cancelled&&(key==='unprepared'||key==='ready'))return definition(label,'—');
+      let cases=0n,loose=0n,pieces=0n,unknown=false;
+      for(const line of lines){
+        const [caseCount,looseCount]=line.quantities[key];
+        if(!caseCount&&!looseCount)continue;
+        cases+=BigInt(Math.round(caseCount*1000));
+        loose+=BigInt(looseCount);
+        const total=packedQuantity(caseCount,line.pack,looseCount);
+        if(total===null)unknown=true;
+        else pieces+=total;
+      }
+      const amount=unknown?'個数未確定':formatPackedQuantity(pieces)+' 個';
+      const breakdown=`${formatPackedQuantity(cases)} ケース / バラ ${loose.toLocaleString('ja-JP')} 個`;
+      return `<div data-quantity-total="${key}"><dt>${label}</dt><dd>${amount}<small>${breakdown}</small></dd></div>`;
+    }).join('')}</dl>
+  </section>`;
+}
+function renderOrderLine(item,product,canWork,cancelled){
   const pending=state.progressDrafts.get(item.id);
   const editable=canWork&&hasRemaining(item);
   const status=itemProgress(item,pending);
@@ -447,6 +481,7 @@ function renderOrderLine(item,product,canWork){
     aria-label="${esc(item.product_name)}の進捗を変更">${badge(status)}</button>`:badge(status);
   const shipping=editable&&canShipItem(item)?button('edit-line-progress','出荷登録','truck','secondary',
     `data-id="${esc(item.id)}" data-focus-shipment aria-label="${esc(item.product_name)}の出荷登録"`):'';
+  const quantities=detailQuantities(item);
   const note=pending?.note??item.work_note??'';
   const noteDisplay=editable?`<input type="text" data-progress-note="${esc(item.id)}" value="${esc(note)}"
     aria-label="${esc(item.product_name)}の備考" maxlength="2000">`:`<span class="note">${esc(note)}</span>`;
@@ -457,8 +492,9 @@ function renderOrderLine(item,product,canWork){
     <td class="numeric item-quantities">${number(item.quantity)} ケース</td>
     <td class="numeric item-quantities">${number(item.loose_quantity)} 個</td>
     <td class="numeric item-quantities">${shipmentTotal(item.quantity,item.effective_pack_size,item.loose_quantity)}</td>
-    <td class="numeric item-quantities">${caseAndLoose(readyCases(item),readyLoose(item))}</td>
-    <td class="numeric item-quantities">${caseAndLoose(Number(item.shipped_quantity),Number(item.shipped_loose_quantity??0))}
+    <td class="numeric item-quantities" data-line-quantity="unprepared">${cancelled?'—':caseAndLoose(...quantities.unprepared)}</td>
+    <td class="numeric item-quantities" data-line-quantity="ready">${cancelled?'—':caseAndLoose(...quantities.ready)}</td>
+    <td class="numeric item-quantities" data-line-quantity="shipped">${caseAndLoose(...quantities.shipped)}
       <div class="meter"><span style="width:${shippedPercent(item)}%"></span></div></td>
     <td class="detail-note">${noteDisplay}</td>
   </tr>`;
@@ -483,9 +519,10 @@ function renderDetail(){state.draft=null;orderHeading();const {header:h,items,sh
   <div class="row">${badge(h.progress)}${canEditOrder()?button('edit-order','注文を変更','edit'):''}${capabilities().canApprove&&h.status==='pending'?button('approve-order','注文を確定','approve','primary')+button('return-order','差戻し','reset'):''}${capabilities().canApprove&&h.status!=='cancelled'&&!shipped?button('cancel-order','注文取消','close','danger'):''}${capabilities().canMaster&&h.status==='cancelled'&&!shipped?button('delete-order','注文を完全削除','trash','danger'):''}</div>
   ${h.return_reason?`<div class="error">差戻し理由：${esc(h.return_reason)}</div>`:''}
   <dl class="definition-grid" id="detail-header">${definition('取引先名',h.client_name)}${definition('登録担当者',h.creator_name)}${definition('納品先名',h.delivery_name)}${canWork?orderDateField('出荷日','requested_ship_date',h.requested_ship_date,true,true)+orderDateField('着日','arrival_date',h.arrival_date,false,true):definition('出荷日',date(h.requested_ship_date))+definition('着日',date(h.arrival_date))}${h.planned_carrier_name?definition('配送業者',h.planned_carrier_name):''}${definition('備考',h.notes,true)}</dl>
+  ${detailQuantitySummary(items,h.status==='cancelled')}
   <div class="section-heading"><h3>注文明細</h3></div>
-  <div class="table-wrap"><table class="detail-table"><thead><tr><th scope="col" class="progress-cell">進捗</th><th scope="col">商品・規格</th><th scope="col">入数</th><th scope="col">注文ケース数</th><th scope="col">バラ数</th><th scope="col">合計数量</th><th scope="col" title="準備済みで未出荷の数量">準備済み数量</th><th scope="col">出荷数量</th><th scope="col">備考</th></tr></thead>
-    <tbody>${items.map(item=>renderOrderLine(item,products.get(item.product_id),canWork)).join('')}</tbody></table></div>
+  <div class="table-wrap" role="region" aria-label="注文明細の表" tabindex="0"><table class="detail-table"><thead><tr><th scope="col" class="progress-cell">進捗</th><th scope="col">商品・規格</th><th scope="col">入数</th><th scope="col">注文ケース数</th><th scope="col">バラ数</th><th scope="col">合計数量</th>${Object.values(detailQuantityLabels).slice(1).map(label=>`<th scope="col">${label}</th>`).join('')}<th scope="col">備考</th></tr></thead>
+    <tbody>${items.map(item=>renderOrderLine(item,products.get(item.product_id),canWork,h.status==='cancelled')).join('')}</tbody></table></div>
   ${canWork?`<div class="row detail-save-actions">${button('save-line-progress','明細を保存','save','primary',`id="save-line-progress" disabled`)}</div>`:''}
   ${attachmentSection(state.detail.attachments)}
   <div class="section-heading"><h3>出荷履歴</h3><span class="muted">${shipments.filter(s=>!s.voided_at).length}件</span></div>${shipments.length?shipments.map(s=>shipmentEntry(s)).join(''):'<div class="empty">出荷記録はありません</div>'}

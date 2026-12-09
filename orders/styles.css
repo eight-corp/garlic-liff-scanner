@@ -190,6 +190,15 @@ img[data-rotation="270"] { rotate: 270deg; }
 .order-line-photo:hover { border-color: var(--green); }
 @media(max-width:760px) { .order-line-photo { width: 42px; height: 40px; } }
 
+.detail-quantity-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.detail-quantity-summary > div { padding: 8px 12px; border: 1px solid var(--line); border-radius: 5px; background: #f7f9f8; overflow-wrap: anywhere; }
+.detail-quantity-summary dt { font-size: 14px; color: var(--muted); }
+.detail-quantity-summary dd { margin: 2px 0 0; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.detail-quantity-summary small { display: block; font-size: 13px; color: var(--muted); font-weight: 400; }
+@media (max-width: 720px) {
+  .detail-quantity-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .detail-quantity-summary > div { padding-inline: 8px; }
+}
 .detail-table .progress-cell { min-width: 0; white-space: nowrap; }
 .detail-table .detail-note { min-width: 180px; max-width: 320px; }
 .detail-table tr[data-progress-line] { cursor: pointer; }
