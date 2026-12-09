@@ -194,15 +194,6 @@ img[data-rotation="270"] { rotate: 270deg; }
 .order-line-photo:hover { border-color: var(--green); }
 @media(max-width:760px) { .order-line-photo { width: 42px; height: 40px; } }
 
-.detail-quantity-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0; }
-.detail-quantity-summary > div { padding: 8px 12px; border: 1px solid var(--line); border-radius: 5px; background: #f7f9f8; overflow-wrap: anywhere; }
-.detail-quantity-summary dt { font-size: 14px; color: var(--muted); }
-.detail-quantity-summary dd { margin: 2px 0 0; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.detail-quantity-summary small { display: block; font-size: 18px; color: var(--muted); font-weight: 400; }
-@media (max-width: 720px) {
-  .detail-quantity-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .detail-quantity-summary > div { padding-inline: 8px; }
-}
 #detail-header dt label { font-size: inherit; }
 #detail-header dd, #detail-header input, .detail-table .detail-product,
 .detail-table .item-quantities, .detail-table .detail-note, .detail-table .detail-note input { font-size: 18px; }
@@ -216,6 +207,15 @@ img[data-rotation="270"] { rotate: 270deg; }
 .detail-table tr[data-progress-line] { cursor: pointer; }
 .detail-table tr[data-progress-line]:hover { background: #f0f6fa; }
 .detail-table .detail-note input { cursor: text; }
+.detail-table { min-width: 760px; width: 100%; }
+.detail-table :is(thead,tbody) { display: block; }
+.detail-table tr { display: grid; grid-template-columns: minmax(120px,auto) minmax(230px,2fr) repeat(3,minmax(105px,1fr)); }
+.detail-table :is(th,td) { min-width: 0; }
+.detail-table :is(th,td):nth-child(n+6) { border-top: 1px solid var(--line); }
+.detail-table tbody td:nth-child(n+6):nth-child(-n+9) { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.detail-table tbody td:nth-child(n+6):nth-child(-n+9) .meter { margin-top: 8px; }
+.detail-table tbody tr { border-bottom: 2px solid var(--line); }
+.detail-table .detail-note { min-width: 0; max-width: none; }
 .line-progress-button { border: 0; background: transparent; padding: 0; }
 .line-progress-button:hover .badge { text-decoration: underline; }
 .line-progress-product { margin-bottom: 10px; font-weight: 700; }

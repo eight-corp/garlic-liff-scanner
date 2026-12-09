@@ -67,7 +67,13 @@ function conversion(line){
 
   const cases=Number(line.cases),loose=Number(line.loose);
   const units=cases===0?loose:packSize===null?null:cases*packSize+loose;
-  return {label,units,grams:units===null||weight===null?null:units*weight,bulbs:units===null||bulbs===null?null:units*bulbs};
+  const totalGrams=units===null||weight===null?null:units*weight;
+  const totalBulbs=units===null||bulbs===null?null:units*bulbs;
+  const measureUnit=String(line.measure_unit??'').trim();
+  const measureId=line.measure_unit_id??measureUnit;
+  const measure=measureId==='kg'?(totalGrams===null?null:totalGrams/1000)
+    :measureId==='g'?totalGrams:measureId==='玉'?totalBulbs:units;
+  return {label,units,grams:totalGrams,bulbs:totalBulbs,measureUnit,measure};
 }
 
 const emptyCell=()=>({lines:0,grams:0,units:0,bulbs:0,missingWeight:0,missingUnits:0,missingBulbs:0});
@@ -76,6 +82,12 @@ function addCell(cell,amount){
   if(amount.grams===null)cell.missingWeight++;else cell.grams+=amount.grams;
   if(amount.units===null)cell.missingUnits++;else cell.units+=amount.units;
   if(amount.bulbs===null)cell.missingBulbs++;else cell.bulbs+=amount.bulbs;
+  if(amount.measureUnit){
+    cell.measures??={};
+    const total=cell.measures[amount.measureUnit]??{value:0,missing:0};
+    if(amount.measure===null)total.missing++;else total.value+=amount.measure;
+    cell.measures[amount.measureUnit]=total;
+  }
 }
 function addRow(row,status,amount){
   if(!row.statuses[status])row.statuses[status]=emptyCell();

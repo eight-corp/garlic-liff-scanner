@@ -39,6 +39,17 @@ test('daily shipping accepts thousands separators and leaves weight ranges unset
   assert.equal(rows.find(row=>row.label==='M').total.missingBulbs,1);
 });
 
+test('configured product units are summed separately in shipping totals',()=>{
+  const report=summarizeDailyShipping([
+    {category:'dry',status:'ready',name:'にんにく 500g',specification:'',cases:1,loose:0,pack_size:2,measure_unit:'kg'},
+    {category:'dry',status:'ready',name:'にんにく 500g',specification:'',cases:1,loose:1,pack_size:2,measure_unit:'g'},
+    {category:'dry',status:'ready',name:'にんにく 500g',specification:'',cases:0,loose:3,pack_size:2,measure_unit:'袋'},
+  ]);
+  assert.deepEqual(report.categories.dry.total.total.measures,{
+    kg:{value:1,missing:0},g:{value:1500,missing:0},袋:{value:3,missing:0},
+  });
+});
+
 test('progress shipping includes every date and uses order progress and saved pack counts',async()=>{
   const {db,rpc}=await database();
   try{
