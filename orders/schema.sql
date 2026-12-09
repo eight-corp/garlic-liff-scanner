@@ -623,7 +623,7 @@ begin
     if p_revision<>0 or p_revision is null then raise exception '注文が見つかりません。'; end if;
   else
     if r.revision is distinct from p_revision then raise exception '他の担当者が更新しました。注文を開き直してください。' using errcode='40001'; end if;
-    if r.status not in ('draft','returned') then raise exception '承認待ち・確定済みの注文は書き換えできません。'; end if;
+    if r.status not in ('draft','returned') then raise exception '事務確認待ち・確定済みの注文は書き換えできません。'; end if;
     if r.created_by<>p_worker_id and not public.business_can('black_garlic_shipping','admin') then raise exception '登録担当者以外は変更できません。' using errcode='42501'; end if;
     v_before:=jsonb_build_object('header',to_jsonb(r),'items',coalesce((select jsonb_agg(to_jsonb(i) order by position) from public.orders_items i where order_id=p_order_id),'[]'));
   end if;
@@ -740,7 +740,7 @@ begin
   r:=orders_private.lock_order(p_worker_id,p_order_id,p_revision);
   if not orders_private.can_approve() then raise exception '注文承認の権限がありません。' using errcode='42501'; end if;
   if p_action is null or p_action not in ('approve','return','cancel') then raise exception '操作が不正です。'; end if;
-  if p_action in ('approve','return') and r.status<>'pending' then raise exception '承認待ちの注文だけ操作できます。'; end if;
+  if p_action in ('approve','return') and r.status<>'pending' then raise exception '事務確認待ちの注文だけ操作できます。'; end if;
   if p_action in ('return','cancel') and nullif(btrim(p_reason),'') is null then raise exception '理由を入力してください。'; end if;
   if p_action='cancel' then
     if r.status='cancelled' or exists(select 1 from public.orders_shipments where order_id=p_order_id and voided_at is null) then raise exception '出荷記録がある注文は取消できません。先に出荷記録を取消してください。'; end if;

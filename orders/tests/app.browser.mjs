@@ -76,7 +76,7 @@ try {
       assert.deepEqual(await entry.locator('.draft-table th').allTextContents(),['カテゴリ','品名','注文ケース数','バラ（個）','入数（個）','合計数量（個）','']);
       assert.equal(await entry.locator('.form-grid').getByLabel('カテゴリ',{exact:true}).count(),0);
       assert.equal(await entry.locator('[data-pack-total]').innerText(),'—');
-      await entry.getByRole('button',{name:'下書き保存',exact:true}).click();
+      await entry.getByRole('button',{name:'注文入力を保存',exact:true}).click();
       await sales.locator('#entry-error').filter({hasText:'取引先名・納品先名・出荷日を入力'}).waitFor();
       assert.equal((await rpc('sales','orders_list')).total,0);
       await entry.getByLabel('備考',{exact:true}).fill('クリア前の入力');
@@ -195,12 +195,12 @@ try {
       assert.equal(await sales.evaluate(()=>document.activeElement?.name),'notes','Live synchronization does not recreate the entry form');
       if(artifacts)await sales.screenshot({path:path.join(artifacts,`orders-entry-${width}.png`),fullPage:true});
       failNextOrderSave=true;
-      await entry.getByRole('button',{name:'承認を依頼',exact:true}).click();
+      await entry.getByRole('button',{name:'事務確認を依頼',exact:true}).click();
       await sales.locator('#entry-error').filter({hasText:'テスト通信エラー'}).waitFor();
       assert.equal(await entry.getByLabel('注文ケース数',{exact:true}).inputValue(),'10');
       assert.equal((await rpc('sales','orders_list')).total,0);
-      await entry.getByRole('button',{name:'承認を依頼',exact:true}).click();
-      await order.getByRole('status').filter({hasText:'承認を依頼しました。'}).waitFor();
+      await entry.getByRole('button',{name:'事務確認を依頼',exact:true}).click();
+      await order.getByRole('status').filter({hasText:'事務確認を依頼しました。'}).waitFor();
       assert.equal(await order.getByRole('heading',{name:'注文詳細',exact:true}).count(),1);
       assert.doesNotMatch(await order.innerText(),/注文日|J-000001/);
       assert.equal(await order.locator('dt').filter({hasText:'カテゴリ'}).count(),0);
@@ -218,7 +218,7 @@ try {
       await office.getByRole('heading',{name:'進捗一覧',exact:true}).waitFor();
       await assertCenteredFilterHeadings(office.locator('#progress-column-table'));
       assert.deepEqual(await office.locator('.list-table thead th span').allTextContents(),['状態','取引先','納品先','出荷日','商品名','合計注文数','未準備数','出荷準備済み数','出荷数','更新日時']);
-      assert.equal(await office.locator('.list-table tbody td').first().innerText(),'承認待ち');
+      assert.equal(await office.locator('.list-table tbody td').first().innerText(),'事務確認待ち');
       assert.equal(await office.locator('.list-table tbody td').nth(5).innerText(),'123');
       assert.equal(await office.locator('.list-table td').first().evaluate(el=>getComputedStyle(el).fontSize),'16px');
       await office.getByRole('button',openClientOrder).press('Enter');
@@ -238,7 +238,7 @@ try {
       await officeOrder.getByRole('status').filter({hasText:'注文を確定しました。'}).waitFor();
       const newCarrier=(await rpc('office','orders_bootstrap')).carriers.find(c=>c.name==='事務入力の配送業者');
       await officeOrder.getByText(newCarrier.name,{exact:true}).waitFor();
-      await sales.waitForFunction(()=>document.querySelector('.list-table tbody .badge')?.textContent==='未着手',{},{timeout:12000});
+      await sales.waitForFunction(()=>document.querySelector('.list-table tbody .badge')?.textContent==='作業前',{},{timeout:12000});
       await sales.getByRole('button',{name:'進捗一覧',exact:true}).click();
       await sales.getByRole('button',{name:'取引先を絞り込む',exact:true}).waitFor();
       await sales.getByRole('button',openClientOrder).click();
@@ -847,8 +847,8 @@ try {
       await entry.getByLabel('品名',{exact:true}).selectOption(s.product.id);
       await entry.getByLabel('出荷日',{exact:true}).fill('2099-12-31');
       await entry.getByLabel('着日',{exact:true}).fill('2100-01-02');
-      await entry.getByRole('button',{name:'下書き保存',exact:true}).click();
-      await order.getByRole('status').filter({hasText:'下書きを保存しました。'}).waitFor();
+      await entry.getByRole('button',{name:'注文入力を保存',exact:true}).click();
+      await order.getByRole('status').filter({hasText:'注文入力を保存しました。'}).waitFor();
       await order.getByText('2100/01/02',{exact:true}).waitFor();
       await order.getByRole('button',{name:'注文を変更',exact:true}).click();
       assert.equal(await order.getByLabel('着日',{exact:true}).inputValue(),'2100-01-02');
@@ -857,8 +857,8 @@ try {
       assert.equal(await order.getByLabel('納品先名',{exact:true}).inputValue(),'__saved__');
       await order.getByLabel('納品先名',{exact:true}).selectOption(s.delivery.id);
       await order.getByLabel('注文ケース数',{exact:true}).fill('2');
-      await order.getByRole('button',{name:'下書き保存',exact:true}).click();
-      await order.getByRole('status').filter({hasText:'下書きを保存しました。'}).waitFor();
+      await order.getByRole('button',{name:'注文入力を保存',exact:true}).click();
+      await order.getByRole('status').filter({hasText:'注文入力を保存しました。'}).waitFor();
       await order.getByText('2100/01/03',{exact:true}).waitFor();
       assert.equal(await order.locator('.detail-table tbody td').nth(3).innerText(),'2 ケース');
       await order.getByRole('button',{name:'注文を閉じる',exact:true}).click();
@@ -915,8 +915,8 @@ try {
       const photoButton=testPhoto.name+'の元画像を表示';
       await officeEntry.getByRole('button',{name:photoButton,exact:true}).waitFor();
       if(artifacts)await office.screenshot({path:path.join(artifacts,`orders-office-entry-${width}.png`),fullPage:true});
-      await officeEntry.getByRole('button',{name:'承認を依頼',exact:true}).click();
-      await officeOrder.getByRole('status').filter({hasText:'承認を依頼しました。'}).waitFor();
+      await officeEntry.getByRole('button',{name:'事務確認を依頼',exact:true}).click();
+      await officeOrder.getByRole('status').filter({hasText:'事務確認を依頼しました。'}).waitFor();
       const officeRecords=(await rpc('office','orders_list')).rows;
       assert.equal(officeRecords[0].created_by,'office');
       assert.equal(officeRecords[0].item_count,2);
@@ -941,7 +941,7 @@ try {
       const rows=office.locator('.list-table tbody tr[data-order]');
       const badges=rows.locator('.badge'),menu=office.locator('#progress-column-menu');
       assert.equal(await office.locator('#filter-form').count(),0);
-      assert.deepEqual(await badges.allTextContents(),['承認待ち','承認待ち','出荷済み','下書き']);
+      assert.deepEqual(await badges.allTextContents(),['事務確認待ち','事務確認待ち','出荷済み','注文入力']);
       assert.deepEqual(await rows.evaluateAll(els=>els.map(row=>row.classList.contains('order-group-start'))),[false,false,true,true]);
       assert.equal(await rows.nth(2).locator('td').first().evaluate(cell=>getComputedStyle(cell).borderTopWidth),'2px');
       const mixedRows=rows.filter({has:office.getByRole('button',{name:'テスト取引先 本店の注文を開く',exact:true})});
@@ -978,9 +978,9 @@ try {
       await statusFilter.click();
       assert.equal(await menu.getByRole('checkbox',{name:'取消',exact:true}).count(),0);
       await menu.getByRole('checkbox',{name:'すべて',exact:true}).uncheck();
-      await menu.getByRole('checkbox',{name:'承認待ち',exact:true}).check();
+      await menu.getByRole('checkbox',{name:'事務確認待ち',exact:true}).check();
       await office.waitForFunction(()=>document.querySelectorAll('.list-table tbody tr[data-order]').length===2);
-      assert.deepEqual(await badges.allTextContents(),['承認待ち','承認待ち']);
+      assert.deepEqual(await badges.allTextContents(),['事務確認待ち','事務確認待ち']);
       await menu.getByRole('searchbox').press('Escape');
       await menu.waitFor({state:'hidden'});
       await office.getByRole('button',{name:'取引先を絞り込む',exact:true}).click();
@@ -989,7 +989,7 @@ try {
       await office.locator('#order-list-empty').waitFor({state:'visible'});
       await menu.getByRole('searchbox').fill('本店');
       await office.waitForFunction(()=>document.querySelectorAll('.list-table tbody tr[data-order]').length===2);
-      assert.deepEqual(await badges.allTextContents(),['承認待ち','承認待ち']);
+      assert.deepEqual(await badges.allTextContents(),['事務確認待ち','事務確認待ち']);
       assert.equal(await menu.getByRole('searchbox').evaluate(input=>document.activeElement===input),true);
       const rect=await menu.boundingBox();
       assert.ok(rect.x>=0&&rect.x+rect.width<=width&&rect.y>=0&&rect.y+rect.height<=900);
@@ -997,7 +997,7 @@ try {
       await menu.getByRole('searchbox').press('Escape');
       await office.getByRole('button',{name:'絞り込み解除',exact:true}).click();
       await office.waitForFunction(()=>document.querySelectorAll('.list-table tbody tr[data-order]').length===4);
-      assert.deepEqual(await badges.allTextContents(),['承認待ち','承認待ち','出荷済み','下書き']);
+      assert.deepEqual(await badges.allTextContents(),['事務確認待ち','事務確認待ち','出荷済み','注文入力']);
       assert.equal(await office.locator('.list-table tbody tr').first().getByRole('button',{name:'テスト取引先 本店の注文を開く',exact:true}).count(),1);
       await office.getByRole('button',{name:'商品名を絞り込む',exact:true}).click();
       await menu.getByRole('searchbox').fill('黒にんにく');
@@ -1011,7 +1011,7 @@ try {
       await office.getByRole('button',{name:'出荷日を絞り込む',exact:true}).click();
       await menu.getByRole('searchbox').fill('２０９９／１２／３１');
       await office.waitForFunction(()=>document.querySelectorAll('.list-table tbody tr[data-order]').length===1);
-      assert.deepEqual(await badges.allTextContents(),['下書き']);
+      assert.deepEqual(await badges.allTextContents(),['注文入力']);
       await menu.getByRole('searchbox').press('Escape');
       assert.equal((await rpc('admin','orders_bootstrap')).canApprove,false,'Master admin does not inherit approval');
       await viewer.getByRole('button',{name:'注文を閉じる',exact:true}).click();
@@ -1084,8 +1084,8 @@ try {
         p_header:{...s.header,requested_ship_date:'2099-12-31'},
         p_items:[{id:crypto.randomUUID(),product_id:s.black.id,quantity:0,loose_quantity:5}]});
       const flow=office.getByRole('region',{name:'ステータス遷移図',exact:true});
-      assert.deepEqual(await flow.locator('li .badge').allTextContents(),['下書き','承認待ち','未着手','作業中','一部出荷準備完了','出荷準備完了','一部出荷','出荷済み']);
-      assert.match(await flow.innerText(),/差戻し.*再申請/);
+      assert.deepEqual(await flow.locator('li .badge').allTextContents(),['注文入力','事務確認待ち','作業前','作業中','一部出荷準備完了','出荷準備完了','一部出荷','出荷済み']);
+      assert.match(await flow.innerText(),/差戻し.*再確認を依頼/);
       await office.getByRole('button',{name:'出荷集計',exact:true}).click();
       const daily=office.getByRole('dialog',{name:'出荷集計',exact:true});
       await daily.getByRole('row').filter({hasText:'黒にんにく 合計'}).getByText('1 kg',{exact:true}).first().waitFor();
@@ -1108,7 +1108,7 @@ try {
           return style.borderInlineStartWidth==='1px'&&style.borderInlineStartStyle==='solid';
         })))),[true,true,true]);
       const statusTable=daily.locator('.daily-status-counts');
-      for(const status of ['承認待ち','未着手','差戻し']){
+      for(const status of ['事務確認待ち','作業前','差戻し']){
         assert.equal(await statusTable.getByRole('columnheader',{name:status,exact:true}).count(),1);
       }
       assert.equal(await statusTable.getByRole('rowheader',{name:'注文数',exact:true}).count(),1);

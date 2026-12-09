@@ -1,5 +1,5 @@
-import {summarizeDailyShipping} from './daily-shipping.js?v=20261209-units';
-import {departments,statuses,workStatuses,eventNames,esc,number,remaining,remainingLoose,orderNumber,today,date,time,orderAmounts,matchesOrderChoice,packedQuantity,formatPackedQuantity,productNameKey,productTextKey} from './model.js?v=20261208-detail-dates';
+import {summarizeDailyShipping} from './daily-shipping.js?v=20261209-status-labels';
+import {departments,statuses,workStatuses,eventNames,esc,number,remaining,remainingLoose,orderNumber,today,date,time,orderAmounts,matchesOrderChoice,packedQuantity,formatPackedQuantity,productNameKey,productTextKey} from './model.js?v=20261209-status-labels';
 
 const auth=window.BusinessAuth;
 auth.init(window.BusinessConfig.url,window.BusinessConfig.key);
@@ -335,7 +335,7 @@ function renderDraft(target='order-body'){const inline=target==='entry-body';if(
   <div class="table-wrap"><table class="draft-table"><thead><tr><th>カテゴリ</th><th>品名</th><th>注文ケース数</th><th>バラ（個）</th><th class="numeric">入数（個）</th><th class="numeric">合計数量（個）</th><th></th></tr></thead><tbody>${d.items.map(item=>draftItemRow(item,d,available)).join('')}</tbody></table></div>
   <div class="draft-total"><span>明細数 <strong>${d.items.length}件</strong></span><span>合計数量 <output data-pack-total aria-label="全明細の合計数量">—</output></span></div>
   ${attachmentSection(d.attachments,true)}
-  <div class="dialog-actions">${inline?button('clear-entry','クリア','reset','secondary left'):button('close-order','取消','close','secondary left')}<button class="secondary" type="submit" name="intent" value="draft">${icon('save')}下書き保存</button><button class="primary" type="submit" name="intent" value="submit">${icon('send')}承認を依頼</button></div></form>`;
+  <div class="dialog-actions">${inline?button('clear-entry','クリア','reset','secondary left'):button('close-order','取消','close','secondary left')}<button class="secondary" type="submit" name="intent" value="draft">${icon('save')}注文入力を保存</button><button class="primary" type="submit" name="intent" value="submit">${icon('send')}事務確認を依頼</button></div></form>`;
   refreshPackTotals(inline?'entry-form':'draft-form',d);
   observeProductPhotos($(target));
 }
@@ -1252,7 +1252,7 @@ function progressFlow(){
   const stages=['draft','pending','confirmed','working','partly_ready','ready','partial','shipped'];
   return `<div class="progress-flow" role="region" aria-label="ステータス遷移図" tabindex="0">
     <ol>${stages.map(status=>`<li><span class="badge ${status}">${statuses[status]}</span>
-      ${status==='pending'?'<small>↓ 差戻し → 再申請 ↑</small>':''}</li>`).join('')}</ol>
+      ${status==='pending'?'<small>↓ 差戻し → 再確認を依頼 ↑</small>':''}</li>`).join('')}</ol>
   </div>`;
 }
 
@@ -1675,7 +1675,7 @@ document.addEventListener('submit',async event=>{
       const data=await rpc('orders_save',{p_order_id:d.id,p_revision:d.revision,p_header:{...d.header,attachments},p_items:items,p_submit:submit});
       state.progressDrafts.clear();
       if(ctx.inline){state.entryDraft=null;state.entryDirty=false;if(state.view==='input')renderInput();}
-      await applyDetail(data,submit?'承認を依頼しました。':'下書きを保存しました。');
+      await applyDetail(data,submit?'事務確認を依頼しました。':'注文入力を保存しました。');
       if(ctx.inline&&!$('order-dialog').open)$('order-dialog').showModal();
     },ctx.error);}finally{if(ctx.inline)state.entrySaving=false;}
     return;
