@@ -21,9 +21,9 @@ test('daily shipping totals use retail packs, nested nets and explicit conversio
   assert.equal(report.categories.black.total.total.units,22);
   assert.equal(report.categories.black.total.total.missingUnits,1);
   assert.deepEqual(report.categories.dry.rows.find(row=>row.label==='2L').total,
-    {lines:2,grams:10000,units:31,bulbs:252,missingWeight:1,missingUnits:0,missingBulbs:1});
+    {lines:2,grams:10000,units:31,bulbs:252,missingWeight:1,missingUnits:0,missingBulbs:1,missingMeasureUnit:2});
   assert.deepEqual(report.categories.dry.rows.find(row=>row.label==='A品 L').total,
-    {lines:1,grams:1500,units:10,bulbs:50,missingWeight:0,missingUnits:0,missingBulbs:0});
+    {lines:1,grams:1500,units:10,bulbs:50,missingWeight:0,missingUnits:0,missingBulbs:0,missingMeasureUnit:1});
 });
 
 test('daily shipping accepts thousands separators and leaves weight ranges unset',()=>{
@@ -46,7 +46,7 @@ test('configured product units are summed separately in shipping totals',()=>{
     {category:'dry',status:'ready',name:'にんにく 500g',specification:'',cases:0,loose:3,pack_size:2,measure_unit:'袋'},
   ]);
   assert.deepEqual(report.categories.dry.total.total.measures,{
-    kg:{value:1,missing:0},g:{value:1500,missing:0},袋:{value:3,missing:0},
+    kg:{value:1,missing:0,lines:1},g:{value:1500,missing:0,lines:1},袋:{value:3,missing:0,lines:1},
   });
 });
 

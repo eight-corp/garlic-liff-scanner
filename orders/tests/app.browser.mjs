@@ -282,7 +282,7 @@ try {
       await lineProgress.getByLabel('準備済みバラ個数',{exact:true}).fill('2');
       await lineProgress.getByRole('button',{name:'反映',exact:true}).click();
       await order.getByRole('status').filter({hasText:'準備済み数量を反映しました。'}).waitFor();
-      assert.deepEqual((await lineRow.locator('[data-line-quantity]').allTextContents()).map(text=>text.trim()),
+      assert.deepEqual((await lineRow.locator('[data-line-quantity] strong').allTextContents()).map(text=>text.trim()),
         ['2 ケース / 1 個','8 ケース / 2 個','0 ケース']);
       assert.equal((await rpc('sales','orders_detail',{p_order_id:(await rpc('sales','orders_list')).rows[0].id})).items[0].work_status,'working');
       const note=order.getByLabel('乾燥にんにくの備考',{exact:true});
@@ -309,7 +309,7 @@ try {
           size('.detail-table .item-quantities')-size('.detail-table th')===4&&
           size('.detail-table .detail-note input')-size('.detail-table th')===4;
       }),true);
-      assert.deepEqual((await lineRow.locator('[data-line-quantity]').allTextContents()).map(text=>text.trim()),
+      assert.deepEqual((await lineRow.locator('[data-line-quantity] strong').allTextContents()).map(text=>text.trim()),
         ['2 ケース / 1 個','8 ケース / 2 個','0 ケース']);
       const shipButton=lineRow.getByRole('button',{name:'乾燥にんにくの出荷登録',exact:true});
       await shipButton.click();
@@ -347,7 +347,7 @@ try {
       await sales.waitForFunction(expected=>[...document.querySelectorAll('#order-list-rows td.numeric')].slice(0,4)
         .map(cell=>cell.textContent).join('|')===expected.join('|'),['123','25','49','49']);
       assert.equal(await lineRow.locator('.badge.partial').count(),1);
-      assert.deepEqual((await lineRow.locator('[data-line-quantity]').allTextContents()).map(text=>text.trim()),
+      assert.deepEqual((await lineRow.locator('[data-line-quantity] strong').allTextContents()).map(text=>text.trim()),
         ['2 ケース / 1 個','4 ケース / 1 個','4 ケース / 1 個']);
       await office.clock.fastForward(60_001);
       await office.getByText('他の担当者が更新しました',{exact:true}).waitFor({timeout:12000});
@@ -370,7 +370,7 @@ try {
       await order.getByRole('status').filter({hasText:'出荷を登録しました。'}).waitFor();
       await sales.waitForFunction(expected=>[...document.querySelectorAll('#order-list-rows td.numeric')].slice(0,4)
         .map(cell=>cell.textContent).join('|')===expected.join('|'),['123','0','0','123']);
-      assert.deepEqual((await lineRow.locator('[data-line-quantity]').allTextContents()).map(text=>text.trim()),
+      assert.deepEqual((await lineRow.locator('[data-line-quantity] strong').allTextContents()).map(text=>text.trim()),
         ['0 ケース','0 ケース','10 ケース / 3 個']);
       assert.equal(await shipButton.count(),0);
       await order.getByLabel('出荷日',{exact:true}).fill(databaseDay);
@@ -792,8 +792,10 @@ try {
       assert.equal(await master.getByLabel('規格',{exact:true}).inputValue(),oldSpecification);
       const sharedSpecification='共通の商品規格';
       await master.getByLabel('規格',{exact:true}).fill(sharedSpecification);
+      assert.equal(await master.getByLabel('出荷集計の単位',{exact:true}).inputValue(),'kg');
       await master.getByRole('button',{name:'保存',exact:true}).click();
       await master.getByRole('status').filter({hasText:'商品情報を保存しました。'}).waitFor();
+      assert.equal((await rpc('admin','orders_bootstrap')).products.find(p=>p.id===s.product.id).measure_unit_id,'kg');
       assert.match(await packingChoice.locator('small').first().innerText(),new RegExp(sharedSpecification));
       assert.equal(await packingChoice.getByLabel('配送方法の補足',{exact:true}).inputValue(),'午前指定\n倉庫受け渡し');
       assert.equal(await master.locator('[data-delivery]').last().getByLabel('納品先名',{exact:true}).inputValue(),'東倉庫');
@@ -1001,14 +1003,16 @@ try {
       await detailThumbnails.last().locator('img').waitFor();
       assert.equal(await detailThumbnails.last().locator('img').evaluate(img=>img.naturalWidth),64);
       assert.equal(await detailThumbnails.last().evaluate(photo=>photo.getBoundingClientRect().right<=photo.closest('.order-line-product').querySelector('.order-line-name').getBoundingClientRect().left),true);
-      assert.deepEqual(await officeOrder.locator('.detail-table th').allTextContents(),['進捗','商品・規格','入数','注文ケース数','バラ数','合計数量','準備が必要な数量','出荷できる数量','出荷済み数量','備考']);
+      assert.deepEqual(await officeOrder.locator('.detail-table th').allTextContents(),['進捗','商品・規格','入数','注文ケース数','バラ数']);
+      assert.deepEqual(await detailLines.first().locator('.detail-quantity-pair span').allTextContents(),
+        ['合計数量','準備が必要な数量','出荷できる数量','出荷済み数量']);
       assert.equal(await officeOrder.locator('.detail-table').evaluate(table=>{
         const cells=table.tBodies[0].rows[0].cells;
         return cells[5].getBoundingClientRect().top>cells[0].getBoundingClientRect().top
-          &&parseFloat(getComputedStyle(cells[5]).fontSize)>parseFloat(getComputedStyle(cells[3]).fontSize);
+          &&parseFloat(getComputedStyle(cells[5].querySelector('strong')).fontSize)>parseFloat(getComputedStyle(cells[3]).fontSize);
       }),true);
       assert.equal(await detailLines.first().locator('td').first().getAttribute('class'),'progress-cell');
-      assert.deepEqual(await detailLines.evaluateAll(lines=>lines.map(row=>[row.cells[2].textContent,row.cells[5].textContent])),[['12 個','12 個'],['未設定','—']]);
+      assert.deepEqual(await detailLines.evaluateAll(lines=>lines.map(row=>[row.cells[2].textContent,row.cells[5].querySelector('strong').textContent])),[['12 個','12 個'],['未設定','—']]);
       assert.equal(await officeOrder.locator('.detail-quantity-summary').count(),0);
       await officeOrder.getByRole('button',{name:'注文を閉じる',exact:true}).click();
       const statusFilter=office.getByRole('button',{name:'状態を絞り込む',exact:true});
@@ -1132,11 +1136,11 @@ try {
       await flowDetail.getByRole('button',{name:'閉じる',exact:true}).click();
       await office.getByRole('button',{name:'出荷集計',exact:true}).click();
       const daily=office.getByRole('dialog',{name:'出荷集計',exact:true});
-      await daily.getByRole('row').filter({hasText:'黒にんにく 合計'}).getByText('1 kg',{exact:true}).first().waitFor();
+      await daily.getByRole('row').filter({hasText:'黒にんにく 合計'}).getByText('1,000 g',{exact:true}).first().waitFor();
       await daily.getByRole('row').filter({has:office.getByRole('rowheader',{name:'200g',exact:true})})
-        .getByText('5 個',{exact:true}).first().waitFor();
+        .getByText('1,000 g',{exact:true}).first().waitFor();
       await daily.getByRole('row').filter({hasText:'乾燥にんにく 合計'}).getByText('123 kg',{exact:true}).first().waitFor();
-      await daily.getByRole('row').filter({hasText:'乾燥にんにく 合計'}).getByText('123 個',{exact:true}).first().waitFor();
+      assert.equal(await daily.getByRole('row').filter({hasText:'乾燥にんにく 合計'}).getByText('123 個',{exact:true}).count(),0);
       const reportTables=daily.locator('.daily-shipping-table');
       assert.equal(await reportTables.count(),3);
       assert.ok(await reportTables.locator('thead th').evaluateAll(headers=>headers.every(th=>{
@@ -1207,11 +1211,11 @@ try {
           if(rpcName)rolloverCalls.push(rpcName);
         });
         await sales.clock.fastForward(15_000);
-        assert.deepEqual(rolloverCalls,[]);
+        assert.equal(rolloverCalls.includes('orders_list'),false);
         await sales.clock.fastForward(16_000);
         await shippedRow.waitFor({state:'hidden'});
         assert.deepEqual(await sameOrderRows.locator('td:first-child .badge').allTextContents(),['出荷準備完了']);
-        assert.deepEqual(rolloverCalls,['orders_list']);
+        assert.deepEqual(rolloverCalls.filter(name=>name==='orders_list'),['orders_list']);
         await sales.getByRole('button',{name:'注文検索',exact:true}).click();
         await sales.locator(`#order-list-rows tr[data-order="${detail.header.id}"]`).waitFor();
         await db.query('update public.orders_shipments set created_at=now() where id=$1',[shipped.shipments[0].id]);

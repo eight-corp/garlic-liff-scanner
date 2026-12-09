@@ -84,10 +84,11 @@ function addCell(cell,amount){
   if(amount.bulbs===null)cell.missingBulbs++;else cell.bulbs+=amount.bulbs;
   if(amount.measureUnit){
     cell.measures??={};
-    const total=cell.measures[amount.measureUnit]??{value:0,missing:0};
+    const total=cell.measures[amount.measureUnit]??{value:0,missing:0,lines:0};
+    total.lines++;
     if(amount.measure===null)total.missing++;else total.value+=amount.measure;
     cell.measures[amount.measureUnit]=total;
-  }
+  }else cell.missingMeasureUnit=(cell.missingMeasureUnit??0)+1;
 }
 function addRow(row,status,amount){
   if(!row.statuses[status])row.statuses[status]=emptyCell();

@@ -1,4 +1,4 @@
-import {summarizeDailyShipping} from './daily-shipping.js?v=20261209-product-unit-two-rows';
+import {summarizeDailyShipping} from './daily-shipping.js?v=20261209-single-shipping-unit';
 import {departments,statuses,workStatuses,eventNames,esc,number,remaining,remainingLoose,orderNumber,today,date,time,orderAmounts,matchesOrderChoice,packedQuantity,formatPackedQuantity,productNameKey,productTextKey} from './model.js?v=20261209-status-labels';
 
 const auth=window.BusinessAuth;
@@ -447,9 +447,7 @@ function shippedPercent(item){
   const shipped=Number(item.shipped_quantity)*pack+Number(item.shipped_loose_quantity??0);
   return total>0?Math.min(100,shipped/total*100):0;
 }
-const detailQuantityLabels={
-  ordered:'合計注文数量',unprepared:'準備が必要な数量',ready:'出荷できる数量',shipped:'出荷済み数量'
-};
+const detailQuantity=(label,value)=>`<div class="detail-quantity-pair"><span>${label}</span><strong>${value}</strong></div>`;
 function detailQuantities(item){
   const cases=readyCases(item),loose=readyLoose(item);
   return {
@@ -477,12 +475,12 @@ function renderOrderLine(item,product,canWork,cancelled){
     <td class="numeric item-quantities">${item.effective_pack_size==null?'未設定':number(item.effective_pack_size)+' 個'}</td>
     <td class="numeric item-quantities">${number(item.quantity)} ケース</td>
     <td class="numeric item-quantities">${number(item.loose_quantity)} 個</td>
-    <td class="numeric item-quantities">${shipmentTotal(item.quantity,item.effective_pack_size,item.loose_quantity)}</td>
-    <td class="numeric item-quantities" data-line-quantity="unprepared">${cancelled?'—':caseAndLoose(...quantities.unprepared)}</td>
-    <td class="numeric item-quantities" data-line-quantity="ready">${cancelled?'—':caseAndLoose(...quantities.ready)}</td>
-    <td class="numeric item-quantities" data-line-quantity="shipped">${caseAndLoose(...quantities.shipped)}
+    <td class="numeric item-quantities">${detailQuantity('合計数量',shipmentTotal(item.quantity,item.effective_pack_size,item.loose_quantity))}</td>
+    <td class="numeric item-quantities" data-line-quantity="unprepared">${detailQuantity('準備が必要な数量',cancelled?'—':caseAndLoose(...quantities.unprepared))}</td>
+    <td class="numeric item-quantities" data-line-quantity="ready">${detailQuantity('出荷できる数量',cancelled?'—':caseAndLoose(...quantities.ready))}</td>
+    <td class="numeric item-quantities" data-line-quantity="shipped">${detailQuantity('出荷済み数量',caseAndLoose(...quantities.shipped))}
       <div class="meter"><span style="width:${shippedPercent(item)}%"></span></div></td>
-    <td class="detail-note">${noteDisplay}</td>
+    <td class="detail-note"><span class="detail-quantity-label">備考</span>${noteDisplay}</td>
   </tr>`;
 }
 function shipmentProducts(shipment){
@@ -506,7 +504,7 @@ function renderDetail(){state.draft=null;orderHeading();const {header:h,items,sh
   ${h.return_reason?`<div class="error">差戻し理由：${esc(h.return_reason)}</div>`:''}
   <dl class="definition-grid" id="detail-header">${definition('取引先名',h.client_name)}${definition('登録担当者',h.creator_name)}${definition('納品先名',h.delivery_name)}${canWork?orderDateField('出荷日','requested_ship_date',h.requested_ship_date,true,true)+orderDateField('着日','arrival_date',h.arrival_date,false,true):definition('出荷日',date(h.requested_ship_date))+definition('着日',date(h.arrival_date))}${h.planned_carrier_name?definition('配送業者',h.planned_carrier_name):''}${definition('備考',h.notes,true)}</dl>
   <div class="section-heading"><h3>注文明細</h3></div>
-  ${tableRegion('注文明細の表')}<table class="detail-table"><thead><tr><th scope="col" class="progress-cell">進捗</th><th scope="col">商品・規格</th><th scope="col">入数</th><th scope="col">注文ケース数</th><th scope="col">バラ数</th><th scope="col">合計数量</th>${Object.values(detailQuantityLabels).slice(1).map(label=>`<th scope="col">${label}</th>`).join('')}<th scope="col">備考</th></tr></thead>
+  ${tableRegion('注文明細の表')}<table class="detail-table"><thead><tr><th scope="col" class="progress-cell">進捗</th><th scope="col">商品・規格</th><th scope="col">入数</th><th scope="col">注文ケース数</th><th scope="col">バラ数</th></tr></thead>
     <tbody>${items.map(item=>renderOrderLine(item,products.get(item.product_id),canWork,h.status==='cancelled')).join('')}</tbody></table></div>
   ${canWork?`<div class="row detail-save-actions">${button('save-line-progress','明細を保存','save','primary',`id="save-line-progress" disabled`)}</div>`:''}
   ${attachmentSection(state.detail.attachments)}
@@ -726,7 +724,7 @@ function productFields(record){
   const suggested=record.measure_unit_id??suggestProductUnit(record.name,record.specification);
   return `<label>カテゴリ<select aria-label="カテゴリ" name="department">${options(categoryOptions(),record.department)}</select></label>
     ${field('商品名','name',record.name,'text','required maxlength="160"')}${field('規格','specification',record.specification,'text','maxlength="200"')}
-    <label>出荷集計の単位<select name="measure_unit_id" aria-label="出荷集計の単位">${options(state.boot.product_units??[],suggested,'未設定')}</select></label>
+    <label>出荷集計の単位<select name="measure_unit_id" aria-label="出荷集計の単位" ${record.measure_unit_id?'data-suggest-locked="1"':''}>${options(state.boot.product_units??[],suggested,'未設定')}</select></label>
     ${field('入数','pack_size',record.pack_size??'','text','inputmode="numeric" maxlength="6"')}
     ${field('1個口にまとめるケース数','parcel_case_limit',record.parcel_case_limit??'','text','inputmode="numeric" maxlength="6"'+(record.packing_method==='single'?' readonly':''))}
     <label>まとめ方<select name="packing_method" aria-label="まとめ方">${options(Object.entries(packingMethods).map(([id,name])=>({id,name})),record.packing_method,'未選択')}</select></label>
@@ -1322,14 +1320,10 @@ function masterDialog(id,kind=state.master){
   if(kind!=='carriers')observeProductPhotos($('action-body'));
 }
 
-function dailyShippingCell(cell,showBulbs){
+function dailyShippingCell(cell){
   if(!cell)return '<td class="numeric muted">—</td>';
-  const metric=(value,missing,unit,label=unit)=>`<div>${missing===cell.lines?'—':number(value)+' '+unit}
-    ${missing?`<small class="daily-shipping-missing">${label}換算未設定 ${number(missing)}明細</small>`:''}</div>`;
-  const measured=Object.entries(cell.measures??{}).map(([unit,total])=>`<div><strong>${number(total.value)} ${esc(unit)}</strong>${total.missing?`<small class="daily-shipping-missing">${esc(unit)}換算未設定 ${number(total.missing)}明細</small>`:''}</div>`).join('');
-  return `<td class="numeric">${measured}${metric(cell.grams/1000,cell.missingWeight,'kg')}
-    ${metric(cell.units,cell.missingUnits,'個','個数')}
-    ${showBulbs?metric(cell.bulbs,cell.missingBulbs,'玉'):''}</td>`;
+  const measured=Object.entries(cell.measures??{}).map(([unit,total])=>`<div><strong>${total.missing===total.lines?'—':number(total.value)+' '+esc(unit)}</strong>${total.missing?`<small class="daily-shipping-missing">${esc(unit)}換算未設定 ${number(total.missing)}明細</small>`:''}</div>`).join('');
+  return `<td class="numeric">${measured||'—'}${cell.missingMeasureUnit?`<small class="daily-shipping-missing">単位未設定 ${number(cell.missingMeasureUnit)}明細</small>`:''}</td>`;
 }
 const progressSteps=[
   ['draft','仕入担当者が注文を入力し、事務へ確認を依頼します。'],
@@ -1369,15 +1363,14 @@ function dailyShippingReport(data){
   const headings=columns.map(status=>heading(statuses[status])).join('')+heading('合計');
   const groups=Object.entries(report.categories).map(([category,group])=>{
     const name=categoryName(category)??departments[category];
-    const showBulbs=category==='dry';
     const row=(record,isTotal=false)=>`<tr${isTotal?' class="daily-shipping-total"':''}><th scope="row">${esc(isTotal?name+' 合計':record.label)}</th>
-      ${columns.map(status=>dailyShippingCell(record.statuses[status],showBulbs)).join('')}${dailyShippingCell(record.total.lines?record.total:null,showBulbs)}</tr>`;
+      ${columns.map(status=>dailyShippingCell(record.statuses[status])).join('')}${dailyShippingCell(record.total.lines?record.total:null)}</tr>`;
     return `<section class="daily-shipping-section"><h3>${esc(name)}</h3>${tableRegion(name+'の出荷集計')}<table class="daily-shipping-table"><thead><tr>
       ${heading('規格')}${headings}</tr></thead><tbody>${row(group.total,true)}${group.rows.map(record=>row(record)).join('')}</tbody></table></div></section>`;
   }).join('');
   return `${tableRegion('ステータス別の出荷集計','daily-status-counts')}<table class="daily-shipping-table"><thead><tr>${heading('ステータス')}${headings}</tr></thead>
       <tbody>${countRow('注文数','orders')}${countRow('未分類の明細数','unclassified')}</tbody></table></div>
-    <p class="muted">注文数量を現在のステータス別に表示します。太字は商品に設定した出荷集計の単位です。個数はケース数×入数にバラ数を加えて算出します。換算できない明細は件数を表示します。</p>${groups}`;
+    <p class="muted">注文数量を現在のステータス別に、商品に設定した単位で表示します。単位が異なる数量は分けて表示します。換算できない明細は件数を表示します。</p>${groups}`;
 }
 
 async function openProgressShipping(){
@@ -1667,7 +1660,7 @@ document.addEventListener('input',event=>{
   const masterForm=event.target.closest('#master-form,#entry-master-form');
   if(masterForm?.id==='master-form'&&masterForm.dataset.kind==='products'&&['name','specification'].includes(event.target.name)){
     const unit=masterForm.elements.measure_unit_id;
-    if(!unit.dataset.manual)unit.value=suggestProductUnit(masterForm.elements.name.value,masterForm.elements.specification.value);
+    if(!unit.dataset.manual&&!unit.dataset.suggestLocked)unit.value=suggestProductUnit(masterForm.elements.name.value,masterForm.elements.specification.value);
   }
   if(masterForm?.id==='master-form'&&event.target.name==='measure_unit_id')event.target.dataset.manual='1';
   if(masterForm?.dataset.kind==='products'&&event.target.name==='code')updateJanWarning(masterForm);

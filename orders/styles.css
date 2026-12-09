@@ -212,7 +212,10 @@ img[data-rotation="270"] { rotate: 270deg; }
 .detail-table tr { display: grid; grid-template-columns: minmax(120px,auto) minmax(230px,2fr) repeat(3,minmax(105px,1fr)); }
 .detail-table :is(th,td) { min-width: 0; }
 .detail-table :is(th,td):nth-child(n+6) { border-top: 1px solid var(--line); }
-.detail-table tbody td:nth-child(n+6):nth-child(-n+9) { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.detail-quantity-pair { display: flex; align-items: baseline; justify-content: flex-end; flex-wrap: wrap; gap: 3px 8px; }
+.detail-quantity-pair span,.detail-quantity-label { font-size: 14px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.detail-quantity-pair strong { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.detail-table .detail-note .detail-quantity-label { display: block; margin-bottom: 4px; }
 .detail-table tbody td:nth-child(n+6):nth-child(-n+9) .meter { margin-top: 8px; }
 .detail-table tbody tr { border-bottom: 2px solid var(--line); }
 .detail-table .detail-note { min-width: 0; max-width: none; }
