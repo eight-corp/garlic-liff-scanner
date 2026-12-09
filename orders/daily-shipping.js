@@ -67,13 +67,14 @@ function conversion(line){
 
   const cases=Number(line.cases),loose=Number(line.loose);
   const units=cases===0?loose:packSize===null?null:cases*packSize+loose;
-  return {label,grams:units===null||weight===null?null:units*weight,bulbs:units===null||bulbs===null?null:units*bulbs};
+  return {label,units,grams:units===null||weight===null?null:units*weight,bulbs:units===null||bulbs===null?null:units*bulbs};
 }
 
-const emptyCell=()=>({lines:0,grams:0,bulbs:0,missingWeight:0,missingBulbs:0});
+const emptyCell=()=>({lines:0,grams:0,units:0,bulbs:0,missingWeight:0,missingUnits:0,missingBulbs:0});
 function addCell(cell,amount){
   cell.lines++;
   if(amount.grams===null)cell.missingWeight++;else cell.grams+=amount.grams;
+  if(amount.units===null)cell.missingUnits++;else cell.units+=amount.units;
   if(amount.bulbs===null)cell.missingBulbs++;else cell.bulbs+=amount.bulbs;
 }
 function addRow(row,status,amount){

@@ -1,4 +1,4 @@
-import {summarizeDailyShipping} from './daily-shipping.js?v=20261208-partly-ready';
+import {summarizeDailyShipping} from './daily-shipping.js?v=20261209-units';
 import {departments,statuses,workStatuses,eventNames,esc,number,remaining,remainingLoose,orderNumber,today,date,time,orderAmounts,matchesOrderChoice,packedQuantity,formatPackedQuantity,productNameKey,productTextKey} from './model.js?v=20261208-detail-dates';
 
 const auth=window.BusinessAuth;
@@ -1242,9 +1242,10 @@ function masterDialog(id,kind=state.master){
 
 function dailyShippingCell(cell,showBulbs){
   if(!cell)return '<td class="numeric muted">—</td>';
-  const metric=(value,missing,unit)=>`<div>${missing===cell.lines?'—':number(value)+' '+unit}
-    ${missing?`<small class="daily-shipping-missing">${unit}換算未設定 ${number(missing)}明細</small>`:''}</div>`;
+  const metric=(value,missing,unit,label=unit)=>`<div>${missing===cell.lines?'—':number(value)+' '+unit}
+    ${missing?`<small class="daily-shipping-missing">${label}換算未設定 ${number(missing)}明細</small>`:''}</div>`;
   return `<td class="numeric">${metric(cell.grams/1000,cell.missingWeight,'kg')}
+    ${metric(cell.units,cell.missingUnits,'個','個数')}
     ${showBulbs?metric(cell.bulbs,cell.missingBulbs,'玉'):''}</td>`;
 }
 function progressFlow(){
@@ -1275,7 +1276,7 @@ function dailyShippingReport(data){
   }).join('');
   return `<div class="table-wrap daily-status-counts"><table class="daily-shipping-table"><thead><tr>${heading('ステータス')}${headings}</tr></thead>
       <tbody>${countRow('注文数','orders')}${countRow('未分類の明細数','unclassified')}</tbody></table></div>
-    <p class="muted">注文数量を現在のステータス別に表示します。重量や玉数が未設定の明細は、換算未設定の件数に表示します。</p>${groups}`;
+    <p class="muted">注文数量を現在のステータス別に表示します。個数はケース数×入数にバラ数を加えて算出します。換算できない明細は件数を表示します。</p>${groups}`;
 }
 
 async function openProgressShipping(){
