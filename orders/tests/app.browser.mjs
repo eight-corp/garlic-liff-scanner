@@ -1149,6 +1149,7 @@ try {
         await salesFilter.getByRole('checkbox',{name:'すべて',exact:true}).uncheck();
         await salesFilter.getByRole('checkbox',{name:'出荷済み',exact:true}).check();
         await sameOrderRows.filter({hasText:'乾燥にんにく'}).waitFor({state:'hidden'});
+        await sameOrderRows.filter({hasText:testProduct}).getByText('出荷済み',{exact:true}).waitFor();
         assert.deepEqual(await sameOrderRows.locator('td:first-child .badge').allTextContents(),['出荷済み']);
         await office.reload();
         await office.getByRole('button',{name:testClient+'の注文を開く',exact:true}).first().click();
