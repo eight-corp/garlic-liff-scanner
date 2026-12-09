@@ -1089,7 +1089,7 @@ try {
       await office.getByRole('button',{name:'出荷集計',exact:true}).click();
       const daily=office.getByRole('dialog',{name:'出荷集計',exact:true});
       await daily.getByRole('row').filter({hasText:'黒にんにく 合計'}).getByText('1 kg',{exact:true}).first().waitFor();
-      await daily.getByRole('row').filter({has:daily.getByRole('rowheader',{name:'200g',exact:true})})
+      await daily.getByRole('row').filter({has:office.getByRole('rowheader',{name:'200g',exact:true})})
         .getByText('5 個',{exact:true}).first().waitFor();
       await daily.getByRole('row').filter({hasText:'乾燥にんにく 合計'}).getByText('123 kg',{exact:true}).first().waitFor();
       await daily.getByRole('row').filter({hasText:'乾燥にんにく 合計'}).getByText('123 個',{exact:true}).first().waitFor();
