@@ -264,10 +264,10 @@ select i.id,i.order_id,i.product_id,i.product_code,i.product_name,i.specificatio
     when i.work_status='working' and (i.prepared_quantity>0 or i.prepared_loose_quantity>0) then 'partly_ready'
     when i.work_status='working' then 'working'
     else 'confirmed'
-  end line_progress
+  end line_progress,shipped.last_shipped_at
 from public.orders_items i join public.orders_products p on p.id=i.product_id
 left join lateral (
-  select sum(si.quantity) quantity,sum(si.loose_quantity) loose_quantity
+  select sum(si.quantity) quantity,sum(si.loose_quantity) loose_quantity,max(s.created_at) last_shipped_at
   from public.orders_shipment_items si join public.orders_shipments s on s.id=si.shipment_id
   where si.item_id=i.id and s.voided_at is null
 ) shipped on true;
@@ -469,12 +469,20 @@ returns text language sql stable set search_path=pg_catalog as $$
 $$;
 revoke all on function orders_private.progress_line_value(public.orders_items,text) from public,anon,authenticated;
 
+create or replace function orders_private.progress_line_visible(i orders_private.item_summary,p_day_start timestamptz)
+returns boolean language sql immutable set search_path=pg_catalog as $visible_progress$
+  select i.line_progress is distinct from 'shipped' or coalesce(i.last_shipped_at>=p_day_start,false);
+$visible_progress$;
+revoke all on function orders_private.progress_line_visible(orders_private.item_summary,timestamptz) from public,anon,authenticated;
+
 create or replace function public.orders_list(p_worker_id text,p_filters jsonb default '{}')
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
 declare v_result jsonb; v_offset integer:=greatest(0,coalesce((p_filters->>'offset')::integer,0));
   v_by_shipping boolean:=(p_filters->>'sort') is not distinct from 'shipping_priority';
   v_detail_rows boolean:=(p_filters->>'detail_rows') is not distinct from 'true';
   v_hide_cancelled boolean:=(p_filters->>'hide_cancelled') is not distinct from 'true';
+  v_progress_only boolean:=(p_filters->>'progress_only') is not distinct from 'true';
+  v_day_start timestamptz:=date_trunc('day',now(),'Asia/Tokyo');
   v_columns jsonb:=case when jsonb_typeof(p_filters->'columns')='object' then p_filters->'columns' else '{}' end;
   v_facet text:=nullif(p_filters->>'facet','');
   v_term text:=lower(normalize(btrim(left(coalesce(p_filters->>'facet_text',''),160)),NFKC));
@@ -483,9 +491,12 @@ begin
   if v_facet in ('product_name','order_quantity','packed_quantity','unprepared_quantity','ready_quantity','shipped_quantity') then
     select jsonb_build_object('values',coalesce(jsonb_agg(candidate order by candidate),'[]')) into v_result
       from (select distinct v.candidate from public.orders_items i
+        join public.orders_orders o on o.id=i.order_id
+        left join orders_private.item_summary line on v_progress_only and o.status='confirmed' and line.id=i.id
         cross join lateral (select orders_private.progress_line_value(i,v_facet) candidate) v
         where position(v_term in lower(normalize(v.candidate,NFKC)))>0
-          and (not v_hide_cancelled or exists(select 1 from public.orders_orders o where o.id=i.order_id and o.status<>'cancelled'))
+          and (not v_hide_cancelled or o.status<>'cancelled')
+          and (not v_progress_only or orders_private.progress_line_visible(line,v_day_start))
         order by v.candidate limit 121) choices;
     return v_result;
   elsif v_facet is not null then
@@ -493,13 +504,14 @@ begin
       from (select distinct v.candidate
         from orders_private.order_summary o
         left join orders_private.item_summary line
-          on v_facet='progress' and v_detail_rows and o.status='confirmed' and line.order_id=o.id
+          on v_detail_rows and (v_progress_only or v_facet='progress') and o.status='confirmed' and line.order_id=o.id
         cross join lateral unnest(case
           when v_facet='department' then o.departments
           when v_facet='progress' then array[coalesce(line.line_progress,o.progress)]
           else array[orders_private.progress_column_value(o,v_facet)] end) v(candidate)
         where position(v_term in lower(normalize(v.candidate,NFKC)))>0
           and (not v_hide_cancelled or o.status<>'cancelled')
+          and (not v_progress_only or orders_private.progress_line_visible(line,v_day_start))
         order by v.candidate limit 121) choices;
     return v_result;
   end if;
@@ -514,6 +526,7 @@ begin
     where
       (coalesce(p_filters->>'department','')='' or (p_filters->>'department')=any(o.departments))
       and (not v_hide_cancelled or o.status<>'cancelled')
+      and (not v_progress_only or orders_private.progress_line_visible(item,v_day_start))
       and (coalesce(p_filters->>'status','')='' or row_state.progress=p_filters->>'status')
       and (coalesce(p_filters->>'mine','false')<>'true' or o.created_by=p_worker_id)
       and (coalesce(p_filters->>'open','false')<>'true' or row_state.progress not in ('shipped','cancelled'))
@@ -1494,22 +1507,26 @@ grant execute on function public.orders_product_photo_two(text,uuid) to anon,aut
 
 create or replace function orders_private.shipping_summary(p_worker_id text,p_day date)
 returns jsonb language plpgsql set search_path=pg_catalog,public as $shipping_summary$
-declare v_report jsonb;
+declare v_report jsonb; v_day_start timestamptz:=date_trunc('day',now(),'Asia/Tokyo');
 begin
   perform orders_private.require_user(p_worker_id);
   with scheduled as materialized (
     select id,progress from orders_private.order_summary
     where status<>'cancelled' and (p_day is null or requested_ship_date=p_day)
   ), lines as materialized (
-    select o.progress,p.department,i.product_name,i.specification,p.case_format,i.quantity,i.loose_quantity,
+    select o.id order_id,o.progress,p.department,i.product_name,i.specification,p.case_format,i.quantity,i.loose_quantity,
       orders_private.effective_pack_size(i) pack_size,p.dispatch_grams_per_unit,p.dispatch_bulbs_per_unit
     from scheduled o join public.orders_items i on i.order_id=o.id
     join public.orders_products p on p.id=i.product_id
+    left join orders_private.item_summary line on p_day is null and line.id=i.id
+    where p_day is not null or orders_private.progress_line_visible(line,v_day_start)
   ), counts as (
     select o.progress,count(*) order_count,(
       select count(*) from lines l where l.progress=o.progress and l.department='unclassified'
     ) unclassified
-    from scheduled o group by o.progress
+    from scheduled o
+    where p_day is not null or exists(select 1 from lines l where l.order_id=o.id)
+    group by o.progress
   )
   select jsonb_build_object('day',p_day,
     'status_counts',coalesce((select jsonb_object_agg(progress,jsonb_build_object(

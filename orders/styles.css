@@ -167,13 +167,20 @@ img[data-rotation="270"] { rotate: 270deg; }
 .dispatch-conversion { min-width: 0; border: 1px solid var(--line); border-radius: 4px; }
 .dispatch-conversion p { margin: 0 0 8px; }
 
-.progress-flow { overflow-x: auto; max-width: 100%; margin-bottom: 10px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 5px; background: #fff; }
-.progress-flow ol { display: flex; align-items: center; gap: 8px; width: max-content; margin: 0; padding: 0; list-style: none; }
-.progress-flow li { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
-.progress-flow li:not(:last-child)::after { content: '→'; color: var(--muted); }
-.progress-flow li:has(small) { display: grid; grid-template-columns: auto auto; gap: 2px 8px; padding-block: 2px; }
-.progress-flow li:has(small)::after { grid-column: 2; grid-row: 1 / 3; }
+.progress-flow { overflow-x: auto; max-width: 100%; margin-bottom: 10px; border: 1px solid var(--line); border-radius: 5px; background: #fff; }
+.progress-flow-trigger { display: block; min-width: 100%; width: max-content; min-height: 0; padding: 5px 10px; border: 0; background: transparent; color: inherit; cursor: pointer; text-align: start; }
+.progress-flow-trigger:hover { background: #f3f7f4; }
+.progress-flow-trigger:focus-visible { outline-offset: -3px; }
+.progress-flow-stages, .progress-flow-stage { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.progress-flow-stage:not(:last-child)::after { content: '→'; color: var(--muted); }
+.progress-flow-stage:has(small) { display: grid; grid-template-columns: auto auto; gap: 2px 8px; padding-block: 2px; }
+.progress-flow-stage:has(small)::after { grid-column: 2; grid-row: 1 / 3; }
 .progress-flow small { font-size: 11px; text-align: center; color: #983c32; line-height: 1.1; }
+.progress-flow-detail { list-style: none; margin: 0; padding: 0; }
+.progress-flow-detail li { margin-inline-start: 7px; border-inline-start: 2px solid var(--line); padding: 0 0 14px 15px; position: relative; }
+.progress-flow-detail li::before { content: ''; position: absolute; inset-inline-start: -6px; top: 8px; width: 10px; height: 10px; border-radius: 50%; background: #246449; }
+.progress-flow-detail li:last-child { border-color: transparent; }
+.progress-flow-detail p { margin: 4px 0 0; overflow-wrap: anywhere; }
 .daily-status-counts { margin-block: 6px 10px; }
 
 .order-line-product { display: flex; align-items: center; gap: 8px; }

@@ -39,7 +39,7 @@ try {
         }catch(error){return route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({message:error.message})});}
       });
       const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
-      await page.clock.setFixedTime(databaseDay+'T12:00:00+09:00');
+      await page.clock.install({time:new Date(databaseDay+'T12:00:00+09:00')});
       await page.goto('https://orders.test/orders/');
       await page.getByRole('heading',{name:'進捗一覧',exact:true}).waitFor();
       assert.equal(await page.locator('.main-nav [aria-current=page]').innerText(),'進捗一覧');
@@ -189,6 +189,7 @@ try {
       const configClient=(await rpc('admin','orders_bootstrap')).clients.find(c=>c.id===s.client.id);
       await rpc('admin','orders_save_master',{p_kind:'clients',p_id:configClient.id,p_revision:configClient.revision,
         p_data:{...configClient,product_ids:[s.product.id],product_packing:{[s.product.id]:{pack_size:12}}}});
+      await sales.clock.fastForward(60_001);
       await (await refresh).finished();
       await sales.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
       assert.equal(await entry.getByLabel('備考',{exact:true}).inputValue(),'<img src=x onerror=alert(1)>');
@@ -238,6 +239,7 @@ try {
       await officeOrder.getByRole('status').filter({hasText:'注文を確定しました。'}).waitFor();
       const newCarrier=(await rpc('office','orders_bootstrap')).carriers.find(c=>c.name==='事務入力の配送業者');
       await officeOrder.getByText(newCarrier.name,{exact:true}).waitFor();
+      await sales.clock.fastForward(60_001);
       await sales.waitForFunction(()=>document.querySelector('.list-table tbody .badge')?.textContent==='作業前',{},{timeout:12000});
       await sales.getByRole('button',{name:'進捗一覧',exact:true}).click();
       await sales.getByRole('button',{name:'取引先を絞り込む',exact:true}).waitFor();
@@ -281,6 +283,7 @@ try {
       assert.equal(await order.getByLabel('出荷日',{exact:true}).inputValue(),'2099-12-20');
       assert.equal(await order.getByLabel('着日',{exact:true}).inputValue(),'2099-12-22');
       await order.getByText(/出荷日・着日変更.*2099\/12\/20.*2099\/12\/22/).waitFor();
+      await office.clock.fastForward(60_001);
       await office.waitForFunction(()=>document.querySelector('#order-dialog .line-progress-button')?.textContent==='一部出荷準備完了',{},{timeout:12000});
       await officeOrder.getByLabel('乾燥にんにくの備考',{exact:true}).fill('未保存の現場メモ');
       assert.equal(await order.getByRole('button',{name:'出荷を登録',exact:true}).count(),0);
@@ -325,6 +328,7 @@ try {
       assert.equal(await lineRow.locator('.badge.partial').count(),1);
       assert.equal(await lineRow.locator('td').nth(6).innerText(),'4 ケース / 1 個');
       assert.equal(await lineRow.locator('td').nth(7).innerText(),'4 ケース / 1 個');
+      await office.clock.fastForward(60_001);
       await office.getByText('他の担当者が更新しました',{exact:true}).waitFor({timeout:12000});
       assert.equal(await officeOrder.getByLabel('乾燥にんにくの備考',{exact:true}).inputValue(),'未保存の現場メモ');
       if(artifacts)await sales.screenshot({path:path.join(artifacts,`orders-partial-${width}.png`)});
@@ -1084,8 +1088,15 @@ try {
         p_header:{...s.header,requested_ship_date:'2099-12-31'},
         p_items:[{id:crypto.randomUUID(),product_id:s.black.id,quantity:0,loose_quantity:5}]});
       const flow=office.getByRole('region',{name:'ステータス遷移図',exact:true});
-      assert.deepEqual(await flow.locator('li .badge').allTextContents(),['注文入力','事務確認待ち','作業前','作業中','一部出荷準備完了','出荷準備完了','一部出荷','出荷済み']);
+      assert.deepEqual(await flow.locator('.progress-flow-stage .badge').allTextContents(),['注文入力','事務確認待ち','作業前','作業中','一部出荷準備完了','出荷準備完了','一部出荷','出荷済み']);
       assert.match(await flow.innerText(),/差戻し.*再確認を依頼/);
+      await flow.getByRole('button',{name:'状態遷移図の詳細を開く'}).click();
+      const flowDetail=office.getByRole('dialog',{name:'状態遷移図',exact:true});
+      assert.equal(await flowDetail.locator('li').count(),8);
+      assert.match(await flowDetail.innerText(),/仕入担当者.*注文を入力/);
+      assert.match(await flowDetail.innerText(),/作業場の担当者.*作業中/);
+      assert.match(await flowDetail.innerText(),/翌日午前0時（日本時間）/);
+      await flowDetail.getByRole('button',{name:'閉じる',exact:true}).click();
       await office.getByRole('button',{name:'出荷集計',exact:true}).click();
       const daily=office.getByRole('dialog',{name:'出荷集計',exact:true});
       await daily.getByRole('row').filter({hasText:'黒にんにく 合計'}).getByText('1 kg',{exact:true}).first().waitFor();
@@ -1151,6 +1162,25 @@ try {
         await sameOrderRows.filter({hasText:'乾燥にんにく'}).waitFor({state:'hidden'});
         await sameOrderRows.filter({hasText:testProduct}).getByText('出荷済み',{exact:true}).waitFor();
         assert.deepEqual(await sameOrderRows.locator('td:first-child .badge').allTextContents(),['出荷済み']);
+        await sales.clock.setSystemTime(new Date(databaseDay+'T23:59:30+09:00'));
+        await sales.reload();
+        const shippedRow=sameOrderRows.filter({hasText:testProduct});
+        await shippedRow.getByText('出荷済み',{exact:true}).waitFor();
+        await db.query("update public.orders_shipments set created_at=date_trunc('day',now(),'Asia/Tokyo')-interval '1 second' where id=$1",[shipped.shipments[0].id]);
+        const rolloverCalls=[];
+        sales.on('request',request=>{
+          const rpcName=new URL(request.url()).pathname.match(/^\/rest\/v1\/rpc\/(.+)$/)?.[1];
+          if(rpcName)rolloverCalls.push(rpcName);
+        });
+        await sales.clock.fastForward(15_000);
+        assert.deepEqual(rolloverCalls,[]);
+        await sales.clock.fastForward(16_000);
+        await shippedRow.waitFor({state:'hidden'});
+        assert.deepEqual(await sameOrderRows.locator('td:first-child .badge').allTextContents(),['出荷準備完了']);
+        assert.deepEqual(rolloverCalls,['orders_list']);
+        await sales.getByRole('button',{name:'注文検索',exact:true}).click();
+        await sales.locator(`#order-list-rows tr[data-order="${detail.header.id}"]`).waitFor();
+        await db.query('update public.orders_shipments set created_at=now() where id=$1',[shipped.shipments[0].id]);
         await office.reload();
         await office.getByRole('button',{name:testClient+'の注文を開く',exact:true}).first().click();
         await officeOrder.getByRole('button',{name:testProduct+'の進捗を変更',exact:true}).click();

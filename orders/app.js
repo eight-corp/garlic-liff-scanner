@@ -44,7 +44,12 @@ const productColumns=[['category','カテゴリ'],['name','商品名'],['specifi
 const clientColumns=[['code','コード'],['name','取引先名'],['deliveries','納品先'],['products','取扱商品'],['active','有効']];
 const masterFilterColumns={products:productColumns,clients:clientColumns};
 let columnMenu=null,columnRefresh=0;
-const state={session:null,boot:null,view:'progress',master:'products',masterQuery:'',list:{rows:[],total:0},version:0,load:0,detail:null,draft:null,entryDraft:null,entryDirty:false,entrySaving:false,dirty:false,actionDirty:false,progressDrafts:new Map(),detailNotice:'',syncing:false,filters:{
+const syncInterval=60_000;
+const dayMillis=86_400_000;
+const tokyoOffsetMillis=32_400_000;
+const tokyoDay=()=>Math.floor((Date.now()+tokyoOffsetMillis)/dayMillis);
+
+const state={progressDay:null,lastVersionCheck:null,session:null,boot:null,view:'progress',master:'products',masterQuery:'',list:{rows:[],total:0},version:0,load:0,detail:null,draft:null,entryDraft:null,entryDirty:false,entrySaving:false,dirty:false,actionDirty:false,progressDrafts:new Map(),detailNotice:'',syncing:false,filters:{
   progress:{columns:{},offset:0},
   products:{columns:{}},
   clients:{columns:{}},
@@ -65,6 +70,7 @@ function listFilters(){
     filters.sort='shipping_priority';
     filters.detail_rows=true;
     filters.hide_cancelled=true;
+    filters.progress_only=true;
     filters.columns=Object.fromEntries(progressColumns.flatMap(([key,,choices])=>{
       const filter=filters.columns[key];
       if(!filter)return [];
@@ -111,9 +117,21 @@ function renderList(){
   const offset=state.filters[state.view].offset,total=state.list.total;
   $('order-list-count').textContent=number(total)+'件';
   const rows=$('order-list-rows');
+  const visiblePhotos=new Map([...rows.querySelectorAll('[data-photo-digest]:not([data-photo-digest=""]) img[src]:not([hidden])')]
+    .map(img=>[img.closest('[data-photo-digest]').dataset.photoDigest,img.src]));
   unobserveProductPhotos(rows);
   rows.innerHTML=listRows(columns,progress);
-  if(progress)observeProductPhotos(rows);
+  if(progress){
+    for(const thumbnail of rows.querySelectorAll('[data-photo-digest]')){
+      const src=visiblePhotos.get(thumbnail.dataset.photoDigest);
+      if(!src)continue;
+      const img=thumbnail.querySelector('img');
+      img.src=src;
+      img.hidden=false;
+      thumbnail.querySelector('span').hidden=true;
+    }
+    observeProductPhotos(rows);
+  }
   $('order-list-empty').hidden=state.list.rows.length>0;
   $('order-list-page').textContent=total?`${number(offset+1)}–${number(Math.min(offset+50,total))} / ${number(total)}件`:'0件';
   $('view').querySelector('[data-action="previous-page"]').disabled=offset===0;
@@ -172,7 +190,7 @@ async function loadColumnChoices(menu){
     if(menu.scope!=='progress')entries=menu.values.filter(value=>columnText(value,term.trim())).map(value=>[value,value]);
     else if(menu.choices)entries=Object.entries(menu.choices).filter(([,label])=>columnText(label,term));
     else{
-      const result=await rpc('orders_list',{p_filters:{facet:menu.key,facet_text:term,hide_cancelled:true}});
+      const result=await rpc('orders_list',{p_filters:{facet:menu.key,facet_text:term,hide_cancelled:true,detail_rows:true,progress_only:true}});
       entries=result.values.map(value=>[value,value]);
     }
     if(columnMenu!==menu||request!==menu.request||!$('progress-column-menu').matches(':popover-open'))return;
@@ -220,7 +238,30 @@ function changeColumnFilter(menu,filter,typing=false){
     columnRefresh=setTimeout(()=>{if(state.view==='progress')void loadList();if(columnMenu===menu)void loadColumnChoices(menu);},180);
   }else{void loadList();if(menu.loadedTerm!==(filter.text||''))void loadColumnChoices(menu);}
 }
-async function loadList(){if(state.view==='input'){state.load++;$('view').removeAttribute('aria-busy');if(!$('entry-form')||!capabilities().canOperate)renderInput();return;}if(state.view==='master'){renderMaster();return;}const token=++state.load;const filters=listFilters();$('view').setAttribute('aria-busy','true');try{const result=await rpc('orders_list',{p_filters:filters});if(token!==state.load)return;state.list=result;renderList();}catch(error){if(token===state.load)notice(error.message,true);}finally{if(token===state.load)$('view').removeAttribute('aria-busy');}}
+async function loadList(){
+  if(state.view==='input'){
+    state.load++;$('view').removeAttribute('aria-busy');
+    if(!$('entry-form')||!capabilities().canOperate)renderInput();
+    return;
+  }
+  if(state.view==='master'){renderMaster();return;}
+  const token=++state.load;
+  const filters=listFilters();
+  const day=tokyoDay();
+  $('view').setAttribute('aria-busy','true');
+  try{
+    const result=await rpc('orders_list',{p_filters:filters});
+    if(token!==state.load)return;
+    if(filters.progress_only&&filters.offset>0&&filters.offset>=result.total){
+      state.filters.progress.offset=Math.max(0,Math.floor((result.total-1)/50)*50);
+      return loadList();
+    }
+    state.list=result;
+    if(filters.progress_only)state.progressDay=day;
+    renderList();
+  }catch(error){if(token===state.load)notice(error.message,true);}
+  finally{if(token===state.load)$('view').removeAttribute('aria-busy');}
+}
 function activateView(view,kind){
   if(!state.boot||state.entrySaving)return;
   if($('progress-column-menu').matches(':popover-open'))$('progress-column-menu').hidePopover();
@@ -699,7 +740,7 @@ function unobserveProductPhotos(root){
 }
 function productPhotoThumbnails(product,slots,style){
   return slots.map(slot=>`<button type="button" class="product-thumbnail ${style}" data-product-thumbnail data-action="product-photo"
-    data-id="${esc(product.id)}" data-photo-slot="${slot}" aria-label="${esc(product.name)}の写真${slots.length>1||slot===2?slot:''}を拡大">
+    data-id="${esc(product.id)}" data-photo-slot="${slot}" data-photo-digest="${esc((slot===2?product.photo_digest_2:product.photo_digest)||'')}" aria-label="${esc(product.name)}の写真${slots.length>1||slot===2?slot:''}を拡大">
     <span>写真を読み込み中…</span><img data-rotation="${productPhotoRotation(product,slot)}" alt="" hidden></button>`).join('');
 }
 function lineProductWithPhotos(product,name){
@@ -1248,12 +1289,30 @@ function dailyShippingCell(cell,showBulbs){
     ${metric(cell.units,cell.missingUnits,'個','個数')}
     ${showBulbs?metric(cell.bulbs,cell.missingBulbs,'玉'):''}</td>`;
 }
+const progressSteps=[
+  ['draft','仕入担当者が注文を入力し、事務へ確認を依頼します。'],
+  ['pending','事務担当者が内容を確認し、「注文を確定」すると作業前になります。修正が必要な場合は差戻し、仕入担当者が修正して再確認を依頼します。'],
+  ['confirmed','作業場の担当者が準備を開始すると作業中になります。'],
+  ['working','準備できた数量を商品ごとに登録します。'],
+  ['partly_ready','一部の準備を登録した状態です。準備が済んだ分から出荷できます。'],
+  ['ready','注文した全数量の準備を登録した状態です。'],
+  ['partial','注文した数量の一部を出荷登録した状態です。'],
+  ['shipped','全数量を出荷登録した状態です。出荷済みの明細は、最後に出荷登録した日の翌日午前0時（日本時間）に進捗一覧から外れます。履歴は注文検索から確認できます。'],
+];
+
 function progressFlow(){
-  const stages=['draft','pending','confirmed','working','partly_ready','ready','partial','shipped'];
-  return `<div class="progress-flow" role="region" aria-label="ステータス遷移図" tabindex="0">
-    <ol>${stages.map(status=>`<li><span class="badge ${status}">${statuses[status]}</span>
-      ${status==='pending'?'<small>↓ 差戻し → 再確認を依頼 ↑</small>':''}</li>`).join('')}</ol>
+  return `<div class="progress-flow" role="region" aria-label="ステータス遷移図">
+    <button type="button" class="progress-flow-trigger" data-action="progress-flow-detail" aria-label="状態遷移図の詳細を開く">
+      <span class="progress-flow-stages" aria-hidden="true">${progressSteps.map(([status])=>`<span class="progress-flow-stage"><span class="badge ${status}">${statuses[status]}</span>
+        ${status==='pending'?'<small>↓ 差戻し → 再確認を依頼 ↑</small>':''}</span>`).join('')}</span>
+    </button>
   </div>`;
+}
+
+function openProgressFlowDetail(){
+  actionDialog('状態遷移図',`<ol class="progress-flow-detail">
+    ${progressSteps.map(([status,description])=>`<li><span class="badge ${status}">${statuses[status]}</span><p>${description}</p></li>`).join('')}
+  </ol><div class="dialog-actions">${button('close-action','閉じる','close')}</div>`);
 }
 
 function dailyShippingReport(data){
@@ -1359,6 +1418,7 @@ document.addEventListener('click',async event=>{
     showError($('action-dialog').open?'action-error':'order-error',new Error('先に「明細を保存」を押してください。'));
     return;
   }
+  if(action==='progress-flow-detail'){openProgressFlowDetail();return;}
   if(action==='progress-shipping'){await openProgressShipping();return;}
   if(action==='dismiss-notice'){notice('');return;}
   if(action==='clear-entry'){if(state.entryDirty&&!confirm('入力中の内容をクリアしますか？'))return;state.entryDraft=newDraft();state.entryDirty=false;renderInput();return;}
@@ -1822,11 +1882,54 @@ $('image-dialog').addEventListener('click',event=>{
   const rect=event.currentTarget.getBoundingClientRect();
   if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)event.currentTarget.close();
 });
-async function synchronize(){if(!state.session||!state.boot||state.syncing||document.hidden||document.activeElement?.closest('#filter-form,#master-filter'))return;state.syncing=true;try{const result=await rpc('orders_version');const permissionsChanged=['canOperate','canApprove','canMaster'].some(key=>result[key]!==state.boot[key]);if(result.version!==state.version||permissionsChanged){await bootstrap();await loadList();if(state.detail&&$('order-dialog').open&&!state.draft){const fresh=await rpc('orders_detail',{p_order_id:state.detail.header.id});if(fresh.header.revision!==state.detail.header.revision){if(!state.dirty&&!$('action-dialog').open){state.detail=fresh;state.detailNotice='';renderDetail();}else $('order-subtitle').textContent='他の担当者が更新しました';}else if(permissionsChanged){renderDetail();}}}syncLabel();}catch{syncLabel(true);}finally{state.syncing=false;}}
+function progressDayChanged(){
+  return state.view==='progress'&&state.progressDay!==tokyoDay();
+}
+
+async function synchronize({dayOnly=false,reconnected=false}={}){
+  if(!state.session||!state.boot||state.syncing||document.hidden)return;
+  if(!reconnected&&state.lastVersionCheck!==null&&Date.now()-state.lastVersionCheck<syncInterval)dayOnly=true;
+  if(document.activeElement?.closest('#filter-form,#master-filter'))dayOnly=true;
+  if(dayOnly&&!progressDayChanged())return;
+  state.syncing=true;
+  try{
+    if(dayOnly){
+      await loadList();
+      if(!progressDayChanged())syncLabel();
+      return;
+    }
+    state.lastVersionCheck=Date.now();
+    const result=await rpc('orders_version');
+    const permissionsChanged=['canOperate','canApprove','canMaster'].some(key=>result[key]!==state.boot[key]);
+    if(result.version!==state.version||permissionsChanged){
+      await bootstrap();
+      await loadList();
+      if(state.detail&&$('order-dialog').open&&!state.draft){
+        const fresh=await rpc('orders_detail',{p_order_id:state.detail.header.id});
+        if(fresh.header.revision!==state.detail.header.revision){
+          if(!state.dirty&&!$('action-dialog').open){state.detail=fresh;state.detailNotice='';renderDetail();}
+          else $('order-subtitle').textContent='他の担当者が更新しました';
+        }else if(permissionsChanged)renderDetail();
+      }
+    }
+    if(progressDayChanged())await loadList();
+    syncLabel();
+  }catch{syncLabel(true);}
+  finally{state.syncing=false;}
+}
+
+function scheduleProgressDayRefresh(){
+  const nextMidnight=(tokyoDay()+1)*dayMillis-tokyoOffsetMillis;
+  setTimeout(()=>{
+    void synchronize({dayOnly:true});
+    scheduleProgressDayRefresh();
+  },nextMidnight-Date.now()+100);
+}
 async function start(){try{state.session=await auth.session();if(!state.session){if(!auth.getToken()){location.replace('../menu.html?openExternalBrowser=1');return;}throw new Error('ログインを確認できません。接続を確認してください。');}if(!auth.allows(state.session,'black_garlic_shipping')){location.replace('../menu.html?openExternalBrowser=1');return;}$('worker').textContent=state.session.workerName+' / '+({admin:'管理者',operator:'作業者',viewer:'閲覧者'}[state.session.permissions.black_garlic_shipping]||'');await bootstrap();await activateView('progress');syncLabel();}catch(error){$('view').removeAttribute('aria-busy');$('view').innerHTML=`<div class="connection-error"><p>${esc(error.message)}</p><button type="button" class="secondary" data-action="retry">${icon('refresh')}再試行</button></div>`;syncLabel(true);}}
 document.addEventListener('click',event=>{if(event.target.closest('[data-action="retry"]'))void start();});
-window.addEventListener('online',()=>void synchronize());
+window.addEventListener('online',()=>void synchronize({reconnected:true}));
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)void synchronize();});
-setInterval(()=>void synchronize(),4000);
+setInterval(()=>void synchronize(),syncInterval);
+scheduleProgressDayRefresh();
 setInterval(()=>{if(!document.hidden)void auth.session();},240000);
 void start();

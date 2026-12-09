@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {database,seed} from './database.mjs';
-import {batchProgressDeploymentSql,lineCategoriesDeploymentSql,lineStatusDeploymentSql,saveAndShipDeploymentSql,shipmentReadinessDeploymentSql,shippedTotalDeploymentSql} from './deployment.mjs';
+import {batchProgressDeploymentSql,lineCategoriesDeploymentSql,lineStatusDeploymentSql,progressRolloverDeploymentSql,saveAndShipDeploymentSql,shipmentReadinessDeploymentSql,shippedTotalDeploymentSql} from './deployment.mjs';
 
 test('mixed product categories are not stored on the order and work in lists, updates and split shipments',async()=>{
   const {db,rpc}=await database();
@@ -16,6 +16,7 @@ test('mixed product categories are not stored on the order and work in lists, up
     await db.exec(batchProgressDeploymentSql());
     await db.exec(lineStatusDeploymentSql());
     await db.exec(saveAndShipDeploymentSql());
+    await db.exec(progressRolloverDeploymentSql());
     const existing=await rpc('viewer','orders_detail',{p_order_id:s.orderId});
     assert.equal(existing.items[0].department,'dry');
     assert.equal(existing.header.revision,legacy.header.revision);
@@ -127,6 +128,14 @@ test('mixed product categories are not stored on the order and work in lists, up
     assert.deepEqual(await mixedRows(),[[items[0].id,'ready'],[items[1].id,'shipped']]);
     assert.deepEqual((await detailList({open:true})).rows.filter(row=>row.id===id).map(row=>row.line_id),[items[0].id]);
     assert.deepEqual((await list({department:'black'})).rows.map(o=>o.id),[id]);
+    const progressRows=async()=>(await detailList({progress_only:true})).rows.filter(row=>row.id===id).map(row=>row.line_id);
+    assert.deepEqual(await progressRows(),[items[0].id,items[1].id]);
+    const lastValidShipment=mixed.shipments.find(shipment=>!shipment.voided_at);
+    await db.query("update public.orders_shipments set created_at=date_trunc('day',now(),'Asia/Tokyo')-interval '1 second' where id=$1",[lastValidShipment.id]);
+    assert.deepEqual(await progressRows(),[items[0].id]);
+    assert.deepEqual(await mixedRows(),[[items[0].id,'ready'],[items[1].id,'shipped']]);
+    assert.ok(!(await detailList({progress_only:true,facet:'progress'})).values.includes('shipped'));
+    assert.ok(!(await rpc('sales','orders_progress_shipping')).lines.some(line=>line.department==='black'));
     mixed=await rpc('sales','orders_progress',{...params(),p_item_id:items[0].id,p_status:'ready'});
     const firstPartial=crypto.randomUUID();
     for(const [shipmentId,quantity] of [[firstPartial,1234.125],[crypto.randomUUID(),0.125]]){
