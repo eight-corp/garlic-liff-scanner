@@ -194,10 +194,18 @@ img[data-rotation="270"] { rotate: 270deg; }
 .detail-quantity-summary > div { padding: 8px 12px; border: 1px solid var(--line); border-radius: 5px; background: #f7f9f8; overflow-wrap: anywhere; }
 .detail-quantity-summary dt { font-size: 14px; color: var(--muted); }
 .detail-quantity-summary dd { margin: 2px 0 0; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.detail-quantity-summary small { display: block; font-size: 13px; color: var(--muted); font-weight: 400; }
+.detail-quantity-summary small { display: block; font-size: 18px; color: var(--muted); font-weight: 400; }
 @media (max-width: 720px) {
   .detail-quantity-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .detail-quantity-summary > div { padding-inline: 8px; }
+}
+#detail-header dt label { font-size: inherit; }
+#detail-header dd, #detail-header input, .detail-table .detail-product,
+.detail-table .item-quantities, .detail-table .detail-note, .detail-table .detail-note input { font-size: 18px; }
+#action-body :is(#line-progress-form, #shipment-form) label { font-size: 14px; }
+#action-body :is(#line-progress-form, #shipment-form) :is(input, select, textarea) { font-size: 18px; }
+@media (max-width: 380px) {
+  #detail-header .order-date { grid-column: 1 / -1; }
 }
 .detail-table .progress-cell { min-width: 0; white-space: nowrap; }
 .detail-table .detail-note { min-width: 180px; max-width: 320px; }

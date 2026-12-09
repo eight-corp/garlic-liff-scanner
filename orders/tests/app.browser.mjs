@@ -291,6 +291,13 @@ try {
       const totalValues=()=>detailTotals.locator('dd').evaluateAll(cells=>cells.map(cell=>cell.firstChild.textContent));
       assert.deepEqual(await totalValues(),['123 個','25 個','98 個','0 個']);
       assert.equal(await detailTotals.evaluate(grid=>grid.scrollWidth<=grid.clientWidth+1),true);
+      assert.equal(await order.evaluate(dialog=>{
+        const size=selector=>parseFloat(getComputedStyle(dialog.querySelector(selector)).fontSize);
+        return size('#detail-header dd')-size('#detail-header dt')===4&&
+          size('#detail-requested_ship_date')-size('#detail-header dt label')===4&&
+          size('.detail-table .item-quantities')-size('.detail-table th')===4&&
+          size('.detail-table .detail-note input')-size('.detail-table th')===4;
+      }),true);
       assert.deepEqual((await lineRow.locator('[data-line-quantity]').allTextContents()).map(text=>text.trim()),
         ['2 ケース / 1 個','8 ケース / 2 個','0 ケース']);
       const shipButton=lineRow.getByRole('button',{name:'乾燥にんにくの出荷登録',exact:true});
