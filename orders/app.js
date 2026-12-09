@@ -13,6 +13,7 @@ const categoryName=id=>categoryOptions().find(category=>category.id===id)?.name;
 const productNameCollator=new Intl.Collator('ja',{numeric:true,sensitivity:'base'});
 const compareProductNames=(left,right)=>productNameCollator.compare(left.name,right.name)
   ||productNameCollator.compare(left.case_format??'',right.case_format??'');
+const tableRegion=(label,extraClass='')=>`<div class="table-wrap${extraClass?' '+extraClass:''}" tabindex="0" role="region" aria-label="${esc(label)}">`;
 const field=(label,name,value='',type='text',extra='')=>`<label>${esc(label)}<input name="${name}" type="${type}" value="${esc(value)}" ${extra}></label>`;
 const entryMasterLabels={clients:'取引先',deliveries:'納品先',products:'商品'};
 const pickerButton=(kind,itemId='',disabled=false)=>{
@@ -109,7 +110,7 @@ function renderList(){
     unobserveProductPhotos($('view'));
     $('view').innerHTML=`<div class="page-heading"><div><h2>${progress?'進捗一覧':'過去注文検索'}</h2><div id="order-list-count" class="muted"></div></div>
       ${progress?`<div class="row">${button('progress-shipping','出荷集計','package')}${button('clear-filters','絞り込み解除','reset')}</div>`:''}</div>
-    ${progress?progressFlow():filterForm()}<div class="table-wrap"><table class="list-table" ${progress?'id="progress-column-table"':''}><thead><tr>
+    ${progress?progressFlow():filterForm()}${tableRegion(progress?'進捗一覧の表':'注文検索結果の表')}<table class="list-table" ${progress?'id="progress-column-table"':''}><thead><tr>
       ${columns.map(([key,label])=>progress?columnHeading(key,label):`<th>${label}</th>`).join('')}
     </tr></thead><tbody id="order-list-rows"></tbody></table><div id="order-list-empty" class="empty" hidden>該当する注文はありません</div></div>
     <div class="pager"><span id="order-list-page"></span><button class="icon-button" type="button" data-action="previous-page" title="前のページ" aria-label="前のページ">${icon('left')}</button><button class="icon-button" type="button" data-action="next-page" title="次のページ" aria-label="次のページ">${icon('right')}</button></div>`;
@@ -159,12 +160,19 @@ function placeColumnMenu(){
   if(!container||!columnMenu.trigger.isConnected){menu.hidePopover();return;}
   const rect=columnMenu.trigger.getBoundingClientRect(),wrap=container.getBoundingClientRect();
   const viewport=window.visualViewport,x=viewport?.offsetLeft??0,y=viewport?.offsetTop??0,w=viewport?.width??innerWidth,h=viewport?.height??innerHeight;
-  if(rect.right<Math.max(x,wrap.left)||rect.left>Math.min(x+w,wrap.right)||rect.bottom<y||rect.top>y+h){menu.hidePopover();return;}
-  const width=Math.min(250,w-16),below=y+h-rect.bottom-12,above=rect.top-y-12,up=below<210&&above>below;
-  const maxHeight=Math.min(330,Math.max(up?above:below,90));
-  Object.assign(menu.style,{width:width+'px',left:Math.min(Math.max(rect.left,x+8),x+w-width-8)+'px',maxHeight:maxHeight+'px',
-    top:up?'auto':Math.max(y+8,Math.min(rect.bottom+4,y+h-98))+'px',
-    bottom:up?Math.max(innerHeight-rect.top+4,innerHeight-y-h+8)+'px':'auto'});
+  const anchorVisible=rect.right>Math.max(x,wrap.left)&&rect.left<Math.min(x+w,wrap.right)&&rect.bottom>y&&rect.top<y+h;
+  const editing=menu.contains(document.activeElement);
+  if(!anchorVisible&&!editing){menu.hidePopover();return;}
+  const gutter=8,gap=4;
+  const width=Math.min(250,w-2*gutter),height=h-2*gutter;
+  const below=y+h-rect.bottom-gutter-gap,above=rect.top-y-gutter-gap;
+  const up=below<210&&above>below;
+  const space=up?above:below;
+  const maxHeight=Math.min(330,height,Math.max(space,Math.min(170,height)));
+  const anchorTop=up?rect.top-gap-maxHeight:rect.bottom+gap;
+  const top=Math.max(y+gutter,Math.min(anchorTop,y+h-gutter-maxHeight));
+  Object.assign(menu.style,{width:width+'px',left:Math.min(Math.max(rect.left,x+gutter),x+w-width-gutter)+'px',
+    top:top+'px',bottom:'auto',maxHeight:maxHeight+'px'});
 }
 function refreshColumnChecks(menu){
   const filter=state.filters[menu.scope].columns[menu.key]||{};
@@ -373,7 +381,7 @@ function renderDraft(target='order-body'){const inline=target==='entry-body';if(
   ${orderDateField('着日','arrival_date',h.arrival_date)}
   <label class="full">備考<textarea name="notes" aria-label="備考" data-header="notes" maxlength="4000">${esc(h.notes)}</textarea></label></div>
   <div class="section-heading"><h3>注文明細</h3>${button('add-item','明細追加','plus')}</div>
-  <div class="table-wrap"><table class="draft-table"><thead><tr><th>カテゴリ</th><th>品名</th><th>注文ケース数</th><th>バラ（個）</th><th class="numeric">入数（個）</th><th class="numeric">合計数量（個）</th><th></th></tr></thead><tbody>${d.items.map(item=>draftItemRow(item,d,available)).join('')}</tbody></table></div>
+  ${tableRegion('入力中の注文明細')}<table class="draft-table"><thead><tr><th>カテゴリ</th><th>品名</th><th>注文ケース数</th><th>バラ（個）</th><th class="numeric">入数（個）</th><th class="numeric">合計数量（個）</th><th></th></tr></thead><tbody>${d.items.map(item=>draftItemRow(item,d,available)).join('')}</tbody></table></div>
   <div class="draft-total"><span>明細数 <strong>${d.items.length}件</strong></span><span>合計数量 <output data-pack-total aria-label="全明細の合計数量">—</output></span></div>
   ${attachmentSection(d.attachments,true)}
   <div class="dialog-actions">${inline?button('clear-entry','クリア','reset','secondary left'):button('close-order','取消','close','secondary left')}<button class="secondary" type="submit" name="intent" value="draft">${icon('save')}注文入力を保存</button><button class="primary" type="submit" name="intent" value="submit">${icon('send')}事務確認を依頼</button></div></form>`;
@@ -521,7 +529,7 @@ function renderDetail(){state.draft=null;orderHeading();const {header:h,items,sh
   <dl class="definition-grid" id="detail-header">${definition('取引先名',h.client_name)}${definition('登録担当者',h.creator_name)}${definition('納品先名',h.delivery_name)}${canWork?orderDateField('出荷日','requested_ship_date',h.requested_ship_date,true,true)+orderDateField('着日','arrival_date',h.arrival_date,false,true):definition('出荷日',date(h.requested_ship_date))+definition('着日',date(h.arrival_date))}${h.planned_carrier_name?definition('配送業者',h.planned_carrier_name):''}${definition('備考',h.notes,true)}</dl>
   ${detailQuantitySummary(items,h.status==='cancelled')}
   <div class="section-heading"><h3>注文明細</h3></div>
-  <div class="table-wrap" role="region" aria-label="注文明細の表" tabindex="0"><table class="detail-table"><thead><tr><th scope="col" class="progress-cell">進捗</th><th scope="col">商品・規格</th><th scope="col">入数</th><th scope="col">注文ケース数</th><th scope="col">バラ数</th><th scope="col">合計数量</th>${Object.values(detailQuantityLabels).slice(1).map(label=>`<th scope="col">${label}</th>`).join('')}<th scope="col">備考</th></tr></thead>
+  ${tableRegion('注文明細の表')}<table class="detail-table"><thead><tr><th scope="col" class="progress-cell">進捗</th><th scope="col">商品・規格</th><th scope="col">入数</th><th scope="col">注文ケース数</th><th scope="col">バラ数</th><th scope="col">合計数量</th>${Object.values(detailQuantityLabels).slice(1).map(label=>`<th scope="col">${label}</th>`).join('')}<th scope="col">備考</th></tr></thead>
     <tbody>${items.map(item=>renderOrderLine(item,products.get(item.product_id),canWork,h.status==='cancelled')).join('')}</tbody></table></div>
   ${canWork?`<div class="row detail-save-actions">${button('save-line-progress','明細を保存','save','primary',`id="save-line-progress" disabled`)}</div>`:''}
   ${attachmentSection(state.detail.attachments)}
@@ -909,7 +917,7 @@ function renderProductImport(){
   const rows=pendingProductImports(currentProducts);
   actionDialog('商品取込プレビュー',`<p>取込済み ${productImport.products.length-rows.length}件、未登録候補 ${rows.length}件。商品は「${esc(categoryName('unclassified')??'未分類')}」で登録されます。</p>
     <form id="packing-import-form">
-      <div class="table-wrap packing-import-wrap"><table class="packing-import-table">
+      ${tableRegion('商品の取込候補','packing-import-wrap')}<table class="packing-import-table">
         <thead><tr><th>登録</th><th>写真</th><th>商品名</th><th>入数</th><th>1個口の上限</th><th>確認事項</th></tr></thead>
         <tbody>${rows.map(row=>{
           const issues=[];
@@ -1001,7 +1009,7 @@ async function loadClientImport(file){
     const registered=new Set(state.boot.products.filter(p=>p.active&&!p.archived_at).map(p=>p.import_key));
     actionDialog('取引先取込プレビュー',`<p>取引先 ${number(clientImportRows.length)}件。登録済みの商品と紐付け、既存の設定を保持します。</p>
       <form id="client-import-form">
-      <div class="table-wrap packing-import-wrap"><table><thead><tr><th>取引先名</th><th>取扱商品</th><th>未照合の商品</th></tr></thead><tbody>
+      ${tableRegion('取引先の取込候補','packing-import-wrap')}<table><thead><tr><th>取引先名</th><th>取扱商品</th><th>未照合の商品</th></tr></thead><tbody>
       ${clientImportRows.map(row=>`<tr><td>${esc(row.name)}</td><td>${number(row.products.length)}</td><td>${number(row.products.filter(p=>!registered.has(p.product_key)).length)}</td></tr>`).join('')}</tbody></table></div>
       <p id="client-import-progress" role="status" hidden></p>
       <div class="dialog-actions">${button('close-action','閉じる','close')}
@@ -1156,7 +1164,7 @@ function renderMaster(){
   $('view').removeAttribute('aria-busy');
   $('view').innerHTML=`<div class="page-heading"><h2>${masterNames[kind]}</h2><div class="row">${filterColumns?button('clear-master-filters','絞り込み解除','reset'):''}${canEdit?productActions+button('new-master','追加','plus','primary'):''}</div></div>
     <form id="master-filter" class="filters"><label class="wide">検索<input type="search" name="q" value="${esc(state.masterQuery)}" placeholder="${kind==='products'?'JANコード・商品名・カテゴリ':kind==='clients'?'名称・店舗名・納品先・取扱商品':'コード・名称'}"></label><button type="submit" class="primary">${icon('search')}検索</button></form>
-    <div class="table-wrap"><table class="master-table ${kind}" ${filterColumns?`id="${tableId}-column-table" data-filter-scope="${kind}"`:''}><thead><tr>${filterColumns?filterColumns.map(([key,label])=>columnHeading(key,label)).join(''):'<th scope="col">コード</th><th scope="col">名称</th><th scope="col">有効</th>'}</tr></thead><tbody>${groups.map(group=>{
+    ${tableRegion(masterNames[kind]+'の表')}<table class="master-table ${kind}" ${filterColumns?`id="${tableId}-column-table" data-filter-scope="${kind}"`:''}><thead><tr>${filterColumns?filterColumns.map(([key,label])=>columnHeading(key,label)).join(''):'<th scope="col">コード</th><th scope="col">名称</th><th scope="col">有効</th>'}</tr></thead><tbody>${groups.map(group=>{
       const [r]=group;
       const grouped=group.length>1;
       const action=grouped?'choose-product-record':'edit-master';
@@ -1195,14 +1203,14 @@ function showProductClients(id){
   const clients=state.boot.clients.filter(client=>client.product_ids?.some(productId=>ids.has(productId)));
   actionDialog('取扱取引先',`<h3>${esc(group[0].name)}</h3>
     ${group.length>1?'<p class="muted">この行にまとまっている商品の取扱先を表示しています。</p>':''}
-    <div class="table-wrap"><table><thead><tr><th>コード</th><th>取引先名</th></tr></thead><tbody>
+    ${tableRegion('取扱取引先の表')}<table><thead><tr><th>コード</th><th>取引先名</th></tr></thead><tbody>
     ${clients.map(client=>`<tr><td>${esc(client.code)}</td><td>${esc(client.name)}${client.active?'':'（無効）'}</td></tr>`).join('')}
     </tbody></table></div><div class="dialog-actions">${button('close-action','閉じる','close')}</div>`);
 }
 function categoryDialog(){
   if(!capabilities().canMaster||!state.boot.categories)return;
   actionDialog('カテゴリ管理',`<form id="category-form">
-    <div class="table-wrap category-table"><table><thead><tr><th>カテゴリ名</th><th>並び順</th></tr></thead><tbody>
+    ${tableRegion('カテゴリの表','category-table')}<table><thead><tr><th>カテゴリ名</th><th>並び順</th></tr></thead><tbody>
     ${state.boot.categories.map((category,index)=>`<tr><td><input aria-label="${esc(category.name)}のカテゴリ名" data-category-id="${esc(category.id)}"
       data-index="${index}" data-revision="${category.revision}" value="${esc(category.name)}" maxlength="60" required></td>
       <td><div class="category-order-actions">
@@ -1367,10 +1375,10 @@ function dailyShippingReport(data){
     const showBulbs=category==='dry';
     const row=(record,isTotal=false)=>`<tr${isTotal?' class="daily-shipping-total"':''}><th scope="row">${esc(isTotal?name+' 合計':record.label)}</th>
       ${columns.map(status=>dailyShippingCell(record.statuses[status],showBulbs)).join('')}${dailyShippingCell(record.total.lines?record.total:null,showBulbs)}</tr>`;
-    return `<section class="daily-shipping-section"><h3>${esc(name)}</h3><div class="table-wrap"><table class="daily-shipping-table"><thead><tr>
+    return `<section class="daily-shipping-section"><h3>${esc(name)}</h3>${tableRegion(name+'の出荷集計')}<table class="daily-shipping-table"><thead><tr>
       ${heading('規格')}${headings}</tr></thead><tbody>${row(group.total,true)}${group.rows.map(record=>row(record)).join('')}</tbody></table></div></section>`;
   }).join('');
-  return `<div class="table-wrap daily-status-counts"><table class="daily-shipping-table"><thead><tr>${heading('ステータス')}${headings}</tr></thead>
+  return `${tableRegion('ステータス別の出荷集計','daily-status-counts')}<table class="daily-shipping-table"><thead><tr>${heading('ステータス')}${headings}</tr></thead>
       <tbody>${countRow('注文数','orders')}${countRow('未分類の明細数','unclassified')}</tbody></table></div>
     <p class="muted">注文数量を現在のステータス別に表示します。個数はケース数×入数にバラ数を加えて算出します。換算できない明細は件数を表示します。</p>${groups}`;
 }

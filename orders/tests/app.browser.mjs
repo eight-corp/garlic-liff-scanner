@@ -1216,12 +1216,82 @@ try {
         assert.equal(restoredItem.ready_case_quantity,1);
         assert.equal(restoredItem.shipped_quantity,0);
         assert.equal(restored.shipments[0].void_reason,'出荷を差し戻す');
+        await assertDeviceLayouts(sales,admin,testClient,testProduct);
       }
       assert.deepEqual(errors,[]);
       console.log(`PASS ${width}px: create, common permissions, approval, live peer updates, progress, partial shipments, search, viewer safety and product master`);
     }catch(error){console.error('Page errors:',errors);for(const c of contexts)for(const page of c.pages())console.error((await page.locator('body').innerText()).slice(-6000));throw error;}finally {for(const c of contexts)await c.close();await db.close();}
   }
 }finally {await browser.close();}
+
+async function assertDeviceLayouts(sales,admin,clientName,productName){
+  const sizes=[[390,844],[844,390],[568,320],[768,1024],[1024,768],[1280,720]];
+  const checkPage=async page=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  const checkDialog=async dialog=>{
+    assert.ok(await dialog.evaluate(el=>{
+      const box=el.getBoundingClientRect();
+      return box.right<=innerWidth+1&&box.bottom<=innerHeight+1&&el.scrollWidth<=el.clientWidth+1;
+    }));
+  };
+  for(const [width,height] of sizes){
+    await sales.setViewportSize({width,height});
+    await admin.setViewportSize({width,height});
+    await sales.getByRole('button',{name:'進捗一覧',exact:true}).click();
+    const table=sales.getByRole('region',{name:'進捗一覧の表'});
+    await table.waitFor();
+    await checkPage(sales);
+    const overflowing=await table.evaluate(el=>el.scrollWidth>el.clientWidth);
+    if(overflowing){
+      await table.focus();
+      await sales.keyboard.press('ArrowRight');
+      await sales.waitForFunction(()=>document.querySelector('.list-table').parentElement.scrollLeft>0);
+      await table.evaluate(el=>{el.scrollLeft=0;});
+    }
+    await sales.getByRole('button',{name:'状態を絞り込む',exact:true}).click();
+    const filter=sales.locator('#progress-column-menu');
+    await filter.getByRole('searchbox').waitFor();
+    const bounds=await filter.boundingBox();
+    assert.ok(bounds.x>=0&&bounds.y>=0&&bounds.x+bounds.width<=width+1&&bounds.y+bounds.height<=height+1);
+    await filter.getByRole('searchbox').press('Escape');
+    await filter.waitFor({state:'hidden'});
+    await table.getByRole('button',{name:clientName+'の注文を開く',exact:true}).first().click();
+    const order=sales.getByRole('dialog',{name:'注文詳細',exact:true});
+    await order.getByRole('heading',{name:'数量の内訳'}).waitFor();
+    await checkDialog(order);
+    const editButton=order.getByRole('button',{name:productName+'の進捗を変更',exact:true});
+    await editButton.click();
+    const progress=sales.getByRole('dialog',{name:'進捗を変更',exact:true});
+    await checkDialog(progress);
+    const reflect=progress.getByRole('button',{name:'反映',exact:true});
+    await reflect.scrollIntoViewIfNeeded();
+    await reflect.click();
+    await order.getByRole('button',{name:'注文を閉じる',exact:true}).click();
+
+    await sales.getByRole('button',{name:'出荷集計',exact:true}).click();
+    const report=sales.getByRole('dialog',{name:'出荷集計',exact:true});
+    await report.getByRole('region',{name:'ステータス別の出荷集計'}).waitFor();
+    await checkDialog(report);
+    await report.getByRole('button',{name:'閉じる',exact:true}).click();
+
+    await sales.getByRole('button',{name:'注文入力',exact:true}).click();
+    await sales.locator('#entry-form').waitFor();
+    await checkPage(sales);
+    await sales.getByRole('button',{name:'注文検索',exact:true}).click();
+    await sales.getByRole('region',{name:'注文検索結果の表'}).waitFor();
+    await checkPage(sales);
+    for(const name of ['商品一覧','取引先一覧','配送業者一覧']){
+      await admin.getByRole('button',{name,exact:true}).click();
+      await admin.getByRole('region',{name:name+'の表'}).waitFor();
+      await checkPage(admin);
+    }
+    await admin.getByRole('button',{name:'商品一覧',exact:true}).click();
+    await admin.getByRole('button',{name:'カテゴリ管理',exact:true}).click();
+    const categories=admin.locator('#action-dialog');
+    await categories.getByRole('region',{name:'カテゴリの表'}).waitFor();
+    await checkDialog(categories);
+    await categories.getByRole('button',{name:'操作画面を閉じる'}).click();
+  }
+}
 
 async function assertCenteredFilterHeadings(table){
   const headings=table.locator('.progress-column-heading');
