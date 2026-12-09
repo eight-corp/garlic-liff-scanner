@@ -473,8 +473,8 @@ function renderOrderLine(item,product,canWork,cancelled){
   return `<tr${canWork?` data-progress-line="${esc(item.id)}"`:''}><td class="progress-cell"><div class="line-progress-actions">${progress}${shipping}</div></td>
     <td class="detail-product">${lineProductWithPhotos(product,name)}</td>
     <td class="numeric item-quantities">${item.effective_pack_size==null?'未設定':number(item.effective_pack_size)+' 個'}</td>
-    <td class="numeric item-quantities">${number(item.quantity)} ケース</td>
-    <td class="numeric item-quantities">${number(item.loose_quantity)} 個</td>
+    <td class="numeric item-quantities">${detailQuantity('注文ケース数',number(item.quantity)+' ケース')}</td>
+    <td class="numeric item-quantities">${detailQuantity('バラ数',number(item.loose_quantity)+' 個')}</td>
     <td class="numeric item-quantities">${detailQuantity('合計数量',shipmentTotal(item.quantity,item.effective_pack_size,item.loose_quantity))}</td>
     <td class="numeric item-quantities" data-line-quantity="unprepared">${detailQuantity('準備が必要な数量',cancelled?'—':caseAndLoose(...quantities.unprepared))}</td>
     <td class="numeric item-quantities" data-line-quantity="ready">${detailQuantity('出荷できる数量',cancelled?'—':caseAndLoose(...quantities.ready))}</td>
@@ -504,7 +504,7 @@ function renderDetail(){state.draft=null;orderHeading();const {header:h,items,sh
   ${h.return_reason?`<div class="error">差戻し理由：${esc(h.return_reason)}</div>`:''}
   <dl class="definition-grid" id="detail-header">${definition('取引先名',h.client_name)}${definition('登録担当者',h.creator_name)}${definition('納品先名',h.delivery_name)}${canWork?orderDateField('出荷日','requested_ship_date',h.requested_ship_date,true,true)+orderDateField('着日','arrival_date',h.arrival_date,false,true):definition('出荷日',date(h.requested_ship_date))+definition('着日',date(h.arrival_date))}${h.planned_carrier_name?definition('配送業者',h.planned_carrier_name):''}${definition('備考',h.notes,true)}</dl>
   <div class="section-heading"><h3>注文明細</h3></div>
-  ${tableRegion('注文明細の表')}<table class="detail-table"><thead><tr><th scope="col" class="progress-cell">進捗</th><th scope="col">商品・規格</th><th scope="col">入数</th><th scope="col">注文ケース数</th><th scope="col">バラ数</th></tr></thead>
+  ${tableRegion('注文明細の表')}<table class="detail-table"><thead><tr><th scope="col" class="progress-cell">進捗</th><th scope="col">商品・規格</th><th scope="col">入数</th></tr></thead>
     <tbody>${items.map(item=>renderOrderLine(item,products.get(item.product_id),canWork,h.status==='cancelled')).join('')}</tbody></table></div>
   ${canWork?`<div class="row detail-save-actions">${button('save-line-progress','明細を保存','save','primary',`id="save-line-progress" disabled`)}</div>`:''}
   ${attachmentSection(state.detail.attachments)}

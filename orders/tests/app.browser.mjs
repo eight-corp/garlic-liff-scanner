@@ -266,7 +266,7 @@ try {
       await order.getByLabel('出荷日',{exact:true}).fill(databaseDay);
       await order.getByLabel('着日',{exact:true}).fill('');
       assert.equal(await saveLines.isDisabled(),true);
-      await lineRow.getByRole('cell',{name:'10 ケース',exact:true}).click();
+      await lineRow.getByText('10 ケース',{exact:true}).click();
       const lineProgress=sales.getByRole('dialog',{name:'進捗を変更',exact:true});
       assert.equal(await lineProgress.locator('#shipment-form').count(),0);
       await lineProgress.getByLabel('進捗',{exact:true}).selectOption('ready');
@@ -274,7 +274,7 @@ try {
       assert.equal(await lineProgress.getByLabel('準備済みケース数',{exact:true}).isVisible(),false);
       await lineProgress.getByRole('button',{name:'閉じる',exact:true}).click();
       assert.equal(await saveLines.isDisabled(),true);
-      await lineRow.getByRole('cell',{name:'10 ケース',exact:true}).click();
+      await lineRow.getByText('10 ケース',{exact:true}).click();
       await lineProgress.getByLabel('進捗',{exact:true}).selectOption('working');
       assert.equal(await lineProgress.getByLabel('準備済みバラ個数',{exact:true}).isVisible(),true);
       await lineProgress.getByLabel('準備済みケース数',{exact:true}).fill('8');
@@ -353,7 +353,7 @@ try {
       await office.getByText('他の担当者が更新しました',{exact:true}).waitFor({timeout:12000});
       assert.equal(await officeOrder.getByLabel('乾燥にんにくの備考',{exact:true}).inputValue(),'未保存の現場メモ');
       if(artifacts)await sales.screenshot({path:path.join(artifacts,`orders-partial-${width}.png`)});
-      await lineRow.getByRole('cell',{name:'10 ケース',exact:true}).click();
+      await lineRow.getByText('10 ケース',{exact:true}).click();
       await lineProgress.getByLabel('進捗',{exact:true}).selectOption('ready');
       assert.equal(await lineProgress.getByLabel('準備済みケース数',{exact:true}).isVisible(),false);
       await lineProgress.getByRole('button',{name:'反映',exact:true}).click();
@@ -893,7 +893,7 @@ try {
       await order.getByRole('button',{name:'注文入力を保存',exact:true}).click();
       await order.getByRole('status').filter({hasText:'注文入力を保存しました。'}).waitFor();
       await order.getByText('2100/01/03',{exact:true}).waitFor();
-      assert.equal(await order.locator('.detail-table tbody td').nth(3).innerText(),'2 ケース');
+      assert.equal(await order.locator('.detail-table tbody td').nth(3).locator('strong').innerText(),'2 ケース');
       await order.getByRole('button',{name:'注文を閉じる',exact:true}).click();
       assert.equal(await entry.getByLabel('注文ケース数',{exact:true}).inputValue(),'1');
       assert.equal(await entry.getByLabel('取引先名',{exact:true}).inputValue(),'');
@@ -1003,12 +1003,13 @@ try {
       await detailThumbnails.last().locator('img').waitFor();
       assert.equal(await detailThumbnails.last().locator('img').evaluate(img=>img.naturalWidth),64);
       assert.equal(await detailThumbnails.last().evaluate(photo=>photo.getBoundingClientRect().right<=photo.closest('.order-line-product').querySelector('.order-line-name').getBoundingClientRect().left),true);
-      assert.deepEqual(await officeOrder.locator('.detail-table th').allTextContents(),['進捗','商品・規格','入数','注文ケース数','バラ数']);
+      assert.deepEqual(await officeOrder.locator('.detail-table th').allTextContents(),['進捗','商品・規格','入数']);
       assert.deepEqual(await detailLines.first().locator('.detail-quantity-pair span').allTextContents(),
-        ['合計数量','準備が必要な数量','出荷できる数量','出荷済み数量']);
+        ['注文ケース数','バラ数','合計数量','準備が必要な数量','出荷できる数量','出荷済み数量']);
       assert.equal(await officeOrder.locator('.detail-table').evaluate(table=>{
         const cells=table.tBodies[0].rows[0].cells;
-        return cells[5].getBoundingClientRect().top>cells[0].getBoundingClientRect().top
+        return cells[3].getBoundingClientRect().top>cells[0].getBoundingClientRect().top
+          &&[...cells].slice(3,9).every(cell=>cell.querySelector('.detail-quantity-pair span').getBoundingClientRect().bottom<=cell.querySelector('strong').getBoundingClientRect().top)
           &&parseFloat(getComputedStyle(cells[5].querySelector('strong')).fontSize)>parseFloat(getComputedStyle(cells[3]).fontSize);
       }),true);
       assert.equal(await detailLines.first().locator('td').first().getAttribute('class'),'progress-cell');
