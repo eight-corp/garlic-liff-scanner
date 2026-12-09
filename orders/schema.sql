@@ -809,6 +809,98 @@ begin
   return public.orders_detail(p_worker_id,p_order_id);
 end; $$;
 
+create or replace function public.orders_amend(p_worker_id text,p_order_id uuid,p_revision integer,p_items jsonb)
+returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $amend$
+declare r public.orders_orders; i public.orders_items; p public.orders_products;
+  x jsonb; v_id uuid; v_product_id uuid; v_ids uuid[]:='{}'; v_quantity numeric; v_loose numeric;
+  v_shipped numeric; v_shipped_loose numeric; v_position integer:=0; v_changes integer:=0;
+  v_packing jsonb; v_before jsonb;
+begin
+  r:=orders_private.lock_order(p_worker_id,p_order_id,p_revision);
+  if r.status<>'confirmed' or (select progress from orders_private.order_summary where id=r.id)='shipped' then
+    raise exception '確定済みで出荷が完了していない注文だけ変更できます。';
+  end if;
+  if r.created_by<>p_worker_id and not public.business_can('black_garlic_shipping','admin') then
+    raise exception '登録担当者以外は変更できません。' using errcode='42501';
+  end if;
+  if jsonb_typeof(p_items) is distinct from 'array' or jsonb_array_length(p_items) not between 1 and 100 then
+    raise exception '明細は1～100行で登録してください。';
+  end if;
+  v_before:=coalesce((select jsonb_agg(to_jsonb(old) order by old.position) from public.orders_items old where old.order_id=r.id),'[]'::jsonb);
+  for x in select value from jsonb_array_elements(p_items) loop
+    v_id:=nullif(x->>'id','')::uuid;
+    v_product_id:=nullif(x->>'product_id','')::uuid;
+    v_quantity:=coalesce(nullif(x->>'quantity','')::numeric,0);
+    v_loose:=coalesce(nullif(x->>'loose_quantity','')::numeric,0);
+    if v_id is null or v_id=any(v_ids) then raise exception '明細IDが重複または不足しています。'; end if;
+    if v_quantity<0 or v_quantity<>round(v_quantity,3) or v_quantity>99999999999.999
+      or v_loose<0 or v_loose<>trunc(v_loose) or v_loose>99999999999
+      or (v_quantity=0 and v_loose=0) then
+      raise exception '注文ケース数またはバラ数を正しく入力してください。';
+    end if;
+    v_ids:=array_append(v_ids,v_id);
+    select * into i from public.orders_items where id=v_id and order_id=r.id;
+    if found then
+      if i.product_id is distinct from v_product_id then raise exception '既存明細の商品は変更できません。削除して追加してください。'; end if;
+      select shipped_quantity,shipped_loose_quantity into v_shipped,v_shipped_loose
+        from orders_private.item_summary where id=v_id;
+      if v_quantity<v_shipped or v_loose<v_shipped_loose then
+        raise exception '出荷済み数量より少ない数量には変更できません。';
+      end if;
+      if v_quantity is distinct from i.quantity or v_loose is distinct from i.loose_quantity then v_changes:=v_changes+1; end if;
+    else
+      if exists(select 1 from public.orders_items where id=v_id) then raise exception '明細IDが不正です。'; end if;
+      select * into p from public.orders_products where id=v_product_id for share;
+      if not found or not p.active or p.archived_at is not null or not exists(
+        select 1 from public.orders_client_products cp where cp.client_id=r.client_id and cp.product_id=v_product_id) then
+        raise exception '取引先に登録されている取扱商品を選択してください。';
+      end if;
+      v_changes:=v_changes+1;
+    end if;
+  end loop;
+  for i in select * from public.orders_items where order_id=r.id and not(id=any(v_ids)) loop
+    if exists(select 1 from public.orders_shipment_items si where si.item_id=i.id) then
+      raise exception '出荷履歴のある明細は削除できません。先に出荷記録を確認してください。';
+    end if;
+    v_changes:=v_changes+1;
+  end loop;
+  if v_changes=0 then raise exception '変更された商品・数量がありません。'; end if;
+  delete from public.orders_items where order_id=r.id and not(id=any(v_ids));
+  for x in select value from jsonb_array_elements(p_items) loop
+    v_position:=v_position+1;
+    v_id:=(x->>'id')::uuid;
+    v_product_id:=(x->>'product_id')::uuid;
+    v_quantity:=coalesce(nullif(x->>'quantity','')::numeric,0);
+    v_loose:=coalesce(nullif(x->>'loose_quantity','')::numeric,0);
+    select * into i from public.orders_items where id=v_id and order_id=r.id for update;
+    if found then
+      update public.orders_items set quantity=v_quantity,loose_quantity=v_loose,position=v_position,
+        work_status=case when work_status='ready' and (v_quantity>quantity or v_loose>loose_quantity) then 'working' else work_status end,
+        prepared_quantity=case when work_status='ready' and (v_quantity>quantity or v_loose>loose_quantity)
+          then quantity else least(prepared_quantity,v_quantity) end,
+        prepared_loose_quantity=case when work_status='ready' and (v_quantity>quantity or v_loose>loose_quantity)
+          then loose_quantity else least(prepared_loose_quantity,v_loose) end,
+        updated_by=p_worker_id,updated_at=clock_timestamp()
+        where id=v_id;
+    else
+      select * into p from public.orders_products where id=v_product_id;
+      select cp.packing into v_packing from public.orders_client_products cp
+        where cp.client_id=r.client_id and cp.product_id=v_product_id;
+      if p.pack_size is not null then
+        v_packing:=coalesce(v_packing,'{}'::jsonb)||jsonb_build_object('pack_size',p.pack_size);
+      end if;
+      v_packing:=coalesce(v_packing,'{"pack_size":null}'::jsonb);
+      insert into public.orders_items(id,order_id,product_id,product_code,product_name,specification,unit,
+        quantity,loose_quantity,position,updated_by,packing_snapshot)
+        values(v_id,r.id,p.id,p.code,p.name,p.specification,p.unit,v_quantity,v_loose,v_position,p_worker_id,v_packing);
+    end if;
+  end loop;
+  perform orders_private.event(r.id,p_worker_id,'amended',jsonb_build_object('before',v_before,'after',p_items));
+  return public.orders_detail(p_worker_id,r.id);
+end; $amend$;
+revoke all on function public.orders_amend(text,uuid,integer,jsonb) from public,anon,authenticated;
+grant execute on function public.orders_amend(text,uuid,integer,jsonb) to anon,authenticated;
+
 create or replace function public.orders_delete_order(p_worker_id text,p_order_id uuid,p_revision integer)
 returns boolean language plpgsql security definer set search_path=pg_catalog,public as $$
 declare r public.orders_orders;

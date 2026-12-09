@@ -1238,6 +1238,32 @@ try {
         assert.equal(restoredItem.shipped_quantity,0);
         assert.equal(restored.shipments[0].void_reason,'出荷を差し戻す');
         await assertDeviceLayouts(sales,admin,testClient,testProduct);
+        const amendedOrderId=crypto.randomUUID(),amendedItemId=crypto.randomUUID();
+        let amended=await rpc('sales','orders_save',{p_order_id:amendedOrderId,p_revision:0,
+          p_header:{...s.header,requested_ship_date:'2099-12-20'},
+          p_items:[{id:amendedItemId,product_id:s.product.id,quantity:10}],p_submit:true});
+        amended=await rpc('office','orders_approve',{p_order_id:amendedOrderId,p_revision:amended.header.revision});
+        amended=await rpc('sales','orders_progress',{p_order_id:amendedOrderId,p_revision:amended.header.revision,
+          p_item_id:amendedItemId,p_status:'ready',p_note:''});
+        await sales.reload();
+        await sales.locator(`tr[data-order="${amendedOrderId}"] [data-action="open-order"]`).first().click();
+        const amendedDialog=sales.locator('#order-dialog');
+        await amendedDialog.getByRole('button',{name:'注文を変更',exact:true}).click();
+        const amendedForm=amendedDialog.locator('#draft-form');
+        assert.equal(await amendedForm.locator('[data-product]').first().isDisabled(),true);
+        assert.equal(await amendedForm.locator('[name="client_id"]').count(),0);
+        await amendedForm.getByLabel('注文ケース数',{exact:true}).first().fill('8');
+        await amendedForm.getByRole('button',{name:'明細追加',exact:true}).click();
+        await amendedForm.getByLabel('品名',{exact:true}).last().selectOption(s.product.id);
+        await amendedForm.getByLabel('注文ケース数',{exact:true}).last().fill('2');
+        await amendedForm.getByRole('button',{name:'商品・数量の変更を保存',exact:true}).click();
+        await amendedDialog.getByRole('status').filter({hasText:'商品・数量の変更を保存しました。'}).waitFor();
+        amended=await rpc('sales','orders_detail',{p_order_id:amendedOrderId});
+        assert.equal(amended.header.progress,'partly_ready');
+        assert.equal(amended.items.length,2);
+        assert.equal(Number(amended.items[0].ready_case_quantity),8);
+        assert.equal(Number(amended.items[1].ready_case_quantity),0);
+        await amendedDialog.getByRole('button',{name:'注文を閉じる',exact:true}).click();
       }
       assert.deepEqual(errors,[]);
       console.log(`PASS ${width}px: create, common permissions, approval, live peer updates, progress, partial shipments, search, viewer safety and product master`);
