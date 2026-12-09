@@ -60,10 +60,10 @@ def read_workbook(path):
                 raise ValueError(f"にんにく仕入管理の{row_no}行目の番号を確認してください。")
             receipt_id = str(uuid5(NAMESPACE_URL, f"garlic-purchase:{purchase_date.year}:{serial}"))
             receipts[key] = dict(
-                id=receipt_id, receipt_date=purchase_date.isoformat(), entry_no=serial,
+                id=receipt_id, receipt_date=purchase_date.isoformat(), entry_no=serial, harvest_year=2018 + year,
                 supplier_kind=kind, supplier_code=code, supplier_name=cached_name, company=company, grade=grade,
                 quantity=quantity, quantity_unit="", price_low=low, price_high=high, brix=brix,
-                purchase_value=purchase_value, statement_no="" if statement is None else str(statement), handler=handler or "",
+                purchase_value=purchase_value, statement_no="" if statement is None else str(statement), handler=handler or "", mark="",
             )
     finally:
         workbook.close()
@@ -81,7 +81,7 @@ def make_sql(suppliers, receipts):
     # Row-by-row field comparisons include both blanks and zero. Any conflict cancels the entire import.
     return f"""begin;
 set local search_path = pg_catalog, garlic_purchase_private;
-lock table suppliers, receipts in share row exclusive mode;
+lock table suppliers, receipts, masters in share row exclusive mode;
 
 create temp table import_suppliers on commit drop as
 select * from jsonb_populate_recordset(null::suppliers, {sql_payload(suppliers)});
@@ -92,11 +92,17 @@ insert into suppliers (kind, code, name, contact, active)
 select kind, code, name, contact, active from import_suppliers
 on conflict (kind, code) do nothing;
 
-insert into receipts (id, receipt_date, entry_no, supplier_kind, supplier_code, supplier_name, company, grade, quantity,
-  quantity_unit, price_low, price_high, brix, purchase_value, statement_no, handler)
-select id, receipt_date, entry_no, supplier_kind, supplier_code, supplier_name, company, grade, quantity,
-  quantity_unit, price_low, price_high, brix, purchase_value, statement_no, handler from import_receipts
-on conflict (receipt_year, entry_no) do nothing;
+insert into masters (kind, name)
+select 'handler', handler from import_receipts where btrim(handler, ' 　') <> ''
+union
+select 'grade', grade from import_receipts
+on conflict (kind, name) do nothing;
+
+insert into receipts (id, receipt_date, harvest_year, entry_no, supplier_kind, supplier_code, supplier_name, company, grade, quantity,
+  quantity_unit, price_low, price_high, brix, purchase_value, statement_no, handler, mark)
+select id, receipt_date, harvest_year, entry_no, supplier_kind, supplier_code, supplier_name, company, grade, quantity,
+  quantity_unit, price_low, price_high, brix, purchase_value, statement_no, handler, mark from import_receipts
+on conflict (harvest_year, entry_no) do nothing;
 
 do $check$
 begin
@@ -105,9 +111,9 @@ begin
     where (i.kind, i.code, i.name, i.contact, i.active) is distinct from (s.kind, s.code, s.name, s.contact, s.active)
   ) then raise exception '既存の仕入先と内容が異なるため取り込みを中断しました。'; end if;
   if exists (
-    select 1 from import_receipts i left join receipts r on r.receipt_date = i.receipt_date and r.entry_no = i.entry_no
-    where (to_jsonb(i) - array['id','receipt_year','updated_at','updated_by'])
-          is distinct from (to_jsonb(r) - array['id','receipt_year','updated_at','updated_by'])
+    select 1 from import_receipts i left join receipts r on r.harvest_year = i.harvest_year and r.entry_no = i.entry_no
+    where (to_jsonb(i) - array['id','management_no','updated_at','updated_by'])
+          is distinct from (to_jsonb(r) - array['id','management_no','updated_at','updated_by'])
   ) then raise exception '既存の仕入明細と内容が異なるため取り込みを中断しました。'; end if;
 end $check$;
 commit;

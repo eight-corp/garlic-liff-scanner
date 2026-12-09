@@ -18,12 +18,9 @@ const dateLabel = date => {
 };
 const number = value => value == null ? '—' : Number(value).toLocaleString('ja-JP', {maximumFractionDigits: 8});
 const supplierCode = (kind, code) => String(code).padStart(kind === '農家' ? 3 : 2, '0');
+const producerNo = (year, code) => String((year - 2018) % 10) + supplierCode('農家', code);
 const supplierKey = (kind, code) => kind + ':' + code;
-const managementNo = receipt => {
-  const [year, month, day] = receipt.receipt_date.split('-');
-  return (Number(year) - 2018) + (receipt.supplier_kind === '農家' ? '' : month + day) +
-    supplierCode(receipt.supplier_kind, receipt.supplier_code);
-};
+const managementNo = receipt => receipt.management_no;
 const priceLabel = receipt => {
   if (receipt.price_low == null) return '—';
   const low = '¥' + number(receipt.price_low);
@@ -32,9 +29,11 @@ const priceLabel = receipt => {
 
 const pageSize = 30;
 const queue = new Map();
-let state = {suppliers: [], receipts: [], years: []};
+let state = {suppliers: [], receipts: [], years: [], masters: []};
 let session;
 let canEdit = false;
+let canManageMasters = false;
+let editingMaster;
 let activeYear = currentYear;
 let page = 0;
 let requestNo = 0;
@@ -58,7 +57,7 @@ function showView(view) {
 function renderReceipts() {
   const query = normalize($('receipt-search').value);
   const rows = state.receipts.filter(receipt => normalize([
-    receipt.entry_no, receipt.supplier_name, managementNo(receipt), receipt.grade, receipt.statement_no
+    receipt.entry_no, receipt.supplier_name, managementNo(receipt), receipt.grade
   ].join(' ')).includes(query));
   const pages = Math.max(1, Math.ceil(rows.length / pageSize));
   page = Math.min(page, pages - 1);
@@ -71,11 +70,11 @@ function renderReceipts() {
     const id = escapeHtml(r.id);
     return '<tr><td>' + r.entry_no + '</td><td>' + dateLabel(r.receipt_date) + '</td><td>' +
       escapeHtml(r.supplier_name) + '</td><td>' + managementNo(r) + '</td><td>' + escapeHtml(r.grade) +
-      '</td><td>' + number(r.quantity) + ' ' + escapeHtml(r.quantity_unit) + '</td><td>' + priceLabel(r) +
+      '</td><td>' + priceLabel(r) +
       '</td><td>' + number(r.brix) + '</td><td>' + escapeHtml(r.handler) +
       '</td><td><button type="button" data-print-id="' + id + '">印刷に追加</button>' +
       (canEdit ? '<button type="button" data-edit-id="' + id + '">編集</button>' : '') + '</td></tr>';
-  }).join('') || '<tr><td colspan="10">該当する仕入明細がありません。</td></tr>';
+  }).join('') || '<tr><td colspan="9">該当するカードがありません。</td></tr>';
 }
 
 function matchesSupplier(supplier, query) {
@@ -83,49 +82,90 @@ function matchesSupplier(supplier, query) {
 }
 
 function renderSuppliers() {
-  const filter = $('supplier-kind').value;
+  const year = Number($('producer-year').value);
   const query = normalize($('supplier-search').value);
-  const suppliers = state.suppliers.filter(s => (!filter || s.kind === filter) && matchesSupplier(s, query));
+  const suppliers = state.suppliers.filter(s => s.kind === '農家' &&
+    (matchesSupplier(s, query) || producerNo(year, s.code).includes(query)));
   $('supplier-count').textContent = suppliers.length + '件';
   $('supplier-rows').innerHTML = suppliers.map(supplier =>
-    '<tr><td>' + escapeHtml(supplier.kind) + '</td><td>' + supplierCode(supplier.kind, supplier.code) +
-    '</td><td>' + escapeHtml(supplier.name) + '</td><td>' + escapeHtml(supplier.contact) +
+    '<tr><td>' + producerNo(year, supplier.code) + '</td><td>' + escapeHtml(supplier.name) +
     '</td><td>' + (supplier.active ? '利用中' : '利用停止') + '</td><td>' +
     (canEdit ? '<button type="button" data-supplier="' + escapeHtml(supplierKey(supplier.kind, supplier.code)) +
       '">編集</button>' : '') + '</td></tr>'
-  ).join('') || '<tr><td colspan="6">該当する仕入先がありません。</td></tr>';
+  ).join('') || '<tr><td colspan="4">該当する生産者がいません。</td></tr>';
 }
 
-async function load(year) {
+function renderMasters() {
+  for (const kind of ['handler', 'grade']) {
+    $(kind + '-rows').innerHTML = state.masters.filter(item => item.kind === kind).map(item =>
+      '<tr><td>' + escapeHtml(item.name) + '</td><td>' + (item.active ? '利用中' : '利用停止') + '</td><td>' +
+      (canManageMasters ? '<button type="button" data-master-kind="' + kind + '" data-master-name="' +
+        escapeHtml(item.name) + '">編集</button>' : '') + '</td></tr>'
+    ).join('') || '<tr><td colspan="3">登録がありません。</td></tr>';
+  }
+}
+
+async function load(year, useLatest = false) {
   const request = ++requestNo;
   const data = await auth.rpc('garlic_purchase_list', {p_year: year});
   if (request !== requestNo) return;
+  if (useLatest && !data.receipts.length && data.years.length && data.years[0] !== year) {
+    return load(data.years[0]);
+  }
   state = data;
   activeYear = year;
   page = 0;
-  const years = [...new Set([currentYear, year, ...data.years])].sort((a, b) => b - a);
+  const years = [...new Set([currentYear - 1, currentYear, currentYear + 1, year, ...data.years])].sort((a, b) => b - a);
   $('year').replaceChildren(...years.map(item => new Option(yearLabel(item), item)));
   $('year').value = String(year);
+  $('producer-year').replaceChildren(...years.map(item => new Option(yearLabel(item), item)));
+  $('producer-year').value = String(year);
   for (const receipt of state.receipts) {
     if (queue.has(receipt.id)) queue.get(receipt.id).receipt = receipt;
   }
   renderReceipts();
   renderSuppliers();
+  renderMasters();
   renderQueue();
 }
 
 function fillSupplierPicker(key) {
   const select = $('receipt-form').elements.supplier;
   const query = normalize($('pick-search').value);
+  const year = selectedHarvestYear();
   const initialKey = editingReceipt && supplierKey(editingReceipt.supplier_kind, editingReceipt.supplier_code);
   const available = state.suppliers.filter(supplier => {
     const id = supplierKey(supplier.kind, supplier.code);
-    return id === key || ((supplier.active || id === initialKey) && matchesSupplier(supplier, query));
+    return id === key || id === initialKey || (supplier.kind === '農家' && supplier.active &&
+      (matchesSupplier(supplier, query) || (year && producerNo(year, supplier.code).includes(query))));
   });
-  const choices = available.map(s => new Option(s.kind + ' ' + supplierCode(s.kind, s.code) + '　' + s.name,
-    supplierKey(s.kind, s.code)));
+  const choices = available.map(s => {
+    const code = year && s.kind === '農家' ? producerNo(year, s.code) : supplierCode(s.kind, s.code);
+    return new Option(code + '　' + s.name, supplierKey(s.kind, s.code));
+  });
   select.replaceChildren(new Option('選択してください', ''), ...choices);
   select.value = choices.some(option => option.value === key) ? key : '';
+  renderNumberPreview();
+}
+
+function selectedHarvestYear() {
+  const input = $('receipt-form').elements.harvest_year;
+  return input.validity.valid ? input.valueAsNumber + 2018 : null;
+}
+
+function renderNumberPreview() {
+  const year = selectedHarvestYear();
+  const [kind, code] = $('receipt-form').elements.supplier.value.split(':');
+  $('number-preview').textContent = year && kind === '農家' ? '生産者番号 ' + producerNo(year, Number(code)) : '';
+}
+
+function fillMasterSelect(kind, saved) {
+  const select = $('receipt-form').elements[kind];
+  const choices = state.masters.filter(item => item.kind === kind && item.active)
+    .map(item => new Option(item.name, item.name));
+  if (saved && !choices.some(option => option.value === saved)) choices.unshift(new Option(saved, saved));
+  select.replaceChildren(new Option(choices.length ? '選択してください' : 'マスターに項目を登録してください', ''), ...choices);
+  select.value = saved || '';
 }
 
 function openReceipt(receipt) {
@@ -134,19 +174,17 @@ function openReceipt(receipt) {
   const form = $('receipt-form');
   form.reset();
   form.querySelector('.form-status').textContent = '';
-  $('receipt-title').textContent = receipt ? '仕入明細 №' + receipt.entry_no : '仕入を登録';
-  for (const field of ['receipt_date', 'company', 'grade', 'quantity', 'quantity_unit', 'price_low', 'price_high',
-    'brix', 'purchase_value', 'statement_no', 'handler']) {
+  $('receipt-title').textContent = receipt ? 'カード №' + receipt.entry_no : 'カードを登録';
+  for (const field of ['company', 'price_low', 'price_high', 'brix', 'mark']) {
     form.elements[field].value = receipt?.[field] ?? '';
   }
-  const date = form.elements.receipt_date;
-  date.min = receipt ? (receipt.receipt_year === 2019 ? '2019-05-01' : receipt.receipt_year + '-01-01') : '2019-05-01';
-  date.max = receipt ? receipt.receipt_year + '-12-31' : '2117-12-31';
-  if (!receipt) {
-    date.value = today;
-    form.elements.company.value = 'エイト';
-    form.elements.handler.value = session.workerName;
-  }
+  form.elements.harvest_year.readOnly = Boolean(receipt);
+  form.elements.harvest_year.value = receipt ? receipt.harvest_year - 2018 : '';
+  form.elements.receipt_date.value = receipt?.receipt_date ?? today;
+  if (!receipt) form.elements.company.value = 'エイト';
+  fillMasterSelect('grade', receipt?.grade);
+  fillMasterSelect('handler', receipt?.handler ?? state.masters.find(item =>
+    item.kind === 'handler' && item.active && item.name === session.workerName)?.name);
   fillSupplierPicker(receipt ? supplierKey(receipt.supplier_kind, receipt.supplier_code) : '');
   $('receipt-dialog').showModal();
 }
@@ -156,13 +194,25 @@ function openSupplier(supplier) {
   const form = $('supplier-form');
   form.reset();
   form.querySelector('.form-status').textContent = '';
-  $('supplier-title').textContent = supplier ? '仕入先を編集' : '仕入先を登録';
-  form.elements.kind.disabled = form.elements.code.disabled = Boolean(supplier);
-  for (const field of ['kind', 'code', 'name', 'contact', 'active']) {
+  $('supplier-title').textContent = supplier ? '生産者を編集' : '生産者を登録';
+  form.elements.code.disabled = Boolean(supplier);
+  for (const field of ['code', 'name', 'active']) {
     if (supplier) form.elements[field].value = String(supplier[field]);
   }
-  form.elements.code.max = form.elements.kind.value === '業者' ? 99 : 999;
   $('supplier-dialog').showModal();
+}
+
+function openMaster(kind, item) {
+  editingMaster = {kind, previous: item?.name ?? null};
+  const form = $('master-form');
+  form.reset();
+  form.querySelector('.form-status').textContent = '';
+  $('master-title').textContent = (kind === 'handler' ? '担当者' : '規格') + (item ? 'を編集' : 'を追加');
+  if (item) {
+    form.elements.name.value = item.name;
+    form.elements.active.value = String(item.active);
+  }
+  $('master-dialog').showModal();
 }
 
 function saveForm(form, commit) {
@@ -196,26 +246,35 @@ saveForm($('receipt-form'), async () => {
   const data = Object.fromEntries(new FormData($('receipt-form')));
   const [kind, code] = data.supplier.split(':');
   delete data.supplier;
-  for (const key of ['quantity', 'price_low', 'price_high', 'brix', 'purchase_value']) {
+  for (const key of ['price_low', 'price_high', 'brix']) {
     data[key] = data[key] === '' ? null : Number(data[key]);
   }
   if (data.price_high != null && (data.price_low == null || data.price_high < data.price_low)) {
     throw new Error('価格（上）は価格（下）以上で入力してください。');
   }
   const result = await auth.rpc('garlic_purchase_save_receipt', {
-    p_receipt: {...data, id: receiptId, supplier_kind: kind, supplier_code: Number(code)},
+    p_receipt: {...data, harvest_year: Number(data.harvest_year) + 2018, id: receiptId, supplier_kind: kind, supplier_code: Number(code)},
     p_version: editingReceipt?.updated_at ?? null
   });
-  return [result.receipt_year, '仕入明細 №' + result.entry_no + 'を保存しました。'];
+  return [result.harvest_year, 'カード №' + result.entry_no + 'を保存しました。'];
 });
 
 saveForm($('supplier-form'), async () => {
   const form = $('supplier-form').elements;
   await auth.rpc('garlic_purchase_save_supplier', {
-    p_kind: form.kind.value, p_code: Number(form.code.value), p_name: form.name.value,
-    p_contact: form.contact.value, p_active: form.active.value === 'true', p_create: !editingSupplier
+    p_kind: '農家', p_code: Number(form.code.value), p_name: form.name.value.trim(),
+    p_contact: editingSupplier?.contact ?? '', p_active: form.active.value === 'true', p_create: !editingSupplier
   });
-  return [activeYear, '仕入先を保存しました。'];
+  return [activeYear, '生産者を保存しました。'];
+});
+
+saveForm($('master-form'), async () => {
+  const form = $('master-form').elements;
+  await auth.rpc('garlic_purchase_save_master', {
+    p_kind: editingMaster.kind, p_previous: editingMaster.previous,
+    p_name: form.name.value.trim(), p_active: form.active.value === 'true'
+  });
+  return [activeYear, 'マスターを保存しました。'];
 });
 
 function labelCard(item) {
@@ -228,8 +287,8 @@ function labelCard(item) {
     '<div class="card-line"><span class="card-field">' + title + '</span>' + value(content) + extra + '</div>';
   const markings = '<span class="markings">' + ['白', '黒', 'むき'].map(mark =>
     '<span' + (item.mark === mark ? ' class="marked"' : '') + '>' + mark + '</span>').join('') + '</span>';
-  return '<article class="card-label"><div class="card-head">' + value(r.company) + value(managementNo(r)) + '</div>' +
-    line('仕入先', supplierCode(r.supplier_kind, r.supplier_code) + '　' + r.supplier_name) +
+  return '<article class="card-label"><div class="card-head">' + value(r.company) + '<span class="card-crop">' + yearLabel(r.harvest_year) + '産</span>' + value(managementNo(r)) + '</div>' +
+    line(r.supplier_kind === '農家' ? '生産者' : '仕入先', r.supplier_name) +
     line('仕入日', dateLabel(r.receipt_date)) + line('規格', r.grade) +
     line('糖度', r.brix == null ? '' : number(r.brix), markings) +
     line('仕入価格', r.price_low == null ? '' : priceLabel(r)) + line('担当', r.handler) + '</article>';
@@ -265,7 +324,7 @@ function updatePrintPreview() {
 function renderQueue() {
   $('label-count').textContent = queue.size ? '(' + queue.size + ')' : '';
   $('label-queue').innerHTML = [...queue.values()].map(({receipt: r, count, mark}) =>
-    '<div class="queue-item" data-id="' + escapeHtml(r.id) + '"><strong>' + yearLabel(r.receipt_year) +
+    '<div class="queue-item" data-id="' + escapeHtml(r.id) + '"><strong>' + yearLabel(r.harvest_year) +
     ' №' + r.entry_no + '　' + escapeHtml(r.supplier_name) + '　' + escapeHtml(r.grade) +
     '</strong><label>枚数<input type="number" min="1" max="1200" step="1" value="' + count +
     '" data-count required></label><label>○を付ける<select data-mark>' + ['', '白', '黒', 'むき'].map(option =>
@@ -321,10 +380,16 @@ $('receipt-search').addEventListener('input', () => { page = 0; renderReceipts()
 $('previous').addEventListener('click', () => { page--; renderReceipts(); });
 $('next').addEventListener('click', () => { page++; renderReceipts(); });
 $('supplier-search').addEventListener('input', renderSuppliers);
-$('supplier-kind').addEventListener('change', renderSuppliers);
+$('producer-year').addEventListener('change', renderSuppliers);
 $('pick-search').addEventListener('input', () => fillSupplierPicker($('receipt-form').elements.supplier.value));
-$('supplier-form').elements.kind.addEventListener('change', event => {
-  $('supplier-form').elements.code.max = event.target.value === '業者' ? 99 : 999;
+$('receipt-form').elements.harvest_year.addEventListener('input', () =>
+  fillSupplierPicker($('receipt-form').elements.supplier.value));
+$('receipt-form').elements.supplier.addEventListener('change', renderNumberPreview);
+$('masters').addEventListener('click', event => {
+  if (!canManageMasters) return;
+  const {masterCreate, masterKind, masterName} = event.target.dataset;
+  if (masterCreate) openMaster(masterCreate);
+  if (masterKind) openMaster(masterKind, state.masters.find(item => item.kind === masterKind && item.name === masterName));
 });
 $('receipt-create').addEventListener('click', () => openReceipt());
 $('supplier-create').addEventListener('click', () => openSupplier());
@@ -333,7 +398,7 @@ $('receipt-rows').addEventListener('click', event => {
   if (editId && canEdit) openReceipt(state.receipts.find(r => r.id === editId));
   if (printId) {
     const receipt = state.receipts.find(r => r.id === printId);
-    if (!queue.has(printId)) queue.set(printId, {receipt, count: 1, mark: ''});
+    if (!queue.has(printId)) queue.set(printId, {receipt, count: 1, mark: receipt.mark || ''});
     renderQueue();
     showView('labels');
   }
@@ -350,7 +415,9 @@ async function start() {
   canEdit = auth.allows(session, appId, 'operator');
   $('session-user').textContent = session.workerName;
   $('receipt-create').hidden = $('supplier-create').hidden = !canEdit;
-  await load(currentYear);
+  canManageMasters = auth.allows(session, appId, 'admin');
+  for (const button of document.querySelectorAll('[data-master-create]')) button.hidden = !canManageMasters;
+  await load(currentYear, true);
   $('workspace').hidden = false;
   setStatus('');
 }

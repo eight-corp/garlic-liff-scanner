@@ -6,10 +6,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>にんにく仕入管理</title>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=harvest">
   <script src="../shared/business-auth.js?v=20260928-session-persistence" defer></script>
   <script src="../shared/business-config.js" defer></script>
-  <script src="app.js" defer></script>
+  <script src="app.js?v=harvest" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -23,19 +23,20 @@
   <p id="status" role="status" aria-live="polite">ログインを確認しています。</p>
   <div id="workspace" hidden>
     <nav aria-label="仕入管理メニュー">
-      <button type="button" data-view="receipts" aria-pressed="true">仕入履歴</button>
-      <button type="button" data-view="suppliers" aria-pressed="false">仕入先一覧</button>
+      <button type="button" data-view="receipts" aria-pressed="true">カード一覧</button>
+      <button type="button" data-view="suppliers" aria-pressed="false">生産者一覧</button>
+      <button type="button" data-view="masters" aria-pressed="false">マスター</button>
       <button type="button" data-view="labels" aria-pressed="false">カード印刷 <span id="label-count"></span></button>
     </nav>
     <section id="receipts" class="panel">
       <div class="bar">
-        <label>仕入年<select id="year"></select></label>
-        <label class="search">仕入履歴を検索<input type="search" id="receipt-search" placeholder="№・仕入先・管理番号・規格"></label>
-        <button id="receipt-create" class="primary" type="button" hidden>＋ 仕入を登録</button>
+        <label>産年<select id="year"></select></label>
+        <label class="search">カードを検索<input type="search" id="receipt-search" placeholder="№・生産者・生産者番号・規格"></label>
+        <button id="receipt-create" class="primary" type="button" hidden>＋ カードを登録</button>
       </div>
       <p class="result" id="receipt-count"></p>
       <div class="table-wrap"><table>
-        <thead><tr><th scope="col">№</th><th scope="col">仕入日</th><th scope="col">仕入先</th><th scope="col">管理番号</th><th scope="col">規格</th><th scope="col">数量</th><th scope="col">仕入価格</th><th scope="col">糖度</th><th scope="col">担当</th><th scope="col">操作</th></tr></thead>
+        <thead><tr><th scope="col">№</th><th scope="col">仕入日</th><th scope="col">生産者</th><th scope="col">生産者番号</th><th scope="col">規格</th><th scope="col">仕入価格</th><th scope="col">糖度</th><th scope="col">担当</th><th scope="col">操作</th></tr></thead>
         <tbody id="receipt-rows"></tbody>
       </table></div>
       <div class="pager">
@@ -45,20 +46,39 @@
 
     <section id="suppliers" class="panel" hidden>
       <div class="bar">
-        <label>区分<select id="supplier-kind"><option value="">すべて</option><option>農家</option><option>業者</option></select></label>
-        <label class="search">仕入先を検索<input type="search" id="supplier-search" placeholder="仕入先名・番号"></label>
-        <button id="supplier-create" class="primary" type="button" hidden>＋ 仕入先を登録</button>
+        <label>表示する産年<select id="producer-year"></select></label>
+        <label class="search">生産者を検索<input type="search" id="supplier-search" placeholder="生産者名・番号"></label>
+        <button id="supplier-create" class="primary" type="button" hidden>＋ 生産者を登録</button>
       </div>
       <p class="result" id="supplier-count"></p>
       <div class="table-wrap"><table>
-        <thead><tr><th scope="col">区分</th><th scope="col">番号</th><th scope="col">仕入先名</th><th scope="col">担当</th><th scope="col">状態</th><th scope="col">操作</th></tr></thead>
+        <thead><tr><th scope="col">生産者番号</th><th scope="col">生産者名</th><th scope="col">状態</th><th scope="col">操作</th></tr></thead>
         <tbody id="supplier-rows"></tbody>
       </table></div>
     </section>
 
+    <section id="masters" class="panel" hidden>
+      <div class="master-grid">
+        <section>
+          <div class="bar master-bar"><h2>担当者一覧</h2><button type="button" data-master-create="handler" hidden>＋ 追加</button></div>
+          <div class="table-wrap"><table>
+            <thead><tr><th scope="col">担当者名</th><th scope="col">状態</th><th scope="col">操作</th></tr></thead>
+            <tbody id="handler-rows"></tbody>
+          </table></div>
+        </section>
+        <section>
+          <div class="bar master-bar"><h2>規格一覧</h2><button type="button" data-master-create="grade" hidden>＋ 追加</button></div>
+          <div class="table-wrap"><table>
+            <thead><tr><th scope="col">規格名</th><th scope="col">状態</th><th scope="col">操作</th></tr></thead>
+            <tbody id="grade-rows"></tbody>
+          </table></div>
+        </section>
+      </div>
+    </section>
+
     <section id="labels" class="panel" hidden>
       <div class="bar">
-        <div class="search"><h2>コンテナカード</h2><p class="result">仕入履歴の「印刷に追加」で明細を選びます。A4横に最大12枚を配置します。</p></div>
+        <div class="search"><h2>コンテナカード</h2><p class="result">カード一覧の「印刷に追加」でカードを選びます。A4横に最大12枚を配置します。</p></div>
         <button id="print-button" class="primary" type="button" disabled>印刷 / PDF保存</button>
       </div>
       <div id="label-queue"></div>
@@ -71,20 +91,19 @@
 
 <dialog id="receipt-dialog">
   <form id="receipt-form">
-    <h2 id="receipt-title">仕入を登録</h2>
+    <h2 id="receipt-title">カードを登録</h2>
     <div class="form-grid">
+      <label>産年（令和）<input name="harvest_year" type="number" min="1" max="99" step="1" placeholder="例 8" required></label>
       <label>仕入日<input name="receipt_date" type="date" min="2019-05-01" max="2117-12-31" required></label>
       <label>会社<input name="company" list="companies" maxlength="40" required><datalist id="companies"><option>エイト</option><option>青幸</option></datalist></label>
-      <label class="wide">仕入先<input type="search" id="pick-search" aria-label="仕入先の絞り込み" placeholder="名前または番号で絞り込み"><select name="supplier" aria-label="仕入先" required></select></label>
-      <label class="wide">規格<input name="grade" maxlength="100" required></label>
-      <label>数量<input name="quantity" type="number" min="0.001" max="999999999" step="any" required></label>
-      <label>単位<input name="quantity_unit" list="units" maxlength="16"><datalist id="units"><option>kg</option><option>コンテナ</option></datalist></label>
+      <label class="wide">生産者<input type="search" id="pick-search" aria-label="生産者の絞り込み" placeholder="名前または番号で絞り込み"><select name="supplier" aria-label="生産者" required></select></label>
+      <p class="result wide" id="number-preview" aria-live="polite"></p>
+      <label class="wide">規格<select name="grade" required></select></label>
       <label>価格（下）<input name="price_low" type="number" min="0" max="999999999" step="any"></label>
       <label>価格（上）<input name="price_high" type="number" min="0" max="999999999" step="any"></label>
       <label>糖度<input name="brix" type="number" min="0" max="100" step="any"></label>
-      <label>担当<input name="handler" maxlength="100"></label>
-      <label>仕入れ値<input name="purchase_value" type="number" min="0" max="999999999" step="any"></label>
-      <label>仕切書番号<input name="statement_no" maxlength="100"></label>
+      <label>担当者<select name="handler" required></select></label>
+      <label>○を付ける<select name="mark"><option value="">なし</option><option>白</option><option>黒</option><option>むき</option></select></label>
     </div>
     <p class="form-status" role="status"></p>
     <div class="actions"><button type="button" data-close>閉じる</button><button class="primary" type="submit">保存</button></div>
@@ -93,12 +112,21 @@
 
 <dialog id="supplier-dialog">
   <form id="supplier-form">
-    <h2 id="supplier-title">仕入先を登録</h2>
+    <h2 id="supplier-title">生産者を登録</h2>
     <div class="form-grid">
-      <label>区分<select name="kind"><option>農家</option><option>業者</option></select></label>
-      <label>番号<input name="code" type="number" min="1" max="999" step="1" required></label>
-      <label class="wide">仕入先名<input name="name" maxlength="100" required></label>
-      <label>担当<input name="contact" maxlength="100"></label>
+      <label>番号の下3桁<input name="code" type="number" min="1" max="999" step="1" required></label>
+      <label class="wide">生産者名<input name="name" maxlength="100" required></label>
+      <label>状態<select name="active"><option value="true">利用中</option><option value="false">利用停止</option></select></label>
+    </div>
+    <p class="form-status" role="status"></p>
+    <div class="actions"><button type="button" data-close>閉じる</button><button class="primary" type="submit">保存</button></div>
+  </form>
+</dialog>
+<dialog id="master-dialog">
+  <form id="master-form">
+    <h2 id="master-title"></h2>
+    <div class="form-grid">
+      <label class="wide">名前<input name="name" maxlength="100" required></label>
       <label>状態<select name="active"><option value="true">利用中</option><option value="false">利用停止</option></select></label>
     </div>
     <p class="form-status" role="status"></p>
