@@ -34,7 +34,7 @@ const searchColumns=[
   shipmentProgressColumn,['creator_name','登録担当者'],['updated_at','更新日時']
 ];
 const {cancelled:cancelledLabel,...progressStatuses}=statuses;
-const progressQuantityColumns=[['packed_quantity','合計注文数'],['unprepared_quantity','未準備数'],['ready_quantity','出荷準備済み数'],['shipped_quantity','出荷数']];
+const progressQuantityColumns=[['packed_quantity','合計注文数'],['unprepared_quantity','残りの準備数'],['ready_quantity','出荷準備済み数'],['shipped_quantity','出荷数']];
 const numericListColumns=new Set(['shipment_progress',...progressQuantityColumns.map(([key])=>key)]);
 const progressColumns=[['progress','状態',progressStatuses],...searchColumns.flatMap(column=>
   column===statusColumn||column[0]==='creator_name'?[]:column===shipmentProgressColumn
@@ -588,21 +588,10 @@ function updateShipmentTotal(form){
   form.querySelector('[data-ship-total]').textContent=shipmentTotal(quantity.value,Number(form.dataset.shipPackSize),loose_quantity.value);
 }
 function updateLineShipment(item,form){
-  const ship=$('shipment-form'),selection=form.elements.status.value;
+  const selection=form.elements.status.value;
   form.querySelector('[data-prepared-fields]').hidden=selection!=='working';
   const prep=linePreparation(item,form);
-  const hasPreparation=prep&&(prep.prepared_cases>0||prep.prepared_loose>0);
-  ship.closest('.line-shipment').hidden=!hasPreparation;
   if(prep)$('line-progress-state').innerHTML=badge(itemProgress(item,prep));
-  if(!hasPreparation)return;
-  const {quantity,loose_quantity}=ship.elements;
-  for(const [input,value] of [[quantity,prep.prepared_cases],[loose_quantity,prep.prepared_loose||'']]){
-    if(!input.hasAttribute('data-edited'))input.value=value;
-  }
-  ship.querySelector('[data-shippable]').textContent=caseAndLoose(prep.prepared_cases,prep.prepared_loose);
-  ship.querySelector('[data-ship-label]').textContent=state.dirty||lineProgressChange(item,prep)
-    ?'明細を保存して出荷登録':'出荷を登録';
-  updateShipmentTotal(ship);
 }
 function openLineProgress(id,focusShipment=false){
   if(!capabilities().canOperate||state.detail?.header.status!=='confirmed'||$('order-dialog').getAttribute('aria-busy')==='true')return;
@@ -613,6 +602,14 @@ function openLineProgress(id,focusShipment=false){
   const historySection=history.length?`<section class="line-shipment"><h3>出荷履歴</h3>${history.map(shipment=>shipmentEntry(shipment,id)).join('')}</section>`:'';
   if(!hasRemaining(item)){
     actionDialog('出荷済みの商品',heading+historySection+`<div class="dialog-actions">${button('close-action','閉じる','close')}</div>`);
+    return;
+  }
+  if(focusShipment){
+    if(state.dirty){showError('order-error',new Error('先に「明細を保存」を押してください。'));return;}
+    actionDialog('出荷登録',heading+shipmentForm(item)+historySection);
+    $('shipment-form').querySelector('[data-shippable]').textContent=caseAndLoose(readyCases(item),readyLoose(item));
+    updateShipmentTotal($('shipment-form'));
+    $('shipment-form').elements.quantity.focus();
     return;
   }
   const choices=Object.entries(workStatuses).map(([id,name])=>({id,name}));
@@ -630,9 +627,8 @@ function openLineProgress(id,focusShipment=false){
     </div>
     <div class="dialog-actions">${button('close-action','閉じる','close')}<button type="submit" class="primary">反映</button></div>
   </form>
-  ${shipmentForm(item)}${historySection}`);
+  ${historySection}`);
   updateLineShipment(item,$('line-progress-form'));
-  if(focusShipment)$('shipment-form').elements.quantity.focus();
 }
 async function saveLineProgress(){
   if(!state.dirty||!capabilities().canOperate||state.detail?.header.status!=='confirmed')return;
@@ -660,7 +656,7 @@ function shipmentTotal(value,packSize,loose){
 }
 function shipmentForm(item){
   const packSize=item.effective_pack_size;
-  return `<section class="line-shipment" hidden><h3>出荷登録</h3>
+  return `<section class="line-shipment"><h3>出荷登録</h3>
     <form id="shipment-form" data-id="${esc(item.id)}" data-shipment="${crypto.randomUUID()}" data-ship-pack-size="${packSize??''}" novalidate>
       <p class="muted">準備済み残数 <span data-shippable></span></p>
       <div class="form-grid">
@@ -1790,11 +1786,19 @@ document.addEventListener('submit',async event=>{
     if(!item)return;
     const prep=linePreparation(item,form);
     if(!prep){showError('action-error',new Error(preparationError));return;}
-    if(state.actionDirty&&!confirm('出荷登録の入力を破棄して進捗を反映しますか？'))return;
     stageLineProgress(item,prep);
-    const button=$('order-body').querySelector(`[data-action="edit-line-progress"][data-id="${CSS.escape(item.id)}"]`);
-    button.innerHTML=badge(itemProgress(item,state.progressDrafts.get(item.id)));
-    $('action-dialog').close();
+    if(!state.dirty){state.actionDirty=false;$('action-dialog').close();return;}
+    await busy($('action-dialog'),async()=>{
+      const dates=changedDetailDates();
+      if(dates&&!dates.requested_ship_date)throw new Error('出荷日を入力してください。');
+      const {id,revision}=state.detail.header;
+      const changes=[...state.progressDrafts].map(([item_id,fields])=>({item_id,...fields}));
+      const data=await rpc('orders_save_progress',{p_order_id:id,p_revision:revision,p_changes:changes,p_dates:dates});
+      state.progressDrafts.clear();
+      state.actionDirty=false;
+      $('action-dialog').close();
+      await applyDetail(data,'準備済み数量を反映しました。');
+    },'action-error');
     return;
   }
   if(form.id==='category-form'){
@@ -1880,8 +1884,7 @@ document.addEventListener('submit',async event=>{
     const item=editableProgressItem(form.dataset.id);
     if(!item)return;
     await busy($('action-dialog'),async()=>{
-      const prep=linePreparation(item,$('line-progress-form'));
-      if(!prep)throw new Error(preparationError);
+      const prep={prepared_cases:readyCases(item),prepared_loose:readyLoose(item)};
       const {shipped_on,carrier_id,tracking_no,notes,quantity,loose_quantity}=form.elements;
       const amounts=orderAmounts(quantity.value,loose_quantity.value);
       if(amounts.quantity>prep.prepared_cases||amounts.loose_quantity>prep.prepared_loose){

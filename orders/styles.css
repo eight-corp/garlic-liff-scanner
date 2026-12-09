@@ -185,6 +185,10 @@ img[data-rotation="270"] { rotate: 270deg; }
 
 .order-line-product { display: flex; align-items: center; gap: 8px; }
 .order-line-name { display: block; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.list-table#progress-column-table, .detail-table { width: max-content; min-width: 100%; }
+#progress-column-table .order-line-name,
+.detail-table .order-line-name { min-width: max-content; white-space: nowrap; overflow-wrap: normal; }
+.detail-table .detail-product { max-width: none; white-space: nowrap; overflow-wrap: normal; }
 .order-line-photos { display: flex; flex: none; gap: 4px; }
 .order-line-photo { position: relative; width: 52px; height: 48px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: #fff; color: var(--muted); font-size: 11px; --photo-inset: 6px; }
 .order-line-photo:hover { border-color: var(--green); }
