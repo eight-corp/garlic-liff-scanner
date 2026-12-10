@@ -1432,30 +1432,42 @@ function dailyShippingCell(cell,showPieces=false){
     ${cell.missingUnits>0&&cell.missingUnits<cell.lines?`<small class="daily-shipping-missing">個数換算未設定 ${number(cell.missingUnits)}明細</small>`:''}`:'';
   return `<td class="numeric">${measured||'—'}${pieces}${cell.missingMeasureUnit?`<small class="daily-shipping-missing">単位未設定 ${number(cell.missingMeasureUnit)}明細</small>`:''}</td>`;
 }
-const progressSteps=[
-  ['draft','仕入担当者が注文を入力し、事務へ確認を依頼します。'],
-  ['pending','事務担当者が内容を確認し、「注文を確定」すると作業前になります。修正が必要な場合は差戻し、仕入担当者が修正して再確認を依頼します。'],
-  ['confirmed','作業場の担当者が準備を開始すると作業中になります。'],
-  ['working','準備できた数量を商品ごとに登録します。'],
-  ['partly_ready','一部の準備を登録した状態です。準備が済んだ分から出荷できます。'],
-  ['ready','注文した全数量の準備を登録した状態です。'],
-  ['partial','注文した数量の一部を出荷登録した状態です。'],
-  ['shipped','全数量を出荷登録した状態です。出荷済みの明細は、最後に出荷登録した日の翌日午前0時（日本時間）に進捗一覧から外れます。履歴は注文検索から確認できます。'],
+const progressSteps={
+  draft:['仕入担当者が注文を入力','edit'],
+  pending:['事務担当者が内容を確認','search'],
+  returned:['修正して確認を再依頼','reset'],
+  confirmed:['確定済み・作業開始待ち','approve'],
+  working:['作業場で準備を開始','settings'],
+  partly_ready:['準備できた分を登録','package'],
+  ready:['全量の準備を登録','package'],
+  partial:['一部を出荷登録','truck'],
+  shipped:['全量を出荷登録','truck'],
+};
+const progressPhases=[
+  ['draft'],['pending','returned'],['confirmed'],['working'],['partly_ready','ready'],['partial','shipped'],
 ];
 
 function progressFlow(){
   return `<div class="progress-flow" role="region" aria-label="ステータス遷移図">
     <button type="button" class="progress-flow-trigger" data-action="progress-flow-detail" aria-label="状態遷移図の詳細を開く">
-      <span class="progress-flow-stages" aria-hidden="true">${progressSteps.map(([status])=>`<span class="progress-flow-stage"><span class="badge ${status}">${statuses[status]}</span>
+      <span class="progress-flow-stages" aria-hidden="true">${Object.keys(progressSteps).filter(status=>status!=='returned').map(status=>`<span class="progress-flow-stage"><span class="badge ${status}">${statuses[status]}</span>
         ${status==='pending'?'<small>↓ 差戻し → 再確認を依頼 ↑</small>':''}</span>`).join('')}</span>
     </button>
   </div>`;
 }
 
 function openProgressFlowDetail(){
-  actionDialog('状態遷移図',`<ol class="progress-flow-detail">
-    ${progressSteps.map(([status,description])=>`<li><span class="badge ${status}">${statuses[status]}</span><p>${description}</p></li>`).join('')}
-  </ol><div class="dialog-actions">${button('close-action','閉じる','close')}</div>`);
+  const card=status=>{
+    const [description,symbol]=progressSteps[status];
+    return `<div class="progress-flow-card">${icon(symbol)}
+      <div>${badge(status)}<p>${description}</p></div></div>`;
+  };
+  actionDialog('状態遷移図',`<ol class="progress-flow-detail" aria-label="注文から出荷までの流れ">
+    ${progressPhases.map(([primary,secondary])=>`<li><div class="progress-flow-phase">
+      ${card(primary)}${secondary?`<span class="progress-flow-branch" aria-hidden="true">${secondary==='returned'?'⇄':'→'}</span>${card(secondary)}`:''}
+    </div></li>`).join('')}
+  </ol><p class="progress-flow-note">出荷済みは、最終出荷登録日の翌日午前0時（日本時間）に進捗一覧から外れます。履歴は注文検索で確認できます。</p>
+  <div class="dialog-actions">${button('close-action','閉じる','close')}</div>`);
 }
 
 function dailyShippingReport(data){

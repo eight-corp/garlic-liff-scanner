@@ -194,11 +194,23 @@ img[data-rotation="270"] { rotate: 270deg; }
 .progress-flow-stage:has(small) { display: grid; grid-template-columns: auto auto; gap: 2px 8px; padding-block: 2px; }
 .progress-flow-stage:has(small)::after { grid-column: 2; grid-row: 1 / 3; }
 .progress-flow small { font-size: 11px; text-align: center; color: #983c32; line-height: 1.1; }
-.progress-flow-detail { list-style: none; margin: 0; padding: 0; }
-.progress-flow-detail li { margin-inline-start: 7px; border-inline-start: 2px solid var(--line); padding: 0 0 14px 15px; position: relative; }
-.progress-flow-detail li::before { content: ''; position: absolute; inset-inline-start: -6px; top: 8px; width: 10px; height: 10px; border-radius: 50%; background: #246449; }
-.progress-flow-detail li:last-child { border-color: transparent; }
-.progress-flow-detail p { margin: 4px 0 0; overflow-wrap: anywhere; }
+.progress-flow-detail { display: grid; list-style: none; margin: 0; padding: 0; }
+.progress-flow-detail > li { display: grid; justify-items: center; }
+.progress-flow-detail > li + li::before { content: '↓'; color: var(--green); font-size: 19px; font-weight: 800; line-height: 1.25; }
+.progress-flow-phase { width: min(100%, 580px); display: flex; align-items: stretch; gap: 8px; }
+.progress-flow-card { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: #f6f9f7; }
+.progress-flow-card > svg { width: 26px; height: 26px; color: var(--green); }
+.progress-flow-card > div { min-width: 0; }
+.progress-flow-card .badge { white-space: normal; overflow-wrap: anywhere; font-size: 16px; }
+.progress-flow-card p { margin: 3px 0 0; color: #42564b; font-size: 14px; overflow-wrap: anywhere; }
+.progress-flow-branch { align-self: center; color: var(--green); font-size: 19px; font-weight: 800; }
+.progress-flow-note { margin: 12px auto 0; max-width: 580px; font-size: 13px; color: var(--muted); }
+@media (max-width: 480px) {
+  .progress-flow-phase { gap: 5px; }
+  .progress-flow-card { padding: 7px 6px; gap: 5px; }
+  .progress-flow-card > svg { width: 18px; height: 18px; }
+  .progress-flow-card .badge { font-size: 14px; }
+}
 .daily-status-counts { margin-block: 6px 10px; }
 
 .order-line-product { display: flex; align-items: center; gap: 8px; }

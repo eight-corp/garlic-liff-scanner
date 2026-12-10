@@ -1147,9 +1147,12 @@ try {
       assert.match(await flow.innerText(),/差戻し.*再確認を依頼/);
       await flow.getByRole('button',{name:'状態遷移図の詳細を開く'}).click();
       const flowDetail=office.getByRole('dialog',{name:'状態遷移図',exact:true});
-      assert.equal(await flowDetail.locator('li').count(),8);
-      assert.match(await flowDetail.innerText(),/仕入担当者.*注文を入力/);
-      assert.match(await flowDetail.innerText(),/作業場の担当者.*作業中/);
+      assert.equal(await flowDetail.locator('.progress-flow-card').count(),9);
+      assert.match(await flowDetail.innerText(),/仕入担当者が注文を入力/);
+      assert.match(await flowDetail.innerText(),/作業場で準備を開始/);
+      const branch=flowDetail.locator('.progress-flow-phase').filter({hasText:'差戻し'});
+      assert.deepEqual(await branch.locator('.badge').allTextContents(),['事務確認待ち','差戻し']);
+      assert.equal(await flowDetail.evaluate(dialog=>dialog.scrollWidth<=dialog.clientWidth+1),true);
       assert.match(await flowDetail.innerText(),/翌日午前0時（日本時間）/);
       await flowDetail.getByRole('button',{name:'閉じる',exact:true}).click();
       await office.getByRole('button',{name:'出荷集計',exact:true}).click();
