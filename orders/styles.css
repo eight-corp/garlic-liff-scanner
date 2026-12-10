@@ -259,6 +259,12 @@ img[data-rotation="270"] { rotate: 270deg; }
 .detail-table [data-line-quantity="shipped"] .meter { margin-top: 8px; }
 .detail-table tbody tr { border-bottom: 2px solid var(--line); }
 .detail-table .detail-note { min-width: 0; max-width: none; }
+.order-detail-actions { justify-content: space-between; flex-wrap: nowrap; }
+.order-detail-registrant { min-width: 0; margin-inline-start: auto; text-align: end; overflow-wrap: anywhere; }
+.order-detail-registrant small { margin-inline-end: 6px; color: var(--muted); }
+.order-detail-registrant strong { font-size: 18px; }
+.order-detail-controls:not(:empty) { margin-top: 8px; }
+#shipment-quantity-form p { margin-bottom: 8px; }
 .order-detail-actions > .badge { font-size: 22px; font-weight: 750; padding: 6px 12px; border: 1px solid currentColor; border-radius: 5px; }
 .detail-table .line-progress-actions .badge {
   max-width: 100%; padding: 5px 8px; border: 1px solid currentColor; border-radius: 5px;

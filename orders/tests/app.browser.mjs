@@ -231,6 +231,12 @@ try {
       const officeOrder=office.locator('#order-dialog');
       await officeOrder.getByRole('button',{name:'差戻し',exact:true}).waitFor();
       assert.equal(await officeOrder.getByText('登録担当者',{exact:true}).count(),1);
+      assert.equal(await officeOrder.locator('.order-detail-actions').evaluate(row=>{
+        const status=row.querySelector('.badge').getBoundingClientRect();
+        const registrant=row.querySelector('.order-detail-registrant').getBoundingClientRect();
+        return status.right<registrant.left&&Math.abs(status.top+status.bottom-registrant.top-registrant.bottom)<2
+          &&Math.abs(registrant.right-row.getBoundingClientRect().right)<2;
+      }),true);
       await officeOrder.getByRole('button',{name:'注文を確定',exact:true}).click();
       const approval=office.locator('#action-dialog');
       assert.equal(await approval.getByLabel('配送業者',{exact:true}).inputValue(),s.carrier.id);
@@ -1291,10 +1297,23 @@ try {
         await office.getByRole('button',{name:testClient+'の注文を開く',exact:true}).first().click();
         await officeOrder.getByRole('button',{name:testProduct+'の進捗を変更',exact:true}).click();
         const completed=office.getByRole('dialog',{name:'出荷済みの商品',exact:true});
-        await completed.getByRole('button',{name:'出荷取消',exact:true}).click();
+        await completed.getByRole('button',{name:'出荷数量を訂正',exact:true}).click();
+        const correction=office.getByRole('dialog',{name:'出荷数量を訂正',exact:true});
+        const correctedCases=correction.getByLabel('訂正後の出荷ケース数',{exact:true});
+        assert.equal(await correctedCases.inputValue(),'1');
+        await correctedCases.fill('0.5');
+        await correction.getByLabel('訂正理由',{exact:true}).fill('出荷数量を訂正');
+        await correction.getByRole('button',{name:'訂正を保存',exact:true}).click();
+        await officeOrder.getByRole('status').filter({hasText:'出荷数量を訂正しました。'}).waitFor();
+        const corrected=await rpc('office','orders_detail',{p_order_id:detail.header.id});
+        assert.equal(corrected.items.find(item=>item.id===items[1].id).ready_case_quantity,.5);
+        const activeShipment=corrected.shipments.find(record=>!record.voided_at);
+        await officeOrder.getByRole('button',{name:testProduct+'の進捗を変更',exact:true}).click();
+        const correctedProgress=office.getByRole('dialog',{name:'進捗を変更',exact:true});
+        await correctedProgress.getByRole('button',{name:'出荷取消',exact:true}).click();
         const reversal=office.getByRole('dialog',{name:'出荷記録を取消',exact:true});
         await reversal.getByRole('button',{name:'戻る',exact:true}).click();
-        await completed.getByRole('button',{name:'出荷取消',exact:true}).click();
+        await correctedProgress.getByRole('button',{name:'出荷取消',exact:true}).click();
         await reversal.getByLabel('取消理由',{exact:true}).fill('出荷を差し戻す');
         await reversal.getByRole('button',{name:'出荷取消',exact:true}).click();
         await officeOrder.getByRole('status').filter({hasText:'出荷記録を取消しました。'}).waitFor();
@@ -1303,7 +1322,7 @@ try {
         assert.equal(restoredItem.line_progress,'ready');
         assert.equal(restoredItem.ready_case_quantity,1);
         assert.equal(restoredItem.shipped_quantity,0);
-        assert.equal(restored.shipments[0].void_reason,'出荷を差し戻す');
+        assert.equal(restored.shipments.find(record=>record.id===activeShipment.id).void_reason,'出荷を差し戻す');
         await assertDeviceLayouts(sales,admin,testClient,testProduct);
 
         await admin.getByRole('button',{name:'進捗一覧',exact:true}).click();

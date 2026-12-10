@@ -1293,6 +1293,49 @@ end; $save_and_ship$;
 revoke all on function public.orders_save_and_ship(text,uuid,integer,uuid,jsonb,jsonb,jsonb) from public,anon,authenticated;
 grant execute on function public.orders_save_and_ship(text,uuid,integer,uuid,jsonb,jsonb,jsonb) to anon,authenticated;
 
+create or replace function public.orders_correct_shipment_quantity(
+  p_worker_id text,p_order_id uuid,p_revision integer,p_shipment_id uuid,p_item_id uuid,
+  p_cases numeric,p_loose numeric,p_reason text)
+returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $correct_shipment$
+declare r public.orders_orders; s public.orders_shipments; i public.orders_shipment_items;
+  v_replacement uuid; v_reason text:=left(btrim(coalesce(p_reason,'')),2000);
+begin
+  r:=orders_private.lock_order(p_worker_id,p_order_id,p_revision);
+  if not orders_private.can_approve() then raise exception '注文承認の権限がありません。' using errcode='42501'; end if;
+  if r.status<>'confirmed' then raise exception '確定済みの注文だけ出荷数量を訂正できます。'; end if;
+  if v_reason='' then raise exception '訂正理由を入力してください。'; end if;
+
+  select * into s from public.orders_shipments where id=p_shipment_id and order_id=r.id and voided_at is null;
+  if not found then raise exception '訂正できる出荷記録が見つかりません。'; end if;
+  select * into i from public.orders_shipment_items where shipment_id=s.id and item_id=p_item_id;
+  if not found then raise exception '出荷記録に対象の商品がありません。'; end if;
+  if p_cases is null or p_loose is null or p_cases<0 or p_loose<0 or p_cases<>round(p_cases,3)
+    or p_loose<>trunc(p_loose) or p_cases>i.quantity or p_loose>i.loose_quantity then
+    raise exception '訂正後の数量は元の出荷数量以内で入力してください。';
+  end if;
+  if p_cases=i.quantity and p_loose=i.loose_quantity then raise exception '出荷数量を変更してください。'; end if;
+
+  -- Preserve the original record and copy any quantities that are still shipped.
+  update public.orders_shipments set voided_at=clock_timestamp(),voided_by=p_worker_id,
+    void_reason='数量訂正：'||v_reason where id=s.id;
+  if p_cases>0 or p_loose>0 or exists(select 1 from public.orders_shipment_items where shipment_id=s.id and item_id<>p_item_id) then
+    v_replacement:=gen_random_uuid();
+    insert into public.orders_shipments(id,order_id,shipped_on,carrier_id,carrier_name,tracking_no,notes,created_by,created_at,request_payload)
+      values(v_replacement,s.order_id,s.shipped_on,s.carrier_id,s.carrier_name,s.tracking_no,s.notes,s.created_by,s.created_at,
+        jsonb_build_object('corrects_shipment_id',s.id));
+    insert into public.orders_shipment_items(shipment_id,item_id,quantity,loose_quantity)
+      select v_replacement,si.item_id,case when si.item_id=p_item_id then p_cases else si.quantity end,
+        case when si.item_id=p_item_id then p_loose else si.loose_quantity end
+      from public.orders_shipment_items si where si.shipment_id=s.id and (si.item_id<>p_item_id or p_cases>0 or p_loose>0);
+  end if;
+  perform orders_private.event(r.id,p_worker_id,'shipment_corrected',jsonb_build_object(
+    'shipment_id',s.id,'replacement_id',v_replacement,'item_id',p_item_id,'reason',v_reason,
+    'previous_cases',i.quantity,'previous_loose',i.loose_quantity,'cases',p_cases,'loose',p_loose));
+  return public.orders_detail(p_worker_id,r.id);
+end; $correct_shipment$;
+revoke all on function public.orders_correct_shipment_quantity(text,uuid,integer,uuid,uuid,numeric,numeric,text) from public,anon,authenticated;
+grant execute on function public.orders_correct_shipment_quantity(text,uuid,integer,uuid,uuid,numeric,numeric,text) to anon,authenticated;
+
 create or replace function public.orders_void_shipment(p_worker_id text,p_order_id uuid,p_revision integer,p_shipment_id uuid,p_reason text)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
 begin

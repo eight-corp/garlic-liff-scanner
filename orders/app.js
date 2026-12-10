@@ -1,5 +1,5 @@
 import {summarizeDailyShipping} from './daily-shipping.js?v=20261210-kg-and-pieces';
-import {departments,statuses,workStatuses,eventNames,esc,number,remaining,remainingLoose,orderNumber,today,date,time,orderAmounts,matchesOrderChoice,packedQuantity,formatPackedQuantity,productNameKey,productTextKey} from './model.js?v=20261210-amend-header';
+import {departments,statuses,workStatuses,eventNames,esc,number,remaining,remainingLoose,orderNumber,today,date,time,orderAmounts,matchesOrderChoice,packedQuantity,formatPackedQuantity,productNameKey,productTextKey} from './model.js?v=20261210-shipment-correction';
 
 const auth=window.BusinessAuth;
 auth.init(window.BusinessConfig.url,window.BusinessConfig.key);
@@ -538,8 +538,10 @@ function shipmentEntry(shipment,lineId=''){
   const disabled=shipment.voided_at;
   return `<div class="shipment-entry ${disabled?'voided':''}">
     <div class="row"><strong>${date(shipment.shipped_on)}　${esc(shipment.carrier_name||'配送業者未設定')}</strong>
-      ${disabled?badge('cancelled'):capabilities().canApprove?button('void-shipment','出荷取消','reset','secondary',
-        `data-id="${esc(shipment.id)}" data-line-id="${esc(lineId)}"`):''}</div>
+      ${disabled?badge('cancelled'):capabilities().canApprove?`<div class="row">
+        ${lineId?button('correct-shipment-quantity','出荷数量を訂正','edit','secondary',
+          `data-id="${esc(shipment.id)}" data-line-id="${esc(lineId)}"`):''}
+        ${button('void-shipment','出荷取消','reset','secondary',`data-id="${esc(shipment.id)}" data-line-id="${esc(lineId)}"`)}</div>`:''}</div>
     <p>${shipmentProducts(shipment)}</p>
     <p>伝票番号：${esc(shipment.tracking_no||'—')}　${esc(shipment.worker_name||'')}</p>
     ${shipment.notes?`<p class="note">${esc(shipment.notes)}</p>`:''}
@@ -548,9 +550,11 @@ function shipmentEntry(shipment,lineId=''){
 }
 function renderDetail(){state.draft=null;orderHeading();const {header:h,items,shipments,events}=state.detail;const canWork=capabilities().canOperate&&h.status==='confirmed';const shipped=shipments.some(s=>!s.voided_at);const products=new Map(state.boot.products.map(product=>[product.id,product]));unobserveProductPhotos($('order-body'));$('order-body').innerHTML=`
   ${state.detailNotice?`<div class="saved-notice" role="status">${esc(state.detailNotice)}</div>`:''}
-  <div class="row order-detail-actions">${badge(h.progress)}${canEditOrder()?button('edit-order','注文を変更','edit'):''}${capabilities().canApprove&&h.status==='pending'?button('approve-order','注文を確定','approve','primary')+button('return-order','差戻し','reset'):''}${capabilities().canApprove&&h.status!=='cancelled'&&!shipped?button('cancel-order','注文取消','close','danger'):''}${capabilities().canMaster&&h.status==='cancelled'&&!shipped?button('delete-order','注文を完全削除','trash','danger'):''}</div>
+  <div class="row order-detail-actions">${badge(h.progress)}
+    <div class="order-detail-registrant"><small>登録担当者</small><strong>${esc(h.creator_name)}</strong></div></div>
+  <div class="row order-detail-controls">${canEditOrder()?button('edit-order','注文を変更','edit'):''}${capabilities().canApprove&&h.status==='pending'?button('approve-order','注文を確定','approve','primary')+button('return-order','差戻し','reset'):''}${capabilities().canApprove&&h.status!=='cancelled'&&!shipped?button('cancel-order','注文取消','close','danger'):''}${capabilities().canMaster&&h.status==='cancelled'&&!shipped?button('delete-order','注文を完全削除','trash','danger'):''}</div>
   ${h.return_reason?`<div class="error">差戻し理由：${esc(h.return_reason)}</div>`:''}
-  <dl class="definition-grid" id="detail-header">${definition('取引先名',h.client_name)}${definition('登録担当者',h.creator_name)}${definition('納品先名',h.delivery_name)}${canWork?orderDateField('出荷日','requested_ship_date',h.requested_ship_date,true,true)+orderDateField('着日','arrival_date',h.arrival_date,false,true):definition('出荷日',date(h.requested_ship_date))+definition('着日',date(h.arrival_date))}${h.planned_carrier_name?definition('配送業者',h.planned_carrier_name):''}${definition('備考',h.notes,true)}</dl>
+  <dl class="definition-grid" id="detail-header">${definition('取引先名',h.client_name)}${definition('納品先名',h.delivery_name)}${canWork?orderDateField('出荷日','requested_ship_date',h.requested_ship_date,true,true)+orderDateField('着日','arrival_date',h.arrival_date,false,true):definition('出荷日',date(h.requested_ship_date))+definition('着日',date(h.arrival_date))}${h.planned_carrier_name?definition('配送業者',h.planned_carrier_name):''}${definition('備考',h.notes,true)}</dl>
   <div class="section-heading"><h3>注文明細</h3></div>
   ${tableRegion('注文明細の表')}<table class="detail-table"><thead><tr><th scope="col" class="progress-cell">進捗</th><th scope="col">商品・規格</th><th scope="col">入数</th></tr></thead>
     <tbody>${items.map(item=>renderOrderLine(item,products.get(item.product_id),canWork,h.status==='cancelled')).join('')}</tbody></table></div>
@@ -712,6 +716,23 @@ function deleteOrderDialog(){
 function dismissOrderDetail(){
   state.detail=null;state.draft=null;state.dirty=false;state.progressDrafts.clear();
   $('order-dialog').close();
+}
+function shipmentQuantityDialog(id,lineId){
+  if(!capabilities().canApprove)return;
+  const shipment=state.detail.shipments.find(record=>record.id===id&&!record.voided_at);
+  const line=shipment?.items.find(item=>item.item_id===lineId);
+  if(!line)return;
+  actionDialog('出荷数量を訂正',`<form id="shipment-quantity-form" data-shipment="${esc(id)}" data-line-id="${esc(lineId)}">
+    <p>${date(shipment.shipped_on)}　${esc(line.product_name)}</p>
+    <p class="muted">訂正後の出荷数量を入力してください。減らした分は未出荷に戻ります。</p>
+    <div class="form-grid">
+      ${field('訂正後の出荷ケース数','cases',line.quantity,'text','inputmode="decimal"')}
+      ${field('訂正後の出荷バラ個数','loose',line.loose_quantity,'text','inputmode="numeric"')}
+      <label class="full">訂正理由<textarea name="reason" maxlength="2000" required></textarea></label>
+    </div>
+    <div class="dialog-actions">${button('back-line-progress','戻る','left','secondary',`data-id="${esc(lineId)}"`)}
+      <button class="primary" type="submit">${icon('save')}訂正を保存</button></div>
+  </form>`);
 }
 function voidDialog(id,lineId){
   if(!capabilities().canApprove)return;
@@ -1637,16 +1658,21 @@ document.addEventListener('click',async event=>{
     control.setAttribute('aria-expanded',String(active));control.innerHTML=icon(active?'close':'plus')+(active?'新規追加を取消':'配送業者を追加');
     if(active)form.elements.new_carrier_name.focus();return;
   }
-  if(action==='void-shipment'){
+  if(action==='void-shipment'||action==='correct-shipment-quantity'){
+    if(action==='correct-shipment-quantity'&&state.dirty){
+      showError('action-error',new Error('先に「明細を保存」を押してください。'));
+      return;
+    }
     const form=$('line-progress-form'),item=form&&editableProgressItem(form.dataset.id);
     const prep=item&&linePreparation(item,form);
     if($('action-dialog').open&&(state.actionDirty||(item&&(!prep||lineProgressChange(item,prep))))&&
-      !confirm('入力中の内容を破棄して出荷を取り消しますか？'))return;
-    voidDialog(control.dataset.id,control.dataset.lineId);
+      !confirm('入力中の内容を破棄して出荷記録を変更しますか？'))return;
+    if(action==='correct-shipment-quantity')shipmentQuantityDialog(control.dataset.id,control.dataset.lineId);
+    else voidDialog(control.dataset.id,control.dataset.lineId);
     return;
   }
   if(action==='back-line-progress'){
-    if(!state.actionDirty||confirm('入力中の取消理由を破棄しますか？'))openLineProgress(control.dataset.id);
+    if(!state.actionDirty||confirm('入力中の内容を破棄しますか？'))openLineProgress(control.dataset.id);
     return;
   }
   if(action==='product-clients'){showProductClients(control.dataset.id);return;}
@@ -2119,6 +2145,19 @@ document.addEventListener('submit',async event=>{
       state.actionDirty=false;
       $('action-dialog').close();
       await applyDetail(data,'出荷を登録しました。');
+    },'action-error');
+    return;
+  }
+  if(form.id==='shipment-quantity-form'){
+    await busy($('action-dialog'),async()=>{
+      const {id,revision}=state.detail.header;
+      const {cases,loose,reason}=form.elements;
+      const amounts=orderAmounts(cases.value,loose.value,{allowZero:true});
+      const data=await rpc('orders_correct_shipment_quantity',{p_order_id:id,p_revision:revision,
+        p_shipment_id:form.dataset.shipment,p_item_id:form.dataset.lineId,p_cases:amounts.quantity,p_loose:amounts.loose_quantity,p_reason:reason.value});
+      state.actionDirty=false;
+      $('action-dialog').close();
+      await applyDetail(data,'出荷数量を訂正しました。');
     },'action-error');
     return;
   }
