@@ -50,7 +50,7 @@ const dayMillis=86_400_000;
 const tokyoOffsetMillis=32_400_000;
 const tokyoDay=()=>Math.floor((Date.now()+tokyoOffsetMillis)/dayMillis);
 
-const state={progressDay:null,lastVersionCheck:null,session:null,boot:null,view:'progress',master:'products',masterQuery:'',list:{rows:[],total:0},version:0,load:0,detail:null,draft:null,entryDraft:null,entryDirty:false,entrySaving:false,dirty:false,actionDirty:false,progressDrafts:new Map(),detailNotice:'',syncing:false,filters:{
+const state={progressTab:'',progressDay:null,lastVersionCheck:null,session:null,boot:null,view:'progress',master:'products',masterQuery:'',list:{rows:[],total:0},version:0,load:0,detail:null,draft:null,entryDraft:null,entryDirty:false,entrySaving:false,dirty:false,actionDirty:false,progressDrafts:new Map(),detailNotice:'',syncing:false,filters:{
   progress:{columns:{},offset:0},
   products:{columns:{}},
   clients:{columns:{}},
@@ -72,6 +72,7 @@ function listFilters(){
     filters.detail_rows=true;
     filters.hide_cancelled=true;
     filters.progress_only=true;
+    if(state.progressTab)filters.progress_tab=state.progressTab;
     filters.columns=Object.fromEntries(progressColumns.flatMap(([key,,choices])=>{
       const filter=filters.columns[key];
       if(!filter)return [];
@@ -104,13 +105,36 @@ function listRows(columns,progress){
     return `<tr data-order="${o.id}"${startsOrder?' class="order-group-start"':''}>${columns.map(([key])=>`<td${numericListColumns.has(key)?' class="numeric"':''}>${cells[key]}</td>`).join('')}</tr>`;
   }).join('');
 }
+function renderProgressTabs(){
+  const group=$('progress-tabs');
+  const revision=String(state.boot.progress_tabs_revision??'');
+  if(group.dataset.revision!==revision){
+    const tabs=[{id:'',name:'全体'},...(state.boot.progress_tabs??[])];
+    group.innerHTML=tabs.map(({id,name})=>
+      `<button type="button" data-action="select-progress-tab" data-id="${esc(id)}">${esc(name)}</button>`).join('');
+    group.dataset.revision=revision;
+  }
+  for(const button of group.querySelectorAll('button')){
+    button.setAttribute('aria-pressed',String(button.dataset.id===state.progressTab));
+  }
+  const edit=$('view').querySelector('[data-action="edit-progress-tabs"]');
+  edit.hidden=!capabilities().canMaster||!Array.isArray(state.boot.progress_tabs);
+}
+
+function setProgressTab(id){
+  state.progressTab=id;
+  state.filters.progress={columns:{},offset:0};
+  clearTimeout(columnRefresh);
+  $('progress-column-menu').hidePopover();
+}
+
 function renderList(){
   const progress=state.view==='progress',columns=progress?progressColumns:searchColumns;
   if(!progress||!$('progress-column-table')){
     unobserveProductPhotos($('view'));
     $('view').innerHTML=`<div class="page-heading"><div><h2>${progress?'進捗一覧':'過去注文検索'}</h2><div id="order-list-count" class="muted"></div></div>
-      ${progress?`<div class="row">${button('progress-shipping','出荷集計','package')}${button('clear-filters','絞り込み解除','reset')}</div>`:''}</div>
-    ${progress?progressFlow():filterForm()}${tableRegion(progress?'進捗一覧の表':'注文検索結果の表')}<table class="list-table" ${progress?'id="progress-column-table"':''}><thead><tr>
+      ${progress?`<div class="row">${button('progress-shipping','出荷集計','package')}${button('clear-filters','絞り込み解除','reset')}${button('edit-progress-tabs','タブ設定','settings','secondary','hidden')}</div>`:''}</div>
+    ${progress?`<div id="progress-tabs" class="progress-tabs" role="group" aria-label="進捗一覧のタブ"></div>${progressFlow()}`:filterForm()}${tableRegion(progress?'進捗一覧の表':'注文検索結果の表')}<table class="list-table" ${progress?'id="progress-column-table"':''}><thead><tr>
       ${columns.map(([key,label])=>progress?columnHeading(key,label):`<th>${label}</th>`).join('')}
     </tr></thead><tbody id="order-list-rows"></tbody></table><div id="order-list-empty" class="empty" hidden>該当する注文はありません</div></div>
     <div class="pager"><span id="order-list-page"></span><button class="icon-button" type="button" data-action="previous-page" title="前のページ" aria-label="前のページ">${icon('left')}</button><button class="icon-button" type="button" data-action="next-page" title="次のページ" aria-label="次のページ">${icon('right')}</button></div>`;
@@ -137,7 +161,7 @@ function renderList(){
   $('order-list-page').textContent=total?`${number(offset+1)}–${number(Math.min(offset+50,total))} / ${number(total)}件`:'0件';
   $('view').querySelector('[data-action="previous-page"]').disabled=offset===0;
   $('view').querySelector('[data-action="next-page"]').disabled=offset+50>=total;
-  if(progress)updateColumnIndicators();
+  if(progress){renderProgressTabs();updateColumnIndicators();}
 }
 function columnHeading(key,label){
   return `<th scope="col"><div class="progress-column-heading"><span>${label}</span><button type="button" class="column-filter-toggle"
@@ -198,7 +222,7 @@ async function loadColumnChoices(menu){
     if(menu.scope!=='progress')entries=menu.values.filter(value=>columnText(value,term.trim())).map(value=>[value,value]);
     else if(menu.choices)entries=Object.entries(menu.choices).filter(([,label])=>columnText(label,term));
     else{
-      const result=await rpc('orders_list',{p_filters:{facet:menu.key,facet_text:term,hide_cancelled:true,detail_rows:true,progress_only:true}});
+      const result=await rpc('orders_list',{p_filters:{facet:menu.key,facet_text:term,hide_cancelled:true,detail_rows:true,progress_only:true,progress_tab:state.progressTab}});
       entries=result.values.map(value=>[value,value]);
     }
     if(columnMenu!==menu||request!==menu.request||!$('progress-column-menu').matches(':popover-open'))return;
@@ -253,6 +277,7 @@ async function loadList(){
     return;
   }
   if(state.view==='master'){renderMaster();return;}
+  if(state.view==='progress'&&state.progressTab&&!state.boot.progress_tabs?.some(tab=>tab.id===state.progressTab))setProgressTab('');
   const token=++state.load;
   const filters=listFilters();
   const day=tokyoDay();
@@ -1188,6 +1213,73 @@ function showProductClients(id){
     ${clients.map(client=>`<tr><td>${esc(client.code)}</td><td>${esc(client.name)}${client.active?'':'（無効）'}</td></tr>`).join('')}
     </tbody></table></div><div class="dialog-actions">${button('close-action','閉じる','close')}</div>`);
 }
+function progressTabFields(tab){
+  return `<fieldset class="progress-tab-fields" data-progress-tab-id="${esc(tab.id)}">
+    <legend></legend>
+    <div class="progress-tab-fields-header">
+      ${field('タブ名','tab_name',tab.name,'text','maxlength="60" required')}
+      <div class="row">
+        <button type="button" class="icon-button" data-action="move-progress-tab" data-direction="up">↑</button>
+        <button type="button" class="icon-button" data-action="move-progress-tab" data-direction="down">↓</button>
+        ${button('remove-progress-tab','削除','trash','danger')}
+      </div>
+    </div>
+    <div class="progress-tab-categories" role="group" aria-label="表示カテゴリ">
+      ${categoryOptions().map(({id,name})=>`<label class="check"><input type="checkbox" name="tab_category" value="${esc(id)}"
+        ${tab.categories.includes(id)?'checked':''}><span>${esc(name)}</span></label>`).join('')}
+    </div>
+  </fieldset>`;
+}
+
+function updateProgressTabEditor(form){
+  const rows=[...form.querySelectorAll('[data-progress-tab-id]')];
+  rows.forEach((row,index)=>{
+    const label='タブ '+(index+1);
+    row.querySelector('legend').textContent=label;
+    for(const [direction,text,disabled] of [['up','上',index===0],['down','下',index===rows.length-1]]){
+      const control=row.querySelector(`[data-direction="${direction}"]`);
+      control.disabled=disabled;
+      control.setAttribute('aria-label',label+'を'+text+'へ移動');
+    }
+    row.querySelector('[data-action="remove-progress-tab"]').setAttribute('aria-label',label+'を削除');
+  });
+  form.querySelector('[data-empty-tabs]').hidden=rows.length>0;
+}
+
+function openProgressTabEditor(){
+  if(!capabilities().canMaster||!Array.isArray(state.boot.progress_tabs))return;
+  actionDialog('進捗一覧のタブ設定',`<form id="progress-tabs-form" data-revision="${state.boot.progress_tabs_revision}">
+    <p>「全体」には全カテゴリを表示します。作業場タブには複数のカテゴリを選べます。</p>
+    <p class="muted" data-empty-tabs>作業場タブはまだありません。</p>
+    <div id="progress-tab-fields">${state.boot.progress_tabs.map(progressTabFields).join('')}</div>
+    <div class="row">${button('add-progress-tab','タブを追加','plus')}</div>
+    <div class="dialog-actions">${button('close-action','取消','close')}<button class="primary" type="submit">${icon('save')}保存</button></div>
+  </form>`);
+  updateProgressTabEditor($('progress-tabs-form'));
+}
+
+function changeProgressTabEditor(control){
+  const form=control.closest('#progress-tabs-form');
+  if(!form||!capabilities().canMaster)return;
+  const row=control.closest('[data-progress-tab-id]');
+  if(control.dataset.action==='add-progress-tab'){
+    const fields=$('progress-tab-fields');
+    fields.insertAdjacentHTML('beforeend',progressTabFields({id:crypto.randomUUID(),name:'',categories:[]}));
+    fields.lastElementChild.querySelector('input[name="tab_name"]').focus();
+  }else if(control.dataset.action==='remove-progress-tab'){
+    row.remove();
+    form.querySelector('[data-action="add-progress-tab"]').focus();
+  }else if(control.dataset.direction==='up'){
+    row.parentElement.insertBefore(row,row.previousElementSibling);
+  }else if(row.nextElementSibling){
+    row.parentElement.insertBefore(row.nextElementSibling,row);
+  }
+  state.actionDirty=true;
+  updateProgressTabEditor(form);
+  if(control.dataset.action==='move-progress-tab'&&!control.disabled)control.focus();
+  else if(control.dataset.action==='move-progress-tab')row.querySelector('[name="tab_name"]').focus();
+}
+
 function categoryDialog(){
   if(!capabilities().canMaster||!state.boot.categories)return;
   actionDialog('カテゴリ管理',`<form id="category-form">
@@ -1379,7 +1471,7 @@ async function openProgressShipping(){
   await busy($('view'),async()=>{
     const data=await rpc('orders_progress_shipping');
     if(state.view!=='progress')return;
-    actionDialog('出荷集計',`<p>進捗一覧の全件を集計しています。</p>
+    actionDialog('出荷集計',`<p>「全体」タブの全件を集計しています。</p>
       ${dailyShippingReport(data)}
       <div class="dialog-actions">${button('close-action','閉じる','close')}</div>`);
   });
@@ -1455,6 +1547,17 @@ document.addEventListener('click',async event=>{
     showError($('action-dialog').open?'action-error':'order-error',new Error('先に「明細を保存」を押してください。'));
     return;
   }
+  if(action==='select-progress-tab'){
+    const id=control.dataset.id;
+    if(id===state.progressTab)return;
+    setProgressTab(id);
+    state.list={rows:[],total:0};
+    renderList();
+    await loadList();
+    return;
+  }
+  if(action==='edit-progress-tabs'){openProgressTabEditor();return;}
+  if(['add-progress-tab','move-progress-tab','remove-progress-tab'].includes(action)){changeProgressTabEditor(control);return;}
   if(action==='progress-flow-detail'){openProgressFlowDetail();return;}
   if(action==='progress-shipping'){await openProgressShipping();return;}
   if(action==='dismiss-notice'){notice('');return;}
@@ -1805,6 +1908,26 @@ document.addEventListener('submit',async event=>{
       state.actionDirty=false;
       $('action-dialog').close();
       await applyDetail(data,'準備済み数量を反映しました。');
+    },'action-error');
+    return;
+  }
+  if(form.id==='progress-tabs-form'){
+    const tabs=[...form.querySelectorAll('[data-progress-tab-id]')].map(row=>({
+      id:row.dataset.progressTabId,name:row.querySelector('[name="tab_name"]').value.trim(),
+      categories:[...row.querySelectorAll('[name="tab_category"]:checked')].map(input=>input.value)
+    }));
+    const missing=tabs.findIndex(tab=>!tab.categories.length);
+    if(missing>=0){showError('action-error',new Error('タブ '+(missing+1)+' に表示するカテゴリを選択してください。'));return;}
+    await busy($('action-dialog'),async()=>{
+      const previous=state.boot.progress_tabs.find(tab=>tab.id===state.progressTab);
+      state.boot=await rpc('orders_save_progress_tabs',{p_revision:Number(form.dataset.revision),p_tabs:tabs});
+      state.version=state.boot.version;
+      const current=state.boot.progress_tabs.find(tab=>tab.id===state.progressTab);
+      if(previous&&JSON.stringify(previous.categories)!==JSON.stringify(current?.categories))setProgressTab(current?.id??'');
+      state.actionDirty=false;
+      $('action-dialog').close();
+      await loadList();
+      notice('タブ設定を保存しました。');
     },'action-error');
     return;
   }

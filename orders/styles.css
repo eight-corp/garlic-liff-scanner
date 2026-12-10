@@ -167,6 +167,20 @@ img[data-rotation="270"] { rotate: 270deg; }
 .dispatch-conversion { min-width: 0; border: 1px solid var(--line); border-radius: 4px; }
 .dispatch-conversion p { margin: 0 0 8px; }
 
+.progress-tabs { display: flex; gap: 5px; overflow-x: auto; margin-bottom: 10px; padding: 2px 2px 4px; }
+.progress-tabs button { flex: none; max-width: min(330px,90%); min-height: 40px; overflow-wrap: anywhere; padding: 6px 14px; border: 1px solid var(--line); border-radius: 5px; background: #fff; color: #385246; }
+.progress-tabs button[aria-pressed="true"] { background: var(--green); border-color: var(--green); color: #fff; font-weight: 700; }
+.progress-tabs button:focus-visible { outline-offset: -3px; }
+#progress-tabs-form { display: grid; gap: 12px; }
+#progress-tab-fields { display: grid; gap: 12px; }
+.progress-tab-fields { min-width: 0; margin: 0; padding: 10px; border: 1px solid var(--line); border-radius: 5px; }
+.progress-tab-fields legend { padding-inline: 5px; font-weight: 700; }
+.progress-tab-fields-header { display: flex; align-items: end; gap: 8px; flex-wrap: wrap; }
+.progress-tab-fields-header > label { flex: 1 1 185px; }
+.progress-tab-categories { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 6px; }
+.progress-tab-categories label.check { white-space: normal; min-height: 34px; max-width: 100%; }
+.progress-tab-categories label span { min-width: 0; overflow-wrap: anywhere; }
+.progress-tab-categories input { flex: none; }
 .progress-flow { overflow-x: auto; max-width: 100%; margin-bottom: 10px; border: 1px solid var(--line); border-radius: 5px; background: #fff; }
 .progress-flow-trigger { display: block; min-width: 100%; width: max-content; min-height: 0; padding: 5px 10px; border: 0; background: transparent; color: inherit; cursor: pointer; text-align: start; }
 .progress-flow-trigger:hover { background: #f3f7f4; }

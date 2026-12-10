@@ -1238,6 +1238,38 @@ try {
         assert.equal(restoredItem.shipped_quantity,0);
         assert.equal(restored.shipments[0].void_reason,'出荷を差し戻す');
         await assertDeviceLayouts(sales,admin,testClient,testProduct);
+
+        await admin.getByRole('button',{name:'進捗一覧',exact:true}).click();
+        await admin.getByRole('button',{name:'タブ設定',exact:true}).click();
+        const settings=admin.getByRole('dialog',{name:'進捗一覧のタブ設定'});
+        const addTab=settings.getByRole('button',{name:'タブを追加',exact:true});
+        await addTab.click();
+        const rows=settings.locator('[data-progress-tab-id]');
+        await rows.nth(0).getByLabel('タブ名').fill('黒にんにく作業場');
+        await rows.nth(0).getByRole('checkbox',{name:'黒にんにく',exact:true}).check();
+        await addTab.click();
+        await rows.nth(1).getByLabel('タブ名').fill('共用作業場');
+        await rows.nth(1).getByRole('checkbox',{name:'黒にんにく',exact:true}).check();
+        await rows.nth(1).getByRole('checkbox',{name:'乾燥にんにく',exact:true}).check();
+        await settings.getByRole('button',{name:'タブ 2を上へ移動'}).click();
+        await settings.getByRole('button',{name:'保存',exact:true}).click();
+        await admin.locator('#notice').getByText('タブ設定を保存しました。').waitFor();
+
+        await sales.reload();
+        const tabs=sales.getByRole('group',{name:'進捗一覧のタブ'});
+        await tabs.waitFor();
+        assert.deepEqual(await tabs.getByRole('button').allTextContents(),['全体','共用作業場','黒にんにく作業場']);
+        assert.equal(await sales.getByRole('button',{name:'タブ設定',exact:true}).count(),0);
+        await tabs.getByRole('button',{name:'黒にんにく作業場',exact:true}).click();
+        await sameOrderRows.first().waitFor();
+        assert.equal(await sameOrderRows.count(),1);
+        assert.match(await sameOrderRows.first().innerText(),new RegExp(testProduct));
+        await tabs.getByRole('button',{name:'共用作業場',exact:true}).click();
+        await sameOrderRows.nth(1).waitFor();
+        await admin.getByRole('button',{name:'タブ設定',exact:true}).click();
+        await settings.getByRole('button',{name:'タブ 2を削除'}).click();
+        await settings.getByRole('button',{name:'保存',exact:true}).click();
+        await admin.getByRole('group',{name:'進捗一覧のタブ'}).getByRole('button',{name:'黒にんにく作業場',exact:true}).waitFor({state:'hidden'});
         const amendedOrderId=crypto.randomUUID(),amendedItemId=crypto.randomUUID();
         let amended=await rpc('sales','orders_save',{p_order_id:amendedOrderId,p_revision:0,
           p_header:{...s.header,requested_ship_date:'2099-12-20'},

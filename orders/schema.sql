@@ -34,6 +34,16 @@ insert into public.orders_categories(id,name) values
   ('dry','乾燥にんにく'),('black','黒にんにく'),('processed','にんにく加工品'),('rice','米'),('unclassified','未分類')
 on conflict(id) do nothing;
 
+-- Shared workshop tabs for the progress list
+create table if not exists orders_private.progress_settings (
+  singleton boolean primary key check(singleton),
+  tabs jsonb not null default '[]' check(jsonb_typeof(tabs)='array'),
+  revision integer not null default 0
+);
+alter table orders_private.progress_settings enable row level security;
+revoke all on orders_private.progress_settings from public,anon,authenticated;
+insert into orders_private.progress_settings(singleton) values(true) on conflict do nothing;
+
 create table if not exists public.orders_products (
   id uuid primary key default gen_random_uuid(), code text not null unique, name text not null,
   specification text not null default '', department text not null,
@@ -374,6 +384,8 @@ begin
       'product_packing',coalesce((select jsonb_object_agg(cp.product_id,cp.packing) from public.orders_client_products cp where cp.client_id=c.id and cp.packing is not null),'{}'),
       'deliveries',jsonb_build_array(orders_private.client_destination(c.id))||coalesce((select jsonb_agg(to_jsonb(d) order by d.position,d.id) from public.orders_client_deliveries d where d.client_id=c.id and d.id<>c.id),'[]')) order by length(c.code),c.code) from public.orders_clients c),'[]'),
     'categories',(select jsonb_agg(jsonb_build_object('id',id,'name',name,'revision',revision) order by position) from public.orders_categories),
+    'progress_tabs',(select tabs from orders_private.progress_settings where singleton),
+    'progress_tabs_revision',(select revision from orders_private.progress_settings where singleton),
     'product_units',coalesce((select jsonb_agg(jsonb_build_object('id',id,'name',name,'revision',revision) order by position) from public.orders_product_units),'[]'::jsonb),
     'products',coalesce((select jsonb_agg(to_jsonb(p)||jsonb_build_object(
       'import_key',photo.import_key,'has_photo',photo.image_data is not null,'photo_digest',md5(photo.image_data),
@@ -389,6 +401,7 @@ begin
     'version',(select count(*)::text||':'||coalesce(max(event_no),0)::text from public.orders_events)
       ||':'||coalesce((select max(archived_at)::text from public.orders_products),'')
       ||':'||(select coalesce(sum(revision),0)::text from public.orders_categories)
+      ||':'||(select revision::text from orders_private.progress_settings where singleton)
       ||':'||(select coalesce(sum(revision),0)::text from public.orders_product_units)
       ||':'||(select coalesce(sum(revision),0)::text from public.orders_clients)
       ||':'||(select coalesce(sum(revision),0)::text from public.orders_products));
@@ -400,12 +413,49 @@ begin
   return jsonb_build_object('version',(select count(*)::text||':'||coalesce(max(event_no),0)::text from public.orders_events)
     ||':'||coalesce((select max(archived_at)::text from public.orders_products),'')
       ||':'||(select coalesce(sum(revision),0)::text from public.orders_categories)
+      ||':'||(select revision::text from orders_private.progress_settings where singleton)
       ||':'||(select coalesce(sum(revision),0)::text from public.orders_product_units)
       ||':'||(select coalesce(sum(revision),0)::text from public.orders_clients)
       ||':'||(select coalesce(sum(revision),0)::text from public.orders_products),
     'canOperate',public.business_can('black_garlic_shipping','operator'),'canApprove',orders_private.can_approve(),
     'canMaster',public.business_can('black_garlic_shipping','admin'));
 end; $$;
+create or replace function public.orders_save_progress_tabs(p_worker_id text,p_revision integer,p_tabs jsonb)
+returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $progress_tabs$
+declare v_tabs jsonb;
+begin
+  perform orders_private.require_user(p_worker_id,'admin');
+  if jsonb_typeof(p_tabs) is distinct from 'array' then raise exception 'タブの設定を確認してください。'; end if;
+  if exists(select 1 from jsonb_array_elements(p_tabs) t(tab)
+    where jsonb_typeof(tab->'id') is distinct from 'string'
+      or not (tab->>'id' ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$')
+      or jsonb_typeof(tab->'name') is distinct from 'string'
+      or char_length(btrim(tab->>'name')) not between 1 and 60
+      or btrim(tab->>'name')='全体'
+      or jsonb_typeof(tab->'categories') is distinct from 'array') then
+    raise exception 'タブには「全体」以外の名前（60文字以内）を入力してください。';
+  end if;
+  if exists(select 1 from jsonb_array_elements(p_tabs) t(tab)
+    group by tab->>'id' having count(*)>1)
+    or exists(select 1 from jsonb_array_elements(p_tabs) t(tab)
+      group by btrim(tab->>'name') having count(*)>1) then
+    raise exception 'タブごとに違う名前を入力してください。';
+  end if;
+  if exists(select 1 from jsonb_array_elements(p_tabs) t(tab) where jsonb_array_length(tab->'categories')=0)
+    or exists(select 1 from jsonb_array_elements(p_tabs) t(tab)
+      cross join lateral jsonb_array_elements_text(tab->'categories') d(category)
+      where not exists(select 1 from public.orders_categories c where c.id=d.category)) then
+    raise exception '各タブに表示するカテゴリを選択してください。';
+  end if;
+  select coalesce(jsonb_agg(jsonb_build_object('id',tab->>'id','name',btrim(tab->>'name'),'categories',tab->'categories')
+    order by position),'[]') into v_tabs from jsonb_array_elements(p_tabs) with ordinality t(tab,position);
+  update orders_private.progress_settings set tabs=v_tabs,revision=revision+1 where singleton and revision=p_revision;
+  if not found then raise exception '別の担当者がタブ設定を更新しました。進捗一覧を再読み込みしてから編集してください。' using errcode='40001'; end if;
+  return public.orders_bootstrap(p_worker_id);
+end; $progress_tabs$;
+revoke all on function public.orders_save_progress_tabs(text,integer,jsonb) from public,anon,authenticated;
+grant execute on function public.orders_save_progress_tabs(text,integer,jsonb) to anon,authenticated;
+
 create or replace function public.orders_save_categories(p_worker_id text,p_changes jsonb,p_category_order jsonb)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $category_save$
 declare v_change jsonb; v_id text; v_name text;
@@ -569,19 +619,28 @@ declare v_result jsonb; v_offset integer:=greatest(0,coalesce((p_filters->>'offs
   v_hide_cancelled boolean:=(p_filters->>'hide_cancelled') is not distinct from 'true';
   v_progress_only boolean:=(p_filters->>'progress_only') is not distinct from 'true';
   v_day_start timestamptz:=date_trunc('day',now(),'Asia/Tokyo');
+  v_categories jsonb;
   v_columns jsonb:=case when jsonb_typeof(p_filters->'columns')='object' then p_filters->'columns' else '{}' end;
   v_facet text:=nullif(p_filters->>'facet','');
   v_term text:=lower(normalize(btrim(left(coalesce(p_filters->>'facet_text',''),160)),NFKC));
 begin
   perform orders_private.require_user(p_worker_id);
+  if v_progress_only and v_detail_rows and nullif(p_filters->>'progress_tab','') is not null then
+    select tab->'categories' into v_categories from orders_private.progress_settings s
+    cross join lateral jsonb_array_elements(s.tabs) t(tab)
+    where s.singleton and tab->>'id'=p_filters->>'progress_tab';
+    v_categories:=coalesce(v_categories,'[]');
+  end if;
   if v_facet in ('product_name','order_quantity','packed_quantity','unprepared_quantity','ready_quantity','shipped_quantity') then
     select jsonb_build_object('values',coalesce(jsonb_agg(candidate order by candidate),'[]')) into v_result
       from (select distinct v.candidate from public.orders_items i
         join public.orders_orders o on o.id=i.order_id
+        left join public.orders_products p on v_categories is not null and p.id=i.product_id
         left join orders_private.item_summary line on v_progress_only and o.status='confirmed' and line.id=i.id
         cross join lateral (select orders_private.progress_line_value(i,v_facet) candidate) v
         where position(v_term in lower(normalize(v.candidate,NFKC)))>0
           and (not v_hide_cancelled or o.status<>'cancelled')
+          and (v_categories is null or v_categories ? p.department)
           and (not v_progress_only or orders_private.progress_line_visible(line,v_day_start))
         order by v.candidate limit 121) choices;
     return v_result;
@@ -589,14 +648,17 @@ begin
     select jsonb_build_object('values',coalesce(jsonb_agg(candidate order by candidate),'[]')) into v_result
       from (select distinct v.candidate
         from orders_private.order_summary o
-        left join orders_private.item_summary line
-          on v_detail_rows and (v_progress_only or v_facet='progress') and o.status='confirmed' and line.order_id=o.id
+        left join public.orders_items i on v_detail_rows and i.order_id=o.id
+          and (v_categories is not null or ((v_progress_only or v_facet='progress') and o.status='confirmed'))
+        left join orders_private.item_summary line on o.status='confirmed' and line.id=i.id
+        left join public.orders_products p on v_categories is not null and p.id=i.product_id
         cross join lateral unnest(case
-          when v_facet='department' then o.departments
+          when v_facet='department' then (case when v_categories is null then o.departments else array[p.department] end)
           when v_facet='progress' then array[coalesce(line.line_progress,o.progress)]
           else array[orders_private.progress_column_value(o,v_facet)] end) v(candidate)
         where position(v_term in lower(normalize(v.candidate,NFKC)))>0
           and (not v_hide_cancelled or o.status<>'cancelled')
+          and (v_categories is null or v_categories ? p.department)
           and (not v_progress_only or orders_private.progress_line_visible(line,v_day_start))
         order by v.candidate limit 121) choices;
     return v_result;
@@ -607,11 +669,13 @@ begin
       orders_private.progress_line_value(i,'packed_quantity') packed_quantity
     from orders_private.order_summary o
     left join public.orders_items i on v_detail_rows and i.order_id=o.id
+    left join public.orders_products p on v_categories is not null and p.id=i.product_id
     left join orders_private.item_summary item on item.id=i.id and o.status='confirmed'
     cross join lateral (values (coalesce(item.line_progress,o.progress))) row_state(progress)
     where
       (coalesce(p_filters->>'department','')='' or (p_filters->>'department')=any(o.departments))
       and (not v_hide_cancelled or o.status<>'cancelled')
+      and (v_categories is null or v_categories ? p.department)
       and (not v_progress_only or orders_private.progress_line_visible(item,v_day_start))
       and (coalesce(p_filters->>'status','')='' or row_state.progress=p_filters->>'status')
       and (coalesce(p_filters->>'mine','false')<>'true' or o.created_by=p_worker_id)
