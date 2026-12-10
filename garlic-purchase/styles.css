@@ -190,12 +190,14 @@ dialog::backdrop { background: #10291878; }
 .preview-empty:hover:not(:disabled), .preview-empty[aria-expanded="true"], .preview-slot.drop-target {
   box-shadow: 0 0 0 3px var(--accent);
 }
-.preview-slot.drag-source { z-index: 1; }
-.preview-slot.drag-source > .drag-follower {
+.card-label.drag-follower {
+  position: fixed;
+  z-index: 3;
   opacity: .65;
-  transform: translate(var(--drag-x), var(--drag-y));
+  pointer-events: none;
+  transform-origin: top left;
 }
-.preview-slot.drag-source:not(.drag-copy-source) > .card-label:not(.drag-follower),
+.preview-slot.drag-source:not(.drag-copy-source) > .card-label,
 .preview-slot.drag-copy-target > .card-label:not(.drag-copy),
 .preview-slot.drag-copy-target > .preview-empty { visibility: hidden; }
 .preview-slot.drag-source .preview-card { cursor: grabbing; }
@@ -247,7 +249,7 @@ dialog::backdrop { background: #10291878; }
 @page { size: A4 landscape; margin: 0; }
 @media print {
   html, body { background: white; }
-  .site-header, main, dialog { display: none !important; }
+  .site-header, main, dialog, .drag-follower { display: none !important; }
   #print-output { position: static; visibility: visible; }
   .sheet { height: 594pt; margin: 0; break-after: page; break-inside: avoid; }
   .sheet:last-child { break-after: auto; }
