@@ -114,3 +114,7 @@ https://eight-corp.github.io/garlic-liff-scanner/supabase/
 `secret`、`service_role`、DB password はここに書かないでください。
 
 公開キーでは直接テーブルを書き込めないようにし、登録・入庫・出庫・移動はRPC経由で実行します。
+
+## 生産者マスタの共用
+
+にんにく仕入管理のスキーマを準備し、`share-garlic-producer-master.sql` と `disable-producer-excel-import.sql` をこの順に実行します。生産者は各管理画面から登録・編集します。

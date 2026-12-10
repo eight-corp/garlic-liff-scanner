@@ -1971,30 +1971,6 @@
         </div>
       </details>
       <details class="master-section">
-        <summary>業者マスタ（Excel同期）</summary>
-        <div class="master-body">
-          <div class="form-grid">
-            <label>ExcelファイルID/URL
-              <input id="producerSourcePath" type="text" autocomplete="off">
-            </label>
-            <label>シート名
-              <input id="producerSheetName" type="text" autocomplete="off">
-            </label>
-            <label>更新間隔（時間）
-              <input id="producerSyncIntervalHours" type="number" min="1" step="1" autocomplete="off">
-            </label>
-            <label>即時反映URL
-              <input id="producerSyncWebAppUrl" type="url" autocomplete="off" placeholder="Apps Script WebアプリURL">
-            </label>
-          </div>
-          <div id="producerSourceStatus" class="notice setting-status"></div>
-          <div class="action-row">
-            <button type="button" id="saveProducerSettingsBtn">保存</button>
-            <button type="button" id="syncProducersNowBtn" class="secondary">即時反映</button>
-          </div>
-        </div>
-      </details>
-      <details class="master-section">
         <summary>操作履歴</summary>
         <div class="master-body">
           <div class="table-wrap">
@@ -2032,12 +2008,6 @@
       else if (!canAdmin && state.tab==='master')setTab('inventory');
     }
     const APP_HOME_URL = location.origin + location.pathname;
-    const DEFAULT_PRODUCER_IMPORT_SOURCE = {
-      path: 'https://drive.google.com/file/d/1ldXwvEHjKce0py91zJA4_T_AOSvrsWKg/view?usp=drive_link',
-      sheetName: '仕入先一覧表',
-      syncIntervalHours: 1,
-      syncWebAppUrl: ''
-    };
     const state = {
       data: null,
       workers: [],
@@ -2290,8 +2260,6 @@
       $('saveLocationsBtn').addEventListener('click', () => withBusy('saveLocationsBtn', '保存中...', saveLocations));
       $('addWorkerBtn').addEventListener('click', addWorkerRow);
       $('saveWorkersBtn').addEventListener('click', () => withBusy('saveWorkersBtn', '保存中...', saveWorkers));
-      $('saveProducerSettingsBtn').addEventListener('click', () => withBusy('saveProducerSettingsBtn', '保存中...', saveProducerSettings));
-      $('syncProducersNowBtn').addEventListener('click', () => withBusy('syncProducersNowBtn', '反映中...', syncProducersNow));
     }
 
     function bindMasterScrollAssist() {
@@ -4327,7 +4295,6 @@
       renderStandardRows();
       renderCoolerRows();
       renderWorkerRows();
-      renderProducerSettings();
       renderHistoryRows();
       renderMasterGrid();
     }
@@ -4558,60 +4525,6 @@
       await saveRows('saveWorkers', 'workerRows');
     }
 
-    function renderProducerSettings() {
-      const sync = (state.data && state.data.master && state.data.master.producerSync) || DEFAULT_PRODUCER_IMPORT_SOURCE;
-      $('producerSourcePath').value = sync.path || '';
-      $('producerSheetName').value = sync.sheetName || DEFAULT_PRODUCER_IMPORT_SOURCE.sheetName;
-      $('producerSyncIntervalHours').value = Math.max(1, Number(sync.syncIntervalHours || 1));
-      $('producerSyncWebAppUrl').value = sync.syncWebAppUrl || '';
-      const countText = [
-        sync.dCount ? `D列 ${sync.dCount}件${sync.dMaxNo ? ` 最大${padNumber(sync.dMaxNo, 2)}番` : ''}` : ''
-      ]
-        .filter(Boolean)
-        .join(' / ');
-      const checkedText = sync.lastCheckedAt ? `最終確認 ${formatDateTimeText(sync.lastCheckedAt)}` : '最終確認 未実行';
-      const updatedText = sync.lastSyncedAt ? `最終取込 ${formatDateTimeText(sync.lastSyncedAt)}` : '未取込';
-      const fileText = sync.fileUpdatedAt ? `Excel更新 ${formatDateTimeText(sync.fileUpdatedAt)}` : 'Excel更新 未確認';
-      const intervalText = `${Math.max(1, Number(sync.syncIntervalHours || 1))}時間ごと`;
-      $('producerSourceStatus').textContent = countText
-        ? `${checkedText} / ${updatedText} / ${fileText} / ${intervalText} / ${countText}`
-        : `${checkedText} / ${updatedText} / ${fileText} / ${intervalText}`;
-    }
-
-    async function saveProducerSettings() {
-      try {
-        const path = $('producerSourcePath').value.trim();
-        const sheetName = $('producerSheetName').value.trim() || DEFAULT_PRODUCER_IMPORT_SOURCE.sheetName;
-        const syncIntervalHours = Math.max(1, Math.floor(Number($('producerSyncIntervalHours').value || 1)));
-        const syncWebAppUrl = $('producerSyncWebAppUrl').value.trim();
-        if (!path) throw new Error('ExcelファイルIDまたはURLを入力してください。');
-        const res = await api('saveProducerSettings', {
-          path,
-          sheetName,
-          syncIntervalHours,
-          syncWebAppUrl,
-          sourceName: 'Excel',
-          updatedAt: new Date().toISOString()
-        });
-        applyDataResponse(res);
-      } catch (error) {
-        showToast(error.message, true);
-      }
-    }
-
-    async function syncProducersNow() {
-      const syncWebAppUrl = $('producerSyncWebAppUrl').value.trim()
-        || (state.data && state.data.master && state.data.master.producerSync && state.data.master.producerSync.syncWebAppUrl)
-        || '';
-      if (!syncWebAppUrl) throw new Error('即時反映URLを入力して保存してください。');
-      const url = new URL(syncWebAppUrl);
-      url.searchParams.set('action', 'sync');
-      url.searchParams.set('force', '1');
-      await fetch(url.toString(), { method: 'GET', mode: 'no-cors', cache: 'no-store' });
-      showToast('生産者マスタ同期を開始しました。しばらくしてから再読み込みします。');
-      setTimeout(() => refreshAll().catch(error => showToast(error.message, true)), 12000);
-    }
-
     function renderHistoryRows() {
       if (!state.data.histories || !state.data.histories.length) {
         $('historyRows').innerHTML = '<tr><td colspan="6" class="muted">操作履歴は画面表示を高速化するため読み込んでいません。</td></tr>';
@@ -4659,7 +4572,7 @@
       if (commonMode && !['getWorkers','ping'].includes(method)) {
         commonSession=await BusinessAuth.session();
         if(!commonAllows('viewer')){logout('利用権限がないかセッションの有効期限が切れました。');throw new Error('再ログインしてください。');}
-        const minimum=['saveProducerSettings','saveStandards','saveCoolers','saveLocationGrid','saveWorkers'].includes(method)?'admin':method==='getAppData'?'viewer':'operator';
+        const minimum=['saveStandards','saveCoolers','saveLocationGrid','saveWorkers'].includes(method)?'admin':method==='getAppData'?'viewer':'operator';
         if(method==='saveWorkers')throw new Error('ユーザーはユーザー管理で設定してください。');
         if(!commonAllows(minimum))throw new Error('この操作の権限がありません。');
         applyCommonRole();
@@ -4718,12 +4631,6 @@
             p_pallet_no: payload.palletNo,
             p_location_id: payload.locationId,
             p_memo: payload.memo || ''
-          });
-        case 'saveProducerSettings':
-          return writeAndRefresh('save_app_setting', {
-            p_worker_id: state.workerId,
-            p_setting_key: 'producer_import_source',
-            p_setting_value: payload
           });
         case 'saveStandards':
           return writeAndRefresh('save_standards', {
@@ -4812,8 +4719,7 @@
           coolers: coolers.map(mapCooler),
           locations: locations.map(mapLocation),
           producers: producers.map(mapProducer),
-          settings,
-          producerSync: producerSyncFromSettings(settings.producer_import_source)
+          settings
         },
         pallets: pallets.map(pallet => mapPallet(pallet, locationNames)),
         details: details.map(mapDetail),
@@ -4850,23 +4756,6 @@
 
     function settingsByKey(rows = []) {
       return Object.fromEntries(rows.map(row => [row.setting_key, row.setting_value || {}]));
-    }
-
-    function producerSyncFromSettings(setting = {}) {
-      return Object.assign({
-        sourceName: 'Excel',
-        path: DEFAULT_PRODUCER_IMPORT_SOURCE.path,
-        sheetName: DEFAULT_PRODUCER_IMPORT_SOURCE.sheetName,
-        lastCheckedAt: '',
-        lastSyncedAt: '',
-        fileUpdatedAt: '',
-        syncIntervalHours: DEFAULT_PRODUCER_IMPORT_SOURCE.syncIntervalHours,
-        syncWebAppUrl: DEFAULT_PRODUCER_IMPORT_SOURCE.syncWebAppUrl,
-        aCount: 0,
-        dCount: 0,
-        aMaxNo: 0,
-        dMaxNo: 0
-      }, setting || {});
     }
 
     function mapWorker(row) {
