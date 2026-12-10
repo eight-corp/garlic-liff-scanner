@@ -577,29 +577,34 @@ function editableProgressItem(id){
 }
 const preparationError='準備済み数量は未出荷の残数以内で入力してください。ケース数は小数第3位まで、バラは整数です。';
 function linePreparation(item,form){
-  let status=form.elements.status.value;
-  const rem=remaining(item),loose=remainingLoose(item);
-  let prepared_cases=status==='ready'?rem:0;
-  let prepared_loose=status==='ready'?loose:0;
-  if(status==='working'){
-    const casesText=form.elements.prepared_cases.value.normalize('NFKC').trim();
-    const looseText=form.elements.prepared_loose.value.normalize('NFKC').trim();
-    prepared_cases=Number(casesText);
-    prepared_loose=Number(looseText);
-    if(!/^(?:\d+(?:\.\d{1,3})?)?$/.test(casesText)||!/^\d*$/.test(looseText)||prepared_cases>rem||prepared_loose>loose)return null;
-    if(prepared_cases===rem&&prepared_loose===loose)status='ready';
-  }
+  if(form.elements.status.value==='unstarted')return {status:'unstarted',prepared_cases:0,prepared_loose:0};
+  const casesText=form.elements.prepared_cases.value.normalize('NFKC').trim();
+  const looseText=form.elements.prepared_loose.value.normalize('NFKC').trim();
+  const prepared_cases=Number(casesText),prepared_loose=Number(looseText);
+  const cases=remaining(item),loose=remainingLoose(item);
+  if(!/^(?:\d+(?:\.\d{1,3})?)?$/.test(casesText)||!/^\d*$/.test(looseText)||prepared_cases>cases||prepared_loose>loose)return null;
+  const status=prepared_cases===cases&&prepared_loose===loose?'ready':'working';
   return {status,prepared_cases,prepared_loose};
 }
 function updateShipmentTotal(form){
   const {quantity,loose_quantity}=form.elements;
   form.querySelector('[data-ship-total]').textContent=shipmentTotal(quantity.value,Number(form.dataset.shipPackSize),loose_quantity.value);
 }
-function updateLineShipment(item,form){
-  const selection=form.elements.status.value;
-  form.querySelector('[data-prepared-fields]').hidden=selection!=='working';
+function updateLinePreparation(item,form,statusSelected=false){
+  const {status,prepared_cases,prepared_loose}=form.elements;
+  if(statusSelected&&status.value==='ready'){
+    prepared_cases.value=remaining(item);
+    prepared_loose.value=remainingLoose(item);
+  }else if(statusSelected&&status.value==='working'&&linePreparation(item,form)?.status==='ready'){
+    prepared_cases.value='0';
+    prepared_loose.value='0';
+  }
+  form.querySelector('[data-prepared-fields]').hidden=status.value==='unstarted';
   const prep=linePreparation(item,form);
-  if(prep)$('line-progress-state').innerHTML=badge(itemProgress(item,prep));
+  if(prep){
+    status.value=prep.status;
+    $('line-progress-state').innerHTML=badge(itemProgress(item,prep));
+  }
 }
 function openLineProgress(id,focusShipment=false){
   if(!capabilities().canOperate||state.detail?.header.status!=='confirmed'||$('order-dialog').getAttribute('aria-busy')==='true')return;
@@ -623,23 +628,20 @@ function openLineProgress(id,focusShipment=false){
   const choices=Object.entries(workStatuses).map(([id,name])=>({id,name}));
   const draft=state.progressDrafts.get(id);
   const status=draft?.status??item.work_status;
-  // A completed preparation uses the remaining order quantity, not the manual working amounts.
-  const workingCases=status==='ready'?0:(draft?.prepared_cases??readyCases(item));
-  const workingLoose=status==='ready'?0:(draft?.prepared_loose??readyLoose(item));
   actionDialog('進捗を変更',`${heading}<form id="line-progress-form" data-id="${esc(id)}">
     <label>進捗<select name="status" aria-label="進捗" autofocus>${choices.map(choice=>
       `<option value="${choice.id}" ${choice.id===status?'selected':''}>${choice.name}</option>`).join('')}</select></label>
-    <div data-prepared-fields ${status==='working'?'':'hidden'}>
+    <div data-prepared-fields ${status==='unstarted'?'hidden':''}>
       <div class="form-grid">
-        ${field('準備済みケース数','prepared_cases',workingCases,'text','inputmode="decimal"')}
-        ${field('準備済みバラ個数','prepared_loose',workingLoose,'text','inputmode="numeric"')}
+        ${field('準備済みケース数','prepared_cases',draft?.prepared_cases??readyCases(item),'text','inputmode="decimal"')}
+        ${field('準備済みバラ個数','prepared_loose',draft?.prepared_loose??readyLoose(item),'text','inputmode="numeric"')}
       </div>
       <p class="muted">未出荷の残数 ${caseAndLoose(remaining(item),remainingLoose(item))}</p>
     </div>
-    <div class="dialog-actions">${canShipItem(item)?button('reopen-line-preparation','準備を差し戻す','reset','secondary left'):''}${button('close-action','閉じる','close')}<button type="submit" class="primary">反映</button></div>
+    <div class="dialog-actions">${button('close-action','閉じる','close')}<button type="submit" class="primary">反映</button></div>
   </form>
   ${historySection}`);
-  updateLineShipment(item,$('line-progress-form'));
+  updateLinePreparation(item,$('line-progress-form'));
 }
 async function saveLineProgress(){
   if(!state.dirty||!capabilities().canOperate||state.detail?.header.status!=='confirmed')return;
@@ -1579,17 +1581,6 @@ document.addEventListener('click',async event=>{
     return;
   }
   if(action==='edit-line-progress'){openLineProgress(control.dataset.id,control.hasAttribute('data-focus-shipment'));return;}
-  if(action==='reopen-line-preparation'){
-    const form=control.form,item=editableProgressItem(form.dataset.id);
-    if(!item)return;
-    form.elements.status.value='working';
-    form.elements.prepared_cases.value='0';
-    form.elements.prepared_loose.value='0';
-    state.actionDirty=true;
-    updateLineShipment(item,form);
-    form.elements.prepared_cases.focus();
-    return;
-  }
   if(action==='save-line-progress'){await saveLineProgress();return;}
   if(state.dirty&&['void-shipment','cancel-order'].includes(action)){
     showError($('action-dialog').open?'action-error':'order-error',new Error('先に「明細を保存」を押してください。'));
@@ -1797,7 +1788,7 @@ document.addEventListener('input',event=>{
   const progressForm=event.target.closest('#line-progress-form');
   if(progressForm){
     const item=editableProgressItem(progressForm.dataset.id);
-    if(item)updateLineShipment(item,progressForm);
+    if(item)updateLinePreparation(item,progressForm,event.target.name==='status');
     return;
   }
   if(event.target.closest('#detail-header')&&event.target.matches('input[type=date]')){markDetailChanges();return;}
