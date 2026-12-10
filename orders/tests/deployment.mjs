@@ -313,7 +313,17 @@ notify pgrst,'reload schema';
 commit;`;
 }
 
+export function clientNotesDeploymentSql(){
+  const schema=readSchema();
+  return `begin;
+set local lock_timeout='5s';
+${schemaSection(schema,'alter table public.orders_clients add column if not exists notes','create table if not exists public.orders_client_products')}
+${schemaSection(schema,'create or replace function orders_private.save_master(','create or replace function orders_private.decode_product_photo')}
+notify pgrst,'reload schema';
+commit;`;
+}
+
 if(process.argv[2]){
-  const generate={amendHeader:ordersAmendHeaderDeploymentSql,progressCompact:progressCompactDeploymentSql,progressTabs:progressTabsDeploymentSql,progressRollover:progressRolloverDeploymentSql,statusLabels:orderStatusLabelsDeploymentSql,categoryOrder:categoryOrderDeploymentSql,saveAndShip:saveAndShipDeploymentSql,lineStatus:lineStatusDeploymentSql,progressDates:progressDatesDeploymentSql,batchProgress:batchProgressDeploymentSql,progressQuantities:progressQuantitiesDeploymentSql,shipmentReadiness:shipmentReadinessDeploymentSql,dailyShippingStatus:()=>dailyShippingDeploymentSql({reportOnly:true}),dailyShipping:dailyShippingDeploymentSql,packingMethods:packingMethodsDeploymentSql,categoryMaster:categoryMasterDeploymentSql,office:officeDeploymentSql,progress:progressFiltersDeploymentSql,categories:lineCategoriesDeploymentSql,sorting:progressSortingDeploymentSql,shippedTotal:shippedTotalDeploymentSql,inputTabs:()=>deploymentSql({orderSaveOnly:true}),productCategory:()=>deploymentSql({orderSaveOnly:true,includeProductMaster:true}),orderWorkflow:()=>deploymentSql({orderWorkflow:true}),caseCounts:()=>deploymentSql({caseCounts:true}),photoRotation:()=>deploymentSql({photoRotation:true})}[process.argv[3]]||deploymentSql;
+  const generate={clientNotes:clientNotesDeploymentSql,amendHeader:ordersAmendHeaderDeploymentSql,progressCompact:progressCompactDeploymentSql,progressTabs:progressTabsDeploymentSql,progressRollover:progressRolloverDeploymentSql,statusLabels:orderStatusLabelsDeploymentSql,categoryOrder:categoryOrderDeploymentSql,saveAndShip:saveAndShipDeploymentSql,lineStatus:lineStatusDeploymentSql,progressDates:progressDatesDeploymentSql,batchProgress:batchProgressDeploymentSql,progressQuantities:progressQuantitiesDeploymentSql,shipmentReadiness:shipmentReadinessDeploymentSql,dailyShippingStatus:()=>dailyShippingDeploymentSql({reportOnly:true}),dailyShipping:dailyShippingDeploymentSql,packingMethods:packingMethodsDeploymentSql,categoryMaster:categoryMasterDeploymentSql,office:officeDeploymentSql,progress:progressFiltersDeploymentSql,categories:lineCategoriesDeploymentSql,sorting:progressSortingDeploymentSql,shippedTotal:shippedTotalDeploymentSql,inputTabs:()=>deploymentSql({orderSaveOnly:true}),productCategory:()=>deploymentSql({orderSaveOnly:true,includeProductMaster:true}),orderWorkflow:()=>deploymentSql({orderWorkflow:true}),caseCounts:()=>deploymentSql({caseCounts:true}),photoRotation:()=>deploymentSql({photoRotation:true})}[process.argv[3]]||deploymentSql;
   fs.writeFileSync(process.argv[2],generate());
 }

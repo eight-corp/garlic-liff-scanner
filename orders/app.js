@@ -39,7 +39,7 @@ const progressColumns=[['progress','状態',progressStatuses],['client_name','�
 const numericListColumns=new Set(['shipment_progress','packed_quantity','unprepared_quantity']);
 const productColumns=[['category','カテゴリ'],['name','商品名'],['specification','規格'],['measure_unit','出荷集計の単位'],['pack_size','入数'],
   ['packing','1個口の荷姿'],['code','JANコード'],['notes','備考'],['clients','取扱取引先'],['conversion','集計数量'],['active','有効']];
-const clientColumns=[['code','コード'],['name','取引先名'],['deliveries','納品先名'],['products','取扱商品'],['active','有効']];
+const clientColumns=[['code','コード'],['name','取引先名'],['deliveries','納品先名'],['products','取扱商品'],['notes','備考'],['active','有効']];
 const masterFilterColumns={products:productColumns,clients:clientColumns};
 let columnMenu=null,columnRefresh=0;
 const syncInterval=60_000;
@@ -1163,7 +1163,7 @@ function renderMaster(){
     if(productList)return [categoryName(r.department)??'未分類',r.name,r.specification,
       collect(group,p=>state.boot.product_units?.find(u=>u.id===p.measure_unit_id)?.name)||'未設定',
       r.pack_size==null?'—':number(r.pack_size),collect(group,p=>parcelPackingLabel(p)||'—'),r.code,collect(group,productListNotes)];
-    if(kind==='clients')return [r.code,r.name,deliveryLabels(r),productLabels(r.product_ids)];
+    if(kind==='clients')return [r.code,r.name,deliveryLabels(r),productLabels(r.product_ids),r.notes??''];
     return [r.code,r.name];
   };
   const canEdit=capabilities().canMaster;
@@ -1175,7 +1175,7 @@ function renderMaster(){
     :kind==='clients'?button('import-clients','梱包早見表から取込','plus'):'';
   $('view').removeAttribute('aria-busy');
   $('view').innerHTML=`<div class="page-heading"><h2>${masterNames[kind]}</h2><div class="row">${filterColumns?button('clear-master-filters','絞り込み解除','reset'):''}${canEdit?productActions+button('new-master','追加','plus','primary'):''}</div></div>
-    <form id="master-filter" class="filters"><label class="wide">検索<input type="search" name="q" value="${esc(state.masterQuery)}" placeholder="${kind==='products'?'JANコード・商品名・カテゴリ':kind==='clients'?'名称・店舗名・納品先・取扱商品':'コード・名称'}"></label><button type="submit" class="primary">${icon('search')}検索</button></form>
+    <form id="master-filter" class="filters"><label class="wide">検索<input type="search" name="q" value="${esc(state.masterQuery)}" placeholder="${kind==='products'?'JANコード・商品名・カテゴリ':kind==='clients'?'取引先名・納品先名・取扱商品・備考':'コード・名称'}"></label><button type="submit" class="primary">${icon('search')}検索</button></form>
     ${tableRegion(masterNames[kind]+'の表')}<table class="master-table ${kind}" ${filterColumns?`id="${tableId}-column-table" data-filter-scope="${kind}"`:''}><thead><tr>${filterColumns?filterColumns.map(([key,label])=>columnHeading(key,label)).join(''):'<th scope="col">コード</th><th scope="col">名称</th><th scope="col">有効</th>'}</tr></thead><tbody>${groups.map(group=>{
       const [r]=group;
       const grouped=group.length>1;
@@ -1192,6 +1192,7 @@ function renderMaster(){
         if(kind==='clients'&&clientColumns[index]?.[0]==='deliveries'){
           return `<td><ul class="client-delivery-names">${value.map(name=>`<li>${esc(name)}</li>`).join('')}</ul></td>`;
         }
+        if(kind==='clients'&&clientColumns[index]?.[0]==='notes')return `<td class="note">${esc(value)}</td>`;
         if(index!==1)return `<td>${esc(Array.isArray(value)?value.join('、'):value)}</td>`;
         const count=grouped?`（${group.length}件）`:'';
         const name=canEdit?`<button type="button" class="order-link master-name" aria-label="${esc(value)}を編集${count}">${esc(value)}${count}</button>`:esc(value);
@@ -1409,7 +1410,8 @@ function masterDialog(id,kind=state.master){
       }
       const selected=new Set(record.product_ids||[]);
       const products=state.boot.products.filter(p=>selected.has(p.id)&&!p.archived_at).sort(compareProductNames);
-      fields+=`<section class="delivery-editor full" aria-label="納品先一覧"><div class="section-heading"><h3>納品先</h3>${button('add-delivery','納品先を追加','plus')}</div>${tableRegion('納品先名の表','client-delivery-table')}<table><thead><tr><th scope="col">納品先名</th><th scope="col">操作</th></tr></thead>
+      fields+=`<label class="full">備考<textarea name="notes" maxlength="2000">${esc(record.notes??'')}</textarea></label>
+        <section class="delivery-editor full" aria-label="納品先一覧"><div class="section-heading"><h3>納品先</h3>${button('add-delivery','納品先を追加','plus')}</div>${tableRegion('納品先名の表','client-delivery-table')}<table><thead><tr><th scope="col">納品先名</th><th scope="col">操作</th></tr></thead>
         <tbody id="delivery-rows"><tr id="client-delivery">${clientDeliveryFields(record)}</tr>${(record.deliveries||[]).filter(d=>!d.is_client&&d.id!==record.id&&d.active).map(deliveryRow).join('')}</tbody></table></div></section>
         <fieldset class="product-choices full"><legend>取扱商品</legend>
         ${button('toggle-client-product-picker','商品を追加','plus','secondary','aria-expanded="false" aria-controls="client-product-picker"')}

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {database,seed} from './database.mjs';
-import {deploymentSql,packingMethodsDeploymentSql} from './deployment.mjs';
+import {clientNotesDeploymentSql,deploymentSql,packingMethodsDeploymentSql} from './deployment.mjs';
 
 test('photo rotation is admin-only, preserves image bytes and resets on replacement',async()=>{
   const {db,rpc}=await database();
@@ -383,13 +383,18 @@ test('an unused client and its settings can be deleted without reusing its code'
 test('client codes increment automatically, survive edits and expand beyond four digits',async()=>{
   const {db,rpc}=await database();
   try{
+    await db.exec(clientNotesDeploymentSql());
     const save=(data,client)=>rpc('admin','orders_save_master',{p_kind:'clients',p_id:client?.id??null,
       p_revision:client?.revision??0,p_data:data});
     await assert.rejects(save({name:'失敗',product_ids:[crypto.randomUUID()]}),/取扱商品/);
-    let {clients}=await save({name:'新しい取引先',code:'任意設定'});
+    const notes='午前中に連絡\n受付は東口';
+    let {clients}=await save({name:'新しい取引先',code:'任意設定',notes});
     assert.equal(clients[0].code,'0001');
     ({clients}=await save({name:'改名した取引先',code:'1234'},clients[0]));
     assert.equal(clients[0].code,'0001');
+    assert.equal(clients[0].notes,notes);
+    ({clients}=await save({name:clients[0].name,notes:''},clients[0]));
+    assert.equal(clients[0].notes,'');
     await db.query("update orders_clients set code='9999',active=false where id=$1",[clients[0].id]);
     ({clients}=await save({name:'次の取引先'}));
     assert.deepEqual(clients.map(c=>c.code),['9999','10000']);

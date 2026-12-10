@@ -164,6 +164,7 @@ alter table public.orders_clients
   add column if not exists store_name text not null default '',
   add column if not exists postal_code text not null default '',
   add column if not exists default_carrier_id uuid references public.orders_carriers(id);
+alter table public.orders_clients add column if not exists notes text not null default '';
 create table if not exists public.orders_client_products (
   client_id uuid not null references public.orders_clients(id),
   product_id uuid not null references public.orders_products(id),
@@ -1352,9 +1353,10 @@ begin
       if exists(select 1 from unnest(v_products) x(id) left join public.orders_products p on p.id=x.id
         where p.id is null or (not p.active and not exists(select 1 from public.orders_client_products cp where cp.client_id=v_id and cp.product_id=p.id))) then raise exception '取扱商品に利用できない商品があります。'; end if;
     end if;
-    insert into public.orders_clients(id,code,name,store_name,contact_name,phone,postal_code,address,default_carrier_id,active)
-      values(v_id,v_code,v_name,left(coalesce(p_data->>'store_name',c.store_name,''),160),left(coalesce(p_data->>'contact_name',c.contact_name,''),100),left(coalesce(p_data->>'phone',c.phone,''),60),v_postal,left(coalesce(p_data->>'address',c.address,''),500),v_carrier,coalesce((p_data->>'active')::boolean,true))
-      on conflict(id) do update set code=excluded.code,name=excluded.name,store_name=excluded.store_name,contact_name=excluded.contact_name,phone=excluded.phone,postal_code=excluded.postal_code,address=excluded.address,default_carrier_id=excluded.default_carrier_id,active=excluded.active,revision=orders_clients.revision+1,updated_at=now();
+    insert into public.orders_clients(id,code,name,store_name,contact_name,phone,postal_code,address,default_carrier_id,active,notes)
+      values(v_id,v_code,v_name,left(coalesce(p_data->>'store_name',c.store_name,''),160),left(coalesce(p_data->>'contact_name',c.contact_name,''),100),left(coalesce(p_data->>'phone',c.phone,''),60),v_postal,left(coalesce(p_data->>'address',c.address,''),500),v_carrier,coalesce((p_data->>'active')::boolean,true),
+        left(coalesce(case when p_data?'notes' then p_data->>'notes' else c.notes end,''),2000))
+      on conflict(id) do update set code=excluded.code,name=excluded.name,store_name=excluded.store_name,contact_name=excluded.contact_name,phone=excluded.phone,postal_code=excluded.postal_code,address=excluded.address,default_carrier_id=excluded.default_carrier_id,active=excluded.active,notes=excluded.notes,revision=orders_clients.revision+1,updated_at=now();
     if p_data?'product_ids' then
       delete from public.orders_client_products where client_id=v_id and not (product_id=any(v_products));
       insert into public.orders_client_products(client_id,product_id) select v_id,x from unnest(v_products) x on conflict do nothing;
