@@ -2,6 +2,7 @@
 'use strict';
 
 const appId = 'garlic_purchase';
+const cardCompany = 'エイト';
 const markOptions = ['白', '黒', 'むき'];
 const producerChangeKey = 'garlic.producers.changed';
 const auth = window.BusinessAuth;
@@ -11,8 +12,9 @@ const $ = id => document.getElementById(id);
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, ch =>
   ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[ch]);
 const normalize = value => String(value ?? '').normalize('NFKC').toLowerCase().trim();
-const today = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Asia/Tokyo'}).format(new Date());
-const currentYear = Number(today.slice(0, 4));
+const japanDate = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Asia/Tokyo'});
+const todayInJapan = () => japanDate.format(new Date());
+const currentYear = Number(todayInJapan().slice(0, 4));
 const yearLabel = year => year === 2019 ? '令和元年' : '令和' + (year - 2018) + '年';
 const dateLabel = date => {
   const [year, month, day] = date.split('-').map(Number);
@@ -121,11 +123,15 @@ async function refreshSuppliers() {
     if (request !== suppliersRequestNo) return;
     state.suppliers = data.suppliers;
     state.handlers = data.handlers;
+    state.masters = data.masters;
     renderSuppliers();
+    renderMasters();
     if ($('receipt-dialog').open) {
       const form = $('receipt-form');
       fillSupplierPicker(form.elements.supplier.value);
       fillHandlerSelect(form.elements.handler_worker_id.value);
+      fillGradeSelect(form.elements.grade.value);
+      renderReceiptPreview();
     }
   } catch (error) {
     if (request === suppliersRequestNo) setStatus(error.message);
@@ -187,13 +193,19 @@ function renderNumberPreview() {
   $('number-preview').textContent = year && kind === '農家' ? '生産者番号 ' + producerNo(year, Number(code)) : '';
 }
 
-function fillGradeSelect(saved) {
+function fillGradeSelect(selected) {
   const select = $('receipt-form').elements.grade;
-  const choices = state.masters.filter(item => item.active)
+  const query = normalize($('grade-search').value);
+  const available = state.masters.filter(item => item.active);
+  const choices = available.filter(item => item.name === selected || normalize(item.name).includes(query))
     .map(item => new Option(item.name, item.name));
-  if (saved && !choices.some(option => option.value === saved)) choices.unshift(new Option(saved, saved));
-  select.replaceChildren(new Option(choices.length ? '選択してください' : '規格一覧に規格を登録してください', ''), ...choices);
-  select.value = saved || '';
+  if (editingReceipt?.grade && selected === editingReceipt.grade && !choices.some(option => option.value === selected)) {
+    choices.unshift(new Option(selected, selected));
+  }
+  const prompt = choices.length ? '選択してください' :
+    (available.length ? '該当する規格がありません' : '規格一覧に規格を登録してください');
+  select.replaceChildren(new Option(prompt, ''), ...choices);
+  select.value = choices.some(option => option.value === selected) ? selected : '';
 }
 
 function fillHandlerSelect(selected) {
@@ -222,17 +234,18 @@ function openReceipt(receipt) {
   for (const option of form.querySelectorAll('[name="marks"]')) option.checked = marks.includes(option.value);
   form.querySelector('.form-status').textContent = '';
   $('receipt-title').textContent = receipt ? 'カード №' + receipt.entry_no : 'カードを登録';
-  for (const field of ['company', 'price_low', 'price_high', 'brix', 'return_containers']) {
+  for (const field of ['price_low', 'price_high', 'brix', 'return_containers']) {
     form.elements[field].value = receipt?.[field] ?? '';
   }
+  const today = todayInJapan();
   form.elements.harvest_year.readOnly = Boolean(receipt);
-  form.elements.harvest_year.value = receipt ? receipt.harvest_year - 2018 : '';
+  form.elements.harvest_year.value = (receipt?.harvest_year ?? Number(today.slice(0, 4))) - 2018;
   form.elements.receipt_date.value = receipt?.receipt_date ?? today;
-  if (!receipt) form.elements.company.value = 'エイト';
   fillGradeSelect(receipt?.grade);
   fillHandlerSelect(receipt ? '' : session.workerId);
   fillSupplierPicker(receipt ? supplierKey(receipt.supplier_kind, receipt.supplier_code) : '');
   $('receipt-dialog').showModal();
+  renderReceiptPreview();
 }
 
 function openSupplier(supplier) {
@@ -288,20 +301,47 @@ function saveForm(form, commit) {
   });
 }
 
-saveForm($('receipt-form'), async () => {
+function receiptInput() {
   const formData = new FormData($('receipt-form'));
   const data = Object.fromEntries(formData);
-  data.marks = formData.getAll('marks');
   const [kind, code] = data.supplier.split(':');
   delete data.supplier;
   for (const key of ['price_low', 'price_high', 'brix']) {
     data[key] = data[key] === '' ? null : Number(data[key]);
   }
+  return {...data, marks: formData.getAll('marks'), harvest_year: selectedHarvestYear(),
+    supplier_kind: kind, supplier_code: code ? Number(code) : null};
+}
+
+function renderReceiptPreview() {
+  const draft = receiptInput();
+  const supplier = state.suppliers.find(item => item.kind === draft.supplier_kind && item.code === draft.supplier_code);
+  const handler = state.handlers.find(user => user.workerId === draft.handler_worker_id);
+  let code = '';
+  if (draft.harvest_year && supplier) {
+    if (supplier.kind === '農家') code = producerNo(draft.harvest_year, supplier.code);
+    else if (draft.receipt_date) {
+      code = String((draft.harvest_year - 2018) % 10) + draft.receipt_date.slice(5).replace('-', '') +
+        supplierCode(supplier.kind, supplier.code);
+    }
+  }
+  const preview = $('receipt-preview-card');
+  preview.innerHTML = labelCard({receipt: {
+    ...draft, management_no: code,
+    supplier_name: editingReceipt?.supplier_kind === draft.supplier_kind && editingReceipt.supplier_code === draft.supplier_code
+      ? editingReceipt.supplier_name : supplier?.name,
+    handler: draft.handler_worker_id ? handler?.workerName : editingReceipt?.handler
+  }});
+  fitCardText(preview);
+}
+
+saveForm($('receipt-form'), async () => {
+  const data = receiptInput();
   if (data.price_high != null && (data.price_low == null || data.price_high < data.price_low)) {
     throw new Error('価格（上）は価格（下）以上で入力してください。');
   }
   const result = await auth.rpc('garlic_purchase_save_receipt', {
-    p_receipt: {...data, harvest_year: Number(data.harvest_year) + 2018, id: receiptId, supplier_kind: kind, supplier_code: Number(code)},
+    p_receipt: {...data, id: receiptId},
     p_version: editingReceipt?.updated_at ?? null
   });
   return [result.harvest_year, 'カード №' + result.entry_no + 'を保存しました。'];
@@ -359,8 +399,9 @@ function cardText(value, x, baseline, size, {width, start = false, bold = false,
 
 function labelCard(item, index) {
   const r = item.receipt;
-  const left = cardColumns[index % cardColumns.length];
-  const top = cardRows[Math.floor(index / cardColumns.length)];
+  const position = index == null ? '' :
+    ' style="left:' + cardColumns[index % cardColumns.length] + 'pt;top:' +
+    cardRows[Math.floor(index / cardColumns.length)] + 'pt"';
   const labels = [
     ['仕入先', 45.84], ['仕入日', 71.76], ['規格', 97.70], ['糖度', 123.62], ['仕入価格', 149.54]
   ].map(([label, baseline]) => cardText(label, 28.68, baseline, 12)).join('');
@@ -373,17 +414,17 @@ function labelCard(item, index) {
     '').join('');
   const price = r.price_low == null ? '' : '￥' + number(r.price_low) +
     (r.price_high == null ? '' : '～￥' + number(r.price_high));
-  const code = supplierCode(r.supplier_kind, r.supplier_code);
+  const code = r.supplier_code == null ? '' : supplierCode(r.supplier_kind, r.supplier_code);
 
-  return '<article class="card-label" style="left:' + left + 'pt;top:' + top + 'pt">' +
+  return '<article class="card-label"' + position + '>' +
     '<svg viewBox="-1 -1 183 179" role="img" aria-label="コンテナカード">' +
     '<g stroke="#000" fill="none">' + cardGrid + '</g>' +
-    cardText(r.company, 3.12, 23.64, 20.64, {width: 87, start: true}) +
+    cardText(cardCompany, 3.12, 23.64, 20.64, {width: 87, start: true}) +
     cardText(managementNo(r), 137.40, 22.56, 24.12, {width: 80, bold: true}) +
     labels +
     cardText(code, 75.69, 48.36, code.length > 2 ? 19.08 : 26, {width: 34}) +
     cardText(r.supplier_name, 137.88, 48.24, 19.92, {width: 80, proportional: true}) +
-    cardText(dateLabel(r.receipt_date), 118.86, 72.48, 15.48, {width: 124}) +
+    cardText(r.receipt_date ? dateLabel(r.receipt_date) : '', 118.86, 72.48, 15.48, {width: 124}) +
     cardText(r.grade, 119.04, 99.98, 20.64, {width: 118.08}) +
     cardText(r.brix == null ? '' : number(r.brix), 89.52, 126.26, 20.64, {width: 61}) +
     '<text class="card-mark-text" x="125.42" y="122.42" font-size="8.64" letter-spacing=".12">白・黒・むき</text>' + circles +
@@ -514,6 +555,9 @@ $('next').addEventListener('click', () => { page++; renderReceipts(); });
 $('supplier-search').addEventListener('input', renderSuppliers);
 $('producer-year').addEventListener('change', renderSuppliers);
 $('pick-search').addEventListener('input', () => fillSupplierPicker($('receipt-form').elements.supplier.value));
+$('grade-search').addEventListener('input', () => fillGradeSelect($('receipt-form').elements.grade.value));
+$('receipt-form').addEventListener('input', renderReceiptPreview);
+$('receipt-form').addEventListener('change', renderReceiptPreview);
 $('receipt-form').elements.harvest_year.addEventListener('input', () =>
   fillSupplierPicker($('receipt-form').elements.supplier.value));
 $('receipt-form').elements.supplier.addEventListener('change', renderNumberPreview);

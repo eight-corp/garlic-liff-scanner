@@ -6,10 +6,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>にんにく仕入管理</title>
-  <link rel="stylesheet" href="styles.css?v=excel-card-print">
+  <link rel="stylesheet" href="styles.css?v=receipt-live-preview">
   <script src="../shared/business-auth.js?v=20260928-session-persistence" defer></script>
   <script src="../shared/business-config.js" defer></script>
-  <script src="app.js?v=excel-card-print" defer></script>
+  <script src="app.js?v=receipt-live-preview" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -85,10 +85,13 @@
     <div class="form-grid">
       <label>産年（令和）<input name="harvest_year" type="number" min="1" max="99" step="1" placeholder="例 8" required></label>
       <label>仕入日<input name="receipt_date" type="date" min="2019-05-01" max="2117-12-31" required></label>
-      <label>会社<input name="company" list="companies" maxlength="40" required><datalist id="companies"><option>エイト</option><option>青幸</option></datalist></label>
-      <label class="wide">生産者<input type="search" id="pick-search" aria-label="生産者の絞り込み" placeholder="名前または番号で絞り込み"><select name="supplier" aria-label="生産者" required></select></label>
-      <p class="result wide" id="number-preview" aria-live="polite"></p>
-      <label class="wide">規格<select name="grade" required></select></label>
+      <div class="receipt-selector">
+        <label>生産者<input type="search" id="pick-search" aria-label="生産者の絞り込み" placeholder="名前または番号で絞り込み"><select name="supplier" aria-label="生産者" required></select></label>
+        <p class="result" id="number-preview" aria-live="polite"></p>
+      </div>
+      <div class="receipt-selector">
+        <label>規格<input type="search" id="grade-search" aria-label="規格の絞り込み" placeholder="規格名で絞り込み"><select name="grade" aria-label="規格" required></select></label>
+      </div>
       <label>価格（下）<input name="price_low" type="number" min="0" max="999999999" step="any"></label>
       <label>価格（上）<input name="price_high" type="number" min="0" max="999999999" step="any"></label>
       <label>糖度<input name="brix" type="number" min="0" max="100" step="any"></label>
@@ -101,6 +104,10 @@
         <label><input type="checkbox" name="marks" value="むき">むき</label>
       </fieldset>
     </div>
+    <section class="receipt-preview" aria-labelledby="receipt-preview-title">
+      <h3 id="receipt-preview-title">カード印刷イメージ</h3>
+      <div id="receipt-preview-card"></div>
+    </section>
     <p class="form-status" role="status"></p>
     <div class="actions"><button type="button" data-close>閉じる</button><button class="primary" type="submit">保存</button></div>
   </form>
