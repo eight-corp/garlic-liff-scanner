@@ -258,6 +258,7 @@ function openReceipt(receipt) {
   for (const field of ['price_low', 'price_high', 'brix', 'return_containers']) {
     form.elements[field].value = receipt?.[field] ?? '';
   }
+  form.elements.required_cards.value = receipt?.required_cards ?? 1;
   const today = todayInJapan();
   form.elements.harvest_year.readOnly = Boolean(receipt);
   form.elements.harvest_year.value = (receipt?.harvest_year ?? Number(today.slice(0, 4))) - 2018;
@@ -336,7 +337,8 @@ function receiptInput() {
   for (const key of ['price_low', 'price_high', 'brix']) {
     data[key] = data[key] === '' ? null : Number(data[key]);
   }
-  return {...data, marks: formData.getAll('marks'), harvest_year: selectedHarvestYear(),
+  return {...data, required_cards: Number(data.required_cards),
+    marks: formData.getAll('marks'), harvest_year: selectedHarvestYear(),
     supplier_kind: kind, supplier_code: code ? Number(code) : null};
 }
 
@@ -358,7 +360,7 @@ function renderReceiptPreview() {
 
 saveForm($('receipt-form'), async () => {
   const data = receiptInput();
-  if (data.price_high != null && (data.price_low == null || data.price_high < data.price_low)) {
+  if (data.price_low != null && data.price_high != null && data.price_high < data.price_low) {
     throw new Error('価格（上）は価格（下）以上で入力してください。');
   }
   const result = await auth.rpc('garlic_purchase_save_receipt', {
@@ -493,11 +495,13 @@ function renderSheet(cards) {
   return '<div class="sheet">' + sheetGuides + cards.join('') + '</div>';
 }
 
+const printCount = item => item.count ?? item.receipt.required_cards ?? 1;
+
 function sheets(limit = Infinity) {
   const pages = [];
   let cards = [];
   for (const item of queue.values()) {
-    for (let i = 0; i < item.count; i++) {
+    for (let i = 0; i < printCount(item); i++) {
       cards.push(labelCard(item, cards.length));
       if (cards.length === 12) {
         pages.push(renderSheet(cards));
@@ -511,7 +515,7 @@ function sheets(limit = Infinity) {
 }
 
 function updatePrintPreview() {
-  const count = [...queue.values()].reduce((sum, item) => sum + item.count, 0);
+  const count = [...queue.values()].reduce((sum, item) => sum + printCount(item), 0);
   $('print-button').disabled = count === 0 || count > 1200;
   $('print-count').textContent = count === 0 ? '選択された明細はありません。' : count > 1200 ?
     '一度に印刷できる枚数は1,200枚です。枚数を減らしてください。' :
@@ -522,14 +526,16 @@ function updatePrintPreview() {
 
 function renderQueue() {
   $('label-count').textContent = queue.size ? '(' + queue.size + ')' : '';
-  $('label-queue').innerHTML = [...queue.values()].map(({receipt: r, count, marks = receiptMarks(r)}) =>
-    '<div class="queue-item" data-id="' + escapeHtml(r.id) + '"><strong>' + yearLabel(r.harvest_year) +
+  $('label-queue').innerHTML = [...queue.values()].map(item => {
+    const {receipt: r, marks = receiptMarks(r)} = item;
+    return '<div class="queue-item" data-id="' + escapeHtml(r.id) + '"><strong>' + yearLabel(r.harvest_year) +
     ' №' + r.entry_no + '　' + escapeHtml(r.supplier_name) + '　' + escapeHtml(r.grade) +
-    '</strong><label>枚数<input type="number" min="1" max="1200" step="1" value="' + count +
+    '</strong><label>枚数<input type="number" min="1" max="1200" step="1" value="' + printCount(item) +
     '" data-count required></label><fieldset class="mark-options"><legend>○を付ける</legend>' +
     markOptions.map(mark => '<label><input type="checkbox" value="' + mark + '" data-mark' +
       (marks.includes(mark) ? ' checked' : '') + '>' + mark + '</label>').join('') +
-    '</fieldset><button type="button" data-remove>外す</button></div>').join('');
+    '</fieldset><button type="button" data-remove>外す</button></div>';
+  }).join('');
   updatePrintPreview();
 }
 
@@ -693,7 +699,7 @@ receiptRows.addEventListener('click', event => {
   const id = button.dataset.printId;
   const receipt = findReceipt(id);
   if (!receipt) return;
-  if (!queue.has(id)) queue.set(id, {receipt, count: 1});
+  if (!queue.has(id)) queue.set(id, {receipt});
   renderQueue();
   showView('labels');
 });

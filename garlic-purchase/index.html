@@ -11,7 +11,7 @@
   <script src="../shared/business-config.js" defer></script>
   <link rel="stylesheet" href="../shared/supplier-tabs.css">
   <script src="../shared/supplier-tabs.js" defer></script>
-  <script src="app.js?v=price-display" defer></script>
+  <script src="app.js?v=receipt-print-details" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -114,6 +114,7 @@
       <label data-price-field>価格（上）<input name="price_high" type="number" min="0" max="999999999" step="any"></label>
       <label>糖度<input name="brix" type="number" min="0" max="100" step="any"></label>
       <label>担当者<select name="handler_worker_id" required></select></label>
+      <label>必要枚数<input name="required_cards" type="number" min="1" max="1200" step="1" value="1" required></label>
       <label class="wide">返却コンテナ<input name="return_containers" maxlength="32" placeholder="例 40個、パレット2枚"></label>
       <fieldset class="mark-options wide">
         <legend>○を付ける</legend>
