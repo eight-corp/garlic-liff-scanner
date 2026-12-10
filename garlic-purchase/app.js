@@ -55,6 +55,7 @@ function showView(view) {
     button.setAttribute('aria-pressed', String(selected));
     $(button.dataset.view).hidden = !selected;
   }
+  if (view === 'labels') fitCardText($('label-preview'));
 }
 
 function renderReceipts() {
@@ -337,39 +338,102 @@ function receiptMarks(receipt) {
   return receipt?.marks ?? (receipt?.mark ? [receipt.mark] : []);
 }
 
-function labelCard(item) {
+// Positions and sizes in PDF points from the Excel A4 landscape printout.
+const cardColumns = [19.08, 226.70, 434.35, 641.98];
+const cardRows = [17.28, 211.61, 405.94];
+const cardGrid = '<path d="M0 28.44H94.08V0H180.74V158.06H0Z M94.08 28.44H180.74" stroke-width="1.68"/>' +
+  '<path d="M56.46 29.28V157.22" stroke-width=".84"/>' +
+  '<path d="M.84 54.42H179.90 M.84 80.34H179.90 M.84 106.28H179.90 M.84 132.20H179.90 ' +
+  'M94.14 29.28V54.42 M121.88 106.28V132.20" stroke-width=".14"/>';
+const sheetGuides = '<svg class="sheet-guides" viewBox="0 0 841.68 595.2" aria-hidden="true">' +
+  '<path d="M213.32 17.34V564.06 M420.95 17.34V564.06 M628.60 17.34V564.06 ' +
+  'M19.14 198.68H822.78 M19.14 393.01H822.78" fill="none" stroke="#000" stroke-width=".14"/></svg>';
+function cardText(value, x, baseline, size, {width, start = false, bold = false, proportional = false} = {}) {
+  const text = String(value ?? '').replace(/\s+/g, ' ').trim();
+  if (!text) return '';
+  const fit = width ? ' data-fit-width="' + width + '"' : '';
+  const style = bold ? ' class="card-number"' : proportional ? ' class="card-producer"' : '';
+  return '<text x="' + x + '" y="' + baseline + '" font-size="' + size +
+    '" text-anchor="' + (start ? 'start' : 'middle') + '"' + style + fit + '>' + escapeHtml(text) + '</text>';
+}
+
+function labelCard(item, index) {
   const r = item.receipt;
-  const value = content => {
-    const text = String(content ?? '');
-    return '<span class="card-value' + (text.length > 17 ? ' compact' : '') + '">' + escapeHtml(text) + '</span>';
-  };
-  const line = (title, content, extra = '') =>
-    '<div class="card-line"><span class="card-field">' + title + '</span>' + value(content) + extra + '</div>';
+  const left = cardColumns[index % cardColumns.length];
+  const top = cardRows[Math.floor(index / cardColumns.length)];
+  const labels = [
+    ['仕入先', 45.84], ['仕入日', 71.76], ['規格', 97.70], ['糖度', 123.62], ['仕入価格', 149.54]
+  ].map(([label, baseline]) => cardText(label, 28.68, baseline, 12)).join('');
   const selected = item.marks ?? receiptMarks(r);
-  const markings = '<span class="markings">' + markOptions.map(mark =>
-    '<span' + (selected.includes(mark) ? ' class="marked"' : '') + '>' + mark + '</span>').join('') + '</span>';
-  return '<article class="card-label"><div class="card-head">' + value(r.company) + '<span class="card-crop">' + yearLabel(r.harvest_year) + '産</span>' + value(managementNo(r)) + '</div>' +
-    line(r.supplier_kind === '農家' ? '生産者' : '仕入先', r.supplier_name) +
-    line('仕入日', dateLabel(r.receipt_date)) + line('規格', r.grade) +
-    line('糖度', r.brix == null ? '' : number(r.brix), markings) +
-    line('仕入価格', r.price_low == null ? '' : priceLabel(r)) + line('返却コンテナ', r.return_containers) + line('担当', r.handler) + '</article>';
+  const centers = [129.74, 148.87, 169.16];
+  const radii = [8.5, 10.43, 9.85];
+  const circles = markOptions.map((mark, i) => selected.includes(mark) ?
+    '<g class="marked"><title>' + mark + '</title><ellipse cx="' + centers[i] +
+    '" cy="120.59" rx="' + radii[i] + '" ry="10.82" fill="none" stroke="#000" stroke-width=".645"/></g>' :
+    '').join('');
+  const price = r.price_low == null ? '' : '￥' + number(r.price_low) +
+    (r.price_high == null ? '' : '～￥' + number(r.price_high));
+  const code = supplierCode(r.supplier_kind, r.supplier_code);
+
+  return '<article class="card-label" style="left:' + left + 'pt;top:' + top + 'pt">' +
+    '<svg viewBox="-1 -1 183 179" role="img" aria-label="コンテナカード">' +
+    '<g stroke="#000" fill="none">' + cardGrid + '</g>' +
+    cardText(r.company, 3.12, 23.64, 20.64, {width: 87, start: true}) +
+    cardText(managementNo(r), 137.40, 22.56, 24.12, {width: 80, bold: true}) +
+    labels +
+    cardText(code, 75.69, 48.36, code.length > 2 ? 19.08 : 26, {width: 34}) +
+    cardText(r.supplier_name, 137.88, 48.24, 19.92, {width: 80, proportional: true}) +
+    cardText(dateLabel(r.receipt_date), 118.86, 72.48, 15.48, {width: 124}) +
+    cardText(r.grade, 119.04, 99.98, 20.64, {width: 118.08}) +
+    cardText(r.brix == null ? '' : number(r.brix), 89.52, 126.26, 20.64, {width: 61}) +
+    '<text class="card-mark-text" x="125.42" y="122.42" font-size="8.64" letter-spacing=".12">白・黒・むき</text>' + circles +
+    cardText(price, 119.04, 151.82, 20.64, {width: 118.08}) +
+    cardText('担当:', 28.80, 168.38, 10.32, {start: true}) +
+    cardText(r.handler, 58.20, 168.38, 10.32, {width: r.return_containers ? 40 : 120, start: true}) +
+    (r.return_containers ? cardText('返却コンテナ', 101, 166.2, 8.64, {start: true}) +
+      cardText(r.return_containers, 101, 176.2, 8.64, {width: 80, start: true}) : '') + '</svg></article>';
+}
+
+function fitCardText(container) {
+  const oversized = [];
+  for (const field of container.querySelectorAll('[data-fit-width]')) {
+    const width = Number(field.dataset.fitWidth);
+    const measured = field.getComputedTextLength();
+    if (measured <= width) continue;
+    const baseSize = Number(field.getAttribute('font-size'));
+    const fitted = Math.floor(baseSize * width / measured * 100) / 100;
+    const y = Number(field.getAttribute('y')) - (baseSize - fitted) * .24;
+    oversized.push({field, fitted, y, width});
+  }
+  for (const {field, fitted, y} of oversized) {
+    field.setAttribute('font-size', String(fitted));
+    field.setAttribute('y', y.toFixed(3));
+  }
+  const stillWide = oversized.filter(({field, width}) => field.getComputedTextLength() > width);
+  for (const {field, width} of stillWide) {
+    field.setAttribute('textLength', String(width));
+    field.setAttribute('lengthAdjust', 'spacingAndGlyphs');
+  }
+}
+
+function renderSheet(cards) {
+  return '<div class="sheet">' + sheetGuides + cards.join('') + '</div>';
 }
 
 function sheets(limit = Infinity) {
   const pages = [];
   let cards = [];
   for (const item of queue.values()) {
-    const card = labelCard(item);
     for (let i = 0; i < item.count; i++) {
-      cards.push(card);
+      cards.push(labelCard(item, cards.length));
       if (cards.length === 12) {
-        pages.push('<div class="sheet">' + cards.join('') + '</div>');
+        pages.push(renderSheet(cards));
         if (pages.length === limit) return pages.join('');
         cards = [];
       }
     }
   }
-  if (cards.length) pages.push('<div class="sheet">' + cards.join('') + '</div>');
+  if (cards.length) pages.push(renderSheet(cards));
   return pages.join('');
 }
 
@@ -380,6 +444,7 @@ function updatePrintPreview() {
     '一度に印刷できる枚数は1,200枚です。枚数を減らしてください。' :
     count + '枚 / A4 ' + Math.ceil(count / 12) + 'ページ' + (count > 12 ? '（先頭ページを表示）' : '');
   $('label-preview').innerHTML = sheets(1);
+  fitCardText($('label-preview'));
 }
 
 function renderQueue() {
@@ -415,6 +480,7 @@ $('label-queue').addEventListener('click', event => {
 });
 $('print-button').addEventListener('click', () => {
   $('print-output').innerHTML = sheets();
+  fitCardText($('print-output'));
   window.print();
 });
 window.addEventListener('afterprint', () => $('print-output').replaceChildren());

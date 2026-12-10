@@ -69,28 +69,15 @@ dialog::backdrop { background: #10291878; }
 .mark-options label { display: inline-flex; align-items: center; min-height: 42px; gap: 4px; white-space: nowrap; }
 .mark-options input { margin: 0; min-height: auto; width: auto; accent-color: var(--accent); }
 .preview { overflow: auto; }
-.sheet { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(0, 1fr)); width: 279mm; height: 191mm; gap: 0; margin: 0 0 16px; background: white; color: black; }
-.card-label {
-  display: grid;
-  grid-template-rows: 1.15fr 1.25fr repeat(6, 1fr);
-  min-width: 0;
-  overflow: hidden;
-  border: .22mm solid #555;
-  padding: 2.5mm 3mm;
-  font-size: 10pt;
-}
-.card-head, .card-line { display: flex; align-items: center; gap: 1.5mm; min-height: 0; }
-.card-head { justify-content: space-between; border-bottom: .22mm solid #555; font-weight: 700; font-size: 13pt; }
-.card-crop { font-size: 9pt; white-space: nowrap; }
-.card-line { border-bottom: .15mm solid #bbb; }
-.card-line:last-child { border-bottom: 0; }
-.card-field { min-width: 13mm; flex-shrink: 0; font-size: 8pt; }
-.card-value { font-weight: 650; overflow-wrap: anywhere; line-height: 1.12; }
-.card-value.compact { max-height: 100%; overflow: hidden; font-size: 8pt; }
-.markings { margin-left: auto; white-space: nowrap; display: flex; gap: 1mm; font-size: 8pt; }
-.markings span { padding: .15mm .8mm; border-radius: 50%; border: .24mm solid transparent; }
-.markings .marked { border-color: black; }
-#print-output { display: none; }
+.sheet { position: relative; width: 841.68pt; height: 595.2pt; margin: 0 0 16px; background: white; color: black; }
+.sheet-guides { position: absolute; inset: 0; width: 841.68pt; height: 595.2pt; }
+.card-label { position: absolute; width: 180.74pt; height: 173pt; }
+.card-label svg { position: absolute; top: -1pt; left: -1pt; width: 183pt; height: 179pt; overflow: visible; }
+.card-label text { fill: black; font-family: "MS Gothic", "Yu Gothic", Meiryo, sans-serif; }
+.card-label .card-producer { font-family: "MS PGothic", "MS Gothic", "Yu Gothic", Meiryo, sans-serif; }
+.card-label .card-number { stroke: black; stroke-width: .57; }
+.card-label .card-mark-text { stroke: black; stroke-width: .24; }
+#print-output { position: absolute; left: -1200pt; top: 0; visibility: hidden; pointer-events: none; }
 @media (max-width: 650px) {
   .shell { padding: 0 14px; }
   .panel, dialog { padding: 14px; }
@@ -102,11 +89,11 @@ dialog::backdrop { background: #10291878; }
   .queue-item strong { width: 100%; }
   .queue-item > label { flex: 1 1 64px; }
 }
-@page { size: A4 landscape; margin: 8mm; }
+@page { size: A4 landscape; margin: 0; }
 @media print {
   html, body { background: white; }
   .site-header, main, dialog { display: none !important; }
-  #print-output { display: block; }
-  .sheet { margin: 0; break-after: page; break-inside: avoid; }
+  #print-output { position: static; visibility: visible; }
+  .sheet { height: 594pt; margin: 0; break-after: page; break-inside: avoid; }
   .sheet:last-child { break-after: auto; }
 }
