@@ -715,6 +715,10 @@
       min-width: 0;
       table-layout: fixed;
     }
+    .producer-list-table .producer-editable { cursor: pointer; }
+    @media (hover: hover) {
+      .producer-list-table .producer-editable:hover > td { background: #edf4ee; }
+    }
     .producer-list-table th:first-child,
     .producer-list-table td:first-child {
       width: 90px;
@@ -2240,13 +2244,13 @@
       $('addSharedProducerBtn').addEventListener('click', () => openSharedProducer('A'));
       $('addFridgeVendorBtn').addEventListener('click', () => openSharedProducer('D'));
       $('sharedProducerSection').addEventListener('click', event => {
-        const button = event.target.closest('[data-producer-action]');
-        if (!button) return;
-        const { source, no } = button.closest('tr').dataset;
+        const row = event.target.closest('tr.producer-editable');
+        if (!row || !commonAllows('admin') || state.busy) return;
+        const { source, no } = row.dataset;
         const producer = masterProducers().find(p => p.producerSource === source && p.producerNo === no);
         if (!producer) return;
-        if (button.dataset.producerAction === 'edit') openSharedProducer(source, producer);
-        else deleteFridgeProducer(producer);
+        if (event.target.closest('[data-producer-action="delete"]')) deleteFridgeProducer(producer);
+        else openSharedProducer(source, producer);
       });
       $('closeSharedProducerBtn').addEventListener('click', () => $('sharedProducerDialog').close());
       $('sharedProducerDialog').addEventListener('cancel', event => { if (state.busy) event.preventDefault(); });
@@ -4415,13 +4419,14 @@
       if (!producers.length) {
         return `<tr><td colspan="4" class="muted">${esc(emptyMessage)}</td></tr>`;
       }
+      const canEdit = commonAllows('admin');
       return producers.map(producer => {
         const p = enrichProducer({ ...producer, producerSource: source });
-        return `<tr data-source="${source}" data-no="${esc(p.producerNo)}">
+        return `<tr${canEdit ? ' class="producer-editable"' : ''} data-source="${source}" data-no="${esc(p.producerNo)}">
           <td>${esc(producerListCode(p))}</td>
           <td>${esc(p.producerName || '(名称なし)')}</td>
           <td>${p.active === false ? '利用停止' : '利用中'}</td>
-          <td>${commonAllows('admin') ? `<button type="button" class="secondary" data-producer-action="edit">編集</button>
+          <td>${canEdit ? `<button type="button" class="secondary" data-producer-action="edit">編集</button>
             <button type="button" class="secondary" data-producer-action="delete">削除</button>` : ''}</td>
         </tr>`;
       }).join('');
