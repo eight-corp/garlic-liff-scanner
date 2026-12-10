@@ -39,7 +39,7 @@ const progressColumns=[['progress','状態',progressStatuses],['client_name','�
 const numericListColumns=new Set(['shipment_progress','packed_quantity','unprepared_quantity']);
 const productColumns=[['category','カテゴリ'],['name','商品名'],['specification','規格'],['measure_unit','出荷集計の単位'],['pack_size','入数'],
   ['packing','1個口の荷姿'],['code','JANコード'],['notes','備考'],['clients','取扱取引先'],['conversion','集計数量'],['active','有効']];
-const clientColumns=[['code','コード'],['name','取引先名'],['deliveries','納品先'],['products','取扱商品'],['active','有効']];
+const clientColumns=[['code','コード'],['name','取引先名'],['deliveries','納品先名'],['products','取扱商品'],['active','有効']];
 const masterFilterColumns={products:productColumns,clients:clientColumns};
 let columnMenu=null,columnRefresh=0;
 const syncInterval=60_000;
@@ -1189,6 +1189,9 @@ function renderMaster(){
       const recordedConversions=[...new Set(conversions.filter(Boolean))];
       const conversion=[...(missingConversions?['両方未入力']:[]),...(recordedConversions.length?['入力あり']:[])];
       const cells=rowValues.map((value,index)=>{
+        if(kind==='clients'&&clientColumns[index]?.[0]==='deliveries'){
+          return `<td><ul class="client-delivery-names">${value.map(name=>`<li>${esc(name)}</li>`).join('')}</ul></td>`;
+        }
         if(index!==1)return `<td>${esc(Array.isArray(value)?value.join('、'):value)}</td>`;
         const count=grouped?`（${group.length}件）`:'';
         const name=canEdit?`<button type="button" class="order-link master-name" aria-label="${esc(value)}を編集${count}">${esc(value)}${count}</button>`:esc(value);
@@ -1359,12 +1362,12 @@ function bulkDeleteProductsDialog(){
   $('bulk-delete-products-form').dataset.targets=JSON.stringify(targets);
 }
 function deliveryRow(delivery={id:crypto.randomUUID(),name:''}){
-  return `<div class="delivery-row" data-delivery="${esc(delivery.id)}">
-    ${field('納品先名','destination_name',delivery.name,'text','aria-label="納品先名" maxlength="160" required')}
-    <button type="button" class="icon-button" data-action="remove-delivery" title="納品先を削除" aria-label="納品先を削除">${icon('trash')}</button></div>`;
+  return `<tr data-delivery="${esc(delivery.id)}">
+    <td><input type="text" name="destination_name" value="${esc(delivery.name)}" aria-label="納品先名" maxlength="160" required></td>
+    <td><button type="button" class="icon-button" data-action="remove-delivery" title="納品先を削除" aria-label="納品先を削除">${icon('trash')}</button></td></tr>`;
 }
 function clientDeliveryFields(record){
-  return `<div class="read-field"><span>納品先名</span><output aria-label="取引先の納品先名">${esc(record.name)}</output></div>`;
+  return `<td><output aria-label="取引先の納品先名">${esc(record.name)}</output></td><td>—</td>`;
 }
 function updateJanWarning(form){
   if(form?.dataset.kind!=='products')return;
@@ -1406,7 +1409,8 @@ function masterDialog(id,kind=state.master){
       }
       const selected=new Set(record.product_ids||[]);
       const products=state.boot.products.filter(p=>selected.has(p.id)&&!p.archived_at).sort(compareProductNames);
-      fields+=`<section class="delivery-editor full" aria-label="納品先一覧"><div class="section-heading"><h3>納品先</h3>${button('add-delivery','納品先を追加','plus')}</div><div id="client-delivery" class="delivery-row">${clientDeliveryFields(record)}</div><div id="delivery-rows">${(record.deliveries||[]).filter(d=>!d.is_client&&d.id!==record.id&&d.active).map(deliveryRow).join('')}</div></section>
+      fields+=`<section class="delivery-editor full" aria-label="納品先一覧"><div class="section-heading"><h3>納品先</h3>${button('add-delivery','納品先を追加','plus')}</div>${tableRegion('納品先名の表','client-delivery-table')}<table><thead><tr><th scope="col">納品先名</th><th scope="col">操作</th></tr></thead>
+        <tbody id="delivery-rows"><tr id="client-delivery">${clientDeliveryFields(record)}</tr>${(record.deliveries||[]).filter(d=>!d.is_client&&d.id!==record.id&&d.active).map(deliveryRow).join('')}</tbody></table></div></section>
         <fieldset class="product-choices full"><legend>取扱商品</legend>
         ${button('toggle-client-product-picker','商品を追加','plus','secondary','aria-expanded="false" aria-controls="client-product-picker"')}
         <div id="client-product-picker" hidden><label>追加する商品を検索<input type="search" id="client-product-query" placeholder="商品名・JANコード・入数"></label>

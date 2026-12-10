@@ -705,6 +705,9 @@ try {
       await master.getByLabel('取引先名',{exact:true}).fill('テスト取引先 本店');
       assert.equal(await master.getByLabel('取引先の納品先名',{exact:true}).innerText(),'テスト取引先 本店');
       assert.equal(await master.locator('#client-delivery button').count(),0);
+      const destinationsTable=master.getByRole('region',{name:'納品先名の表'}).getByRole('table');
+      assert.deepEqual(await destinationsTable.getByRole('columnheader').allTextContents(),['納品先名','操作']);
+      assert.equal(await destinationsTable.locator('tbody tr').count(),2);
       await master.getByRole('button',{name:'納品先を追加',exact:true}).click();
       const extraDelivery=master.locator('[data-delivery]').last();
       await extraDelivery.getByLabel('納品先名',{exact:true}).fill('東倉庫');
@@ -813,17 +816,16 @@ try {
       }
       if(artifacts)await admin.screenshot({path:path.join(artifacts,`orders-client-edit-${width}.png`)});
       await master.getByRole('button',{name:'保存',exact:true}).click();
-      await admin.locator('.master-table').getByText('テスト取引先 本店',{exact:true}).waitFor();
+      await admin.locator('.master-table').getByRole('button',{name:'テスト取引先 本店を編集',exact:true}).waitFor();
       const savedPacking=(await rpc('admin','orders_bootstrap')).clients.find(c=>c.id===s.client.id).product_packing[s.product.id];
       assert.equal(savedPacking.pack_size,12);
       assert.equal(savedPacking.carrier_id,s.carrier.id);
       assert.equal(savedPacking.delivery_slip,'同梱');
       assert.equal(savedPacking.shipping_instructions,'午前指定\n倉庫受け渡し');
       assert.equal(savedPacking.handling_notes,'土日納品不可');
-      assert.deepEqual(await admin.locator('.master-table thead th').allTextContents(),['コード','取引先名','納品先','取扱商品','有効']);
+      assert.deepEqual(await admin.locator('.master-table thead th').allTextContents(),['コード','取引先名','納品先名','取扱商品','有効']);
       const clientRow=admin.locator('.master-table tbody tr').filter({hasText:'本店'});
-      assert.ok((await clientRow.locator('td').nth(2).innerText()).startsWith('テスト取引先 本店、'));
-      assert.match(await clientRow.locator('td').nth(2).innerText(),/東倉庫/);
+      assert.deepEqual(await clientRow.locator('.client-delivery-names li').allTextContents(),['テスト取引先 本店','テスト納品先','東倉庫']);
       assert.match(await clientRow.locator('td').nth(3).innerText(),/乾燥にんにく/);
       assert.match(await clientRow.locator('td').nth(3).innerText(),/黒にんにく/);
       await admin.getByRole('button',{name:'テスト取引先 本店を編集',exact:true}).click();
@@ -861,7 +863,7 @@ try {
       const visibleClients=clientTable.locator('tbody tr:visible');
       const totalClients=await visibleClients.count();
       assert.equal(await clientTable.getByRole('button',{name:/を絞り込む$/}).count(),5);
-      await clientTable.getByRole('button',{name:'納品先を絞り込む',exact:true}).click();
+      await clientTable.getByRole('button',{name:'納品先名を絞り込む',exact:true}).click();
       await productMenu.getByRole('checkbox',{name:'すべて',exact:true}).uncheck();
       await productMenu.getByRole('checkbox',{name:'東倉庫',exact:true}).check();
       assert.deepEqual(await visibleClients.locator('td:nth-child(2)').allTextContents(),['テスト取引先 本店']);
