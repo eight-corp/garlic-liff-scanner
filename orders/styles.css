@@ -242,7 +242,17 @@ img[data-rotation="270"] { rotate: 270deg; }
 .detail-table tbody td:nth-child(n+4):nth-child(-n+9) .meter { margin-top: 8px; }
 .detail-table tbody tr { border-bottom: 2px solid var(--line); }
 .detail-table .detail-note { min-width: 0; max-width: none; }
-.line-progress-button { border: 0; background: transparent; padding: 0; }
+.order-detail-actions > .badge { font-size: 22px; font-weight: 750; padding: 6px 12px; border: 1px solid currentColor; border-radius: 5px; }
+.detail-table .line-progress-actions .badge {
+  max-width: 100%; padding: 5px 8px; border: 1px solid currentColor; border-radius: 5px;
+  font-size: 19px; font-weight: 750; text-align: center; white-space: normal; overflow-wrap: anywhere;
+}
+.detail-product .order-line-photo { width: 68px; height: 60px; }
+@media (max-width: 600px) {
+  .detail-product .order-line-photos { flex-direction: column; }
+  .detail-product .order-line-photo { width: 52px; height: 46px; }
+}
+.line-progress-button { max-width: 100%; border: 0; border-radius: 5px; background: transparent; padding: 0; }
 .line-progress-button:hover .badge { text-decoration: underline; }
 .line-progress-product { margin-bottom: 10px; font-weight: 700; }
 .line-shipment { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 12px; }

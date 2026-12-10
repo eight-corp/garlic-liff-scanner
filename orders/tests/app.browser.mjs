@@ -998,6 +998,9 @@ try {
       const detailLines=officeOrder.locator('.detail-table tbody tr');
       const detailThumbnails=detailLines.first().locator('.order-line-photo');
       assert.equal(await detailThumbnails.count(),2);
+      assert.equal(await officeOrder.locator('.order-detail-actions > .badge').evaluate(el=>getComputedStyle(el).fontSize),'22px');
+      assert.equal(await detailLines.first().locator('.progress-cell .badge').evaluate(el=>getComputedStyle(el).fontSize),'19px');
+      assert.ok((await detailThumbnails.first().boundingBox()).width>=52);
       assert.equal(await detailLines.nth(1).locator('.order-line-photo').count(),0);
       await detailThumbnails.last().scrollIntoViewIfNeeded();
       await detailThumbnails.last().locator('img').waitFor();
