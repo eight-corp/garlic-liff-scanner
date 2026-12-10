@@ -273,6 +273,10 @@ try {
       assert.equal(await lineProgress.locator('#shipment-form').count(),0);
       assert.equal(await lineProgress.getByLabel('準備済みケース数',{exact:true}).inputValue(),'10');
       assert.equal(await lineProgress.getByLabel('準備済みバラ個数',{exact:true}).inputValue(),'3');
+      assert.equal(await lineProgress.locator('#line-progress-form').evaluate(form=>{
+        const status=form.elements.status.getBoundingClientRect(),cases=form.elements.prepared_cases.getBoundingClientRect();
+        return Math.abs(status.bottom-cases.bottom)<2&&status.right<cases.left;
+      }),true);
       await lineProgress.getByRole('button',{name:'閉じる',exact:true}).click();
       assert.equal(await saveLines.isDisabled(),true);
       await lineRow.getByText('10 ケース',{exact:true}).click();
@@ -356,7 +360,9 @@ try {
       assert.deepEqual(await progressRow.locator('.progress-quantity-total').allTextContents(),['123 個','25 個']);
       assert.deepEqual(await progressRow.locator('.progress-quantity-breakdown').allTextContents(),['10 ケース / バラ 3 個','2 ケース / バラ 1 個']);
       assert.equal(await progressRow.locator('.progress-line-note').textContent(),'梱包完了');
-      assert.equal(await lineRow.locator('.badge.partial').count(),1);
+      await progressRow.locator('.progress-status-badges .partly_ready').waitFor({state:'attached'});
+      assert.deepEqual(await progressRow.locator('.progress-status-badges .badge').allTextContents(),['一部出荷','一部出荷準備完了']);
+      assert.deepEqual(await lineRow.locator('.progress-status-badges .badge').allTextContents(),['一部出荷','一部出荷準備完了']);
       assert.deepEqual((await lineRow.locator('[data-line-quantity] strong').allTextContents()).map(text=>text.trim()),
         ['2 ケース / 1 個','4 ケース / 1 個','4 ケース / 1 個']);
       await office.clock.fastForward(60_001);

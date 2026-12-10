@@ -59,6 +59,7 @@ thead th,thead th.numeric{text-align:center}
 .list-table{min-width:740px}
 .order-link{max-width:240px;text-align:left;white-space:normal;overflow-wrap:anywhere}
 #progress-column-table .order-group-start td{border-top:2px solid #81988a}
+.progress-status-badges { display: grid; justify-items: start; gap: 4px; }
 .progress-quantity-total { font-weight: 700; }
 .progress-quantity-breakdown { display: block; color: var(--muted); font-size: 13px; }
 .progress-line-note { min-width: 9rem; max-width: 20rem; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -275,6 +276,12 @@ img[data-rotation="270"] { rotate: 270deg; }
 }
 .line-progress-button { max-width: 100%; border: 0; border-radius: 5px; background: transparent; padding: 0; }
 .line-progress-button:hover .badge { text-decoration: underline; }
+.line-progress-fields { display: grid; grid-template-columns: minmax(0,1.45fr) repeat(2,minmax(0,1fr)); align-items: end; gap: 8px; }
+.line-progress-fields:has([data-prepared-fields][hidden]) > label { grid-column: 1 / -1; }
+.line-progress-remainder { margin-top: 6px; }
+@media (max-width: 540px) {
+  .line-progress-fields { grid-template-columns: minmax(0,1.35fr) minmax(0,1fr); }
+}
 .line-progress-product { margin-bottom: 10px; font-weight: 700; }
 .line-shipment { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 12px; }
 .line-progress-actions { display: grid; justify-items: start; gap: 6px; }

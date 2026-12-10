@@ -616,6 +616,15 @@ returns boolean language sql immutable set search_path=pg_catalog as $visible_pr
 $visible_progress$;
 revoke all on function orders_private.progress_line_visible(orders_private.item_summary,timestamptz) from public,anon,authenticated;
 
+create or replace function orders_private.progress_line_statuses(p_progress text,i orders_private.item_summary)
+returns text[] language sql immutable set search_path=pg_catalog as $progress_line_statuses$
+  select case when i.line_progress='partial'
+    and (i.ready_case_quantity>0 or i.ready_loose_quantity>0)
+    and (i.quantity-i.shipped_quantity>i.ready_case_quantity or i.loose_quantity-i.shipped_loose_quantity>i.ready_loose_quantity)
+    then array[p_progress,'partly_ready'] else array[p_progress] end;
+$progress_line_statuses$;
+revoke all on function orders_private.progress_line_statuses(text,orders_private.item_summary) from public,anon,authenticated;
+
 create or replace function public.orders_list(p_worker_id text,p_filters jsonb default '{}')
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
 declare v_result jsonb; v_offset integer:=greatest(0,coalesce((p_filters->>'offset')::integer,0));
@@ -659,7 +668,7 @@ begin
         left join public.orders_products p on v_categories is not null and p.id=i.product_id
         cross join lateral unnest(case
           when v_facet='department' then (case when v_categories is null then o.departments else array[p.department] end)
-          when v_facet='progress' then array[coalesce(line.line_progress,o.progress)]
+          when v_facet='progress' then orders_private.progress_line_statuses(coalesce(line.line_progress,o.progress),line)
           else array[orders_private.progress_column_value(o,v_facet)] end) v(candidate)
         where position(v_term in lower(normalize(v.candidate,NFKC)))>0
           and (not v_hide_cancelled or o.status<>'cancelled')
@@ -669,20 +678,23 @@ begin
     return v_result;
   end if;
   with filtered as (
-    select o.*,i.id line_id,i.position line_position,i.product_id line_product_id,i.product_name,row_state.progress line_progress,
+    select o.*,i.id line_id,i.position line_position,i.product_id line_product_id,i.product_name,row_state.progress line_progress,row_state.statuses line_statuses,
       orders_private.progress_line_value(i,'order_quantity') order_quantity,
       orders_private.progress_line_value(i,'packed_quantity') packed_quantity
     from orders_private.order_summary o
     left join public.orders_items i on v_detail_rows and i.order_id=o.id
     left join public.orders_products p on v_categories is not null and p.id=i.product_id
     left join orders_private.item_summary item on item.id=i.id and o.status='confirmed'
-    cross join lateral (values (coalesce(item.line_progress,o.progress))) row_state(progress)
+    cross join lateral (
+      select coalesce(item.line_progress,o.progress) progress,
+        orders_private.progress_line_statuses(coalesce(item.line_progress,o.progress),item) statuses
+    ) row_state
     where
       (coalesce(p_filters->>'department','')='' or (p_filters->>'department')=any(o.departments))
       and (not v_hide_cancelled or o.status<>'cancelled')
       and (v_categories is null or v_categories ? p.department)
       and (not v_progress_only or orders_private.progress_line_visible(item,v_day_start))
-      and (coalesce(p_filters->>'status','')='' or row_state.progress=p_filters->>'status')
+      and (coalesce(p_filters->>'status','')='' or (p_filters->>'status')=any(row_state.statuses))
       and (coalesce(p_filters->>'mine','false')<>'true' or o.created_by=p_worker_id)
       and (coalesce(p_filters->>'open','false')<>'true' or row_state.progress not in ('shipped','cancelled'))
       and (coalesce(p_filters->>'confirmed','false')<>'true' or o.status='confirmed')
@@ -692,7 +704,7 @@ begin
         select 1 from jsonb_each(v_columns) f where not exists (
           select 1 from unnest(case
             when f.key='department' then o.departments
-            when f.key='progress' then array[row_state.progress]
+            when f.key='progress' then row_state.statuses
             when f.key in ('product_name','order_quantity','packed_quantity','unprepared_quantity','ready_quantity','shipped_quantity','work_note') then array[orders_private.progress_line_value(i,f.key)]
             else array[orders_private.progress_column_value(o,f.key)] end) v(candidate)
           where position(lower(normalize(btrim(left(coalesce(f.value->>'text',''),160)),NFKC)) in lower(normalize(v.candidate,NFKC)))>0
@@ -709,8 +721,8 @@ begin
   )
   select jsonb_build_object('total',(select count(*) from filtered),'rows',coalesce(
     (select jsonb_agg(
-      (to_jsonb(p)-array['sort_ship_date','sort_quantity','line_position','line_id','line_product_id','line_progress','product_name','order_quantity','packed_quantity','unprepared_quantity','ready_quantity','shipped_quantity'])||
-      case when v_detail_rows then jsonb_build_object('line_id',p.line_id,'product_id',p.line_product_id,'product_name',p.product_name,'line_progress',p.line_progress,
+      (to_jsonb(p)-array['sort_ship_date','sort_quantity','line_position','line_id','line_product_id','line_progress','line_statuses','product_name','order_quantity','packed_quantity','unprepared_quantity','ready_quantity','shipped_quantity'])||
+      case when v_detail_rows then jsonb_build_object('line_id',p.line_id,'product_id',p.line_product_id,'product_name',p.product_name,'line_progress',p.line_progress,'line_statuses',p.line_statuses,
         'order_quantity',p.order_quantity,'packed_quantity',p.packed_quantity,
         'ordered_cases',line.quantity,'ordered_loose',line.loose_quantity,'work_note',line.work_note)
         ||coalesce(orders_private.progress_quantity_buckets(line),'{}'::jsonb) else '{}' end
@@ -1178,6 +1190,49 @@ $line_batch$;
 revoke all on function public.orders_save_progress(text,uuid,integer,jsonb) from public,anon,authenticated;
 grant execute on function public.orders_save_progress(text,uuid,integer,jsonb) to anon,authenticated;
 
+create or replace function orders_private.checked_tracking_number(p_carrier text,p_number text)
+returns text language plpgsql immutable set search_path=pg_catalog as $tracking_number$
+declare v_number text; v_check_mod7 boolean:=false; v_expected integer;
+  v_s10_weights integer[]:=array[8,6,4,2,3,5,9,7];
+begin
+  if p_carrier is null or p_carrier not in ('ヤマト運輸','佐川急便','日本郵便','福山通運') then
+    return left(coalesce(p_number,''),120);
+  end if;
+  v_number:=upper(regexp_replace(normalize(coalesce(p_number,''),NFKC),'[[:space:]‐‑–—−-]+','','g'));
+  if v_number='' then return ''; end if;
+
+  case p_carrier
+    when 'ヤマト運輸' then
+      if v_number !~ '^[0-9]{11,12}$' then raise exception 'ヤマト運輸の伝票番号は11桁または12桁の数字で入力してください。'; end if;
+      v_check_mod7:=length(v_number)=12;
+    when '佐川急便' then
+      if v_number !~ '^([0-9]{10}|[0-9]{12})$' then raise exception '佐川急便の伝票番号は10桁または12桁の数字で入力してください。'; end if;
+      v_check_mod7:=length(v_number)=12;
+    when '日本郵便' then
+      if v_number ~ '^[A-Z]{2}[0-9]{9}[A-Z]{2}$' then
+        select 11-mod(sum(substr(v_number,n+2,1)::integer*v_s10_weights[n]),11)
+          into v_expected from generate_series(1,8) digits(n);
+        v_expected:=case v_expected when 10 then 0 when 11 then 5 else v_expected end;
+        if substr(v_number,11,1)::integer<>v_expected then
+          raise exception '日本郵便の伝票番号のチェックデジットが一致しません。伝票と照合してください。';
+        end if;
+      elsif v_number ~ '^[0-9]{11,13}$' then
+        v_check_mod7:=length(v_number) in (11,12);
+      else
+        raise exception '日本郵便の伝票番号は国内用の数字11～13桁、または国際郵便の英数字13文字で入力してください。';
+      end if;
+    when '福山通運' then
+      if v_number !~ '^[0-9]{10,11}$' then raise exception '福山通運の伝票番号は10桁または11桁の数字で入力してください。'; end if;
+  end case;
+  if v_check_mod7 then
+    if mod(left(v_number,-1)::bigint,7)<>right(v_number,1)::integer then
+      raise exception '%の伝票番号のチェックデジットが一致しません。伝票と照合してください。',p_carrier;
+    end if;
+  end if;
+  return v_number;
+end; $tracking_number$;
+revoke all on function orders_private.checked_tracking_number(text,text) from public,anon,authenticated;
+
 create or replace function public.orders_ship(p_worker_id text,p_order_id uuid,p_revision integer,p_shipment_id uuid,p_data jsonb)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
 declare r public.orders_orders; c public.orders_carriers; s public.orders_shipments; x jsonb; i record; n integer:=0; q numeric; v_loose numeric;
@@ -1198,7 +1253,7 @@ begin
     if not found then raise exception '配送業者が利用できません。'; end if;
   end if;
   insert into public.orders_shipments(id,order_id,shipped_on,carrier_id,carrier_name,tracking_no,notes,created_by,request_payload)
-    values(p_shipment_id,p_order_id,(p_data->>'shipped_on')::date,c.id,coalesce(c.name,''),left(coalesce(p_data->>'tracking_no',''),120),left(coalesce(p_data->>'notes',''),2000),p_worker_id,p_data);
+    values(p_shipment_id,p_order_id,(p_data->>'shipped_on')::date,c.id,coalesce(c.name,''),orders_private.checked_tracking_number(c.name,p_data->>'tracking_no'),left(coalesce(p_data->>'notes',''),2000),p_worker_id,p_data);
   for x in select value from jsonb_array_elements(p_data->'items') loop
     q:=coalesce((x->>'quantity')::numeric,0);
     v_loose:=coalesce((x->>'loose_quantity')::numeric,0);

@@ -6,6 +6,7 @@ auth.init(window.BusinessConfig.url,window.BusinessConfig.key);
 const $=id=>document.getElementById(id);
 const icon=name=>`<svg aria-hidden="true"><use href="./icons.svg?v=20261124-column-filters#${name}"></use></svg>`;
 const badge=status=>`<span class="badge ${esc(status)}">${esc(statuses[status]||workStatuses[status]||status)}</span>`;
+const progressBadges=states=>`<span class="progress-status-badges">${states.map(badge).join('')}</span>`;
 const button=(action,text,svg='edit',kind='secondary',extra='')=>`<button type="button" class="${kind}" data-action="${action}" ${extra}>${icon(svg)}${esc(text)}</button>`;
 const options=(values,value,empty='選択してください')=>`<option value="">${esc(empty)}</option>`+values.map(v=>`<option value="${esc(v.id)}" ${v.id===value?'selected':''}>${esc(v.label??v.name)}</option>`).join('');
 const categoryOptions=()=>state.boot?.categories??Object.entries(departments).map(([id,name])=>({id,name}));
@@ -99,7 +100,7 @@ function listRows(columns,progress){
     const startsOrder=progress&&index>0&&rows[index-1].id!==o.id;
     const cells={
       client_name:`<button type="button" class="order-link" data-action="open-order" data-id="${o.id}" aria-label="${esc(o.client_name)}の注文を開く">${esc(o.client_name)}</button>`,
-      delivery_name:esc(o.delivery_name),requested_ship_date:date(o.requested_ship_date),progress:badge(progress?o.line_progress??o.progress:o.progress),
+      delivery_name:esc(o.delivery_name),requested_ship_date:date(o.requested_ship_date),progress:progress?progressBadges(o.line_statuses??[o.line_progress??o.progress]):badge(o.progress),
       product_name:progress?lineProductWithPhotos(products.get(o.product_id),esc(o.product_name??'—')):'',
       packed_quantity:progressListQuantity(o.packed_quantity,o.ordered_cases,o.ordered_loose),
       unprepared_quantity:progressListQuantity(o.unprepared_quantity,o.unprepared_cases,o.unprepared_loose),
@@ -473,6 +474,14 @@ function itemProgress(item,draft){
   const cases=draft?.prepared_cases??readyCases(item),loose=draft?.prepared_loose??readyLoose(item);
   return status==='working'&&(cases>0||loose>0)?'partly_ready':status;
 }
+function itemProgressBadges(item,draft){
+  const status=itemProgress(item,draft);
+  if(status!=='partial')return progressBadges([status]);
+  const readyCase=draft?.prepared_cases??readyCases(item);
+  const readyLooseCount=draft?.prepared_loose??readyLoose(item);
+  const partlyReady=(readyCase>0||readyLooseCount>0)&&(readyCase<remaining(item)||readyLooseCount<remainingLoose(item));
+  return progressBadges(partlyReady?[status,'partly_ready']:[status]);
+}
 const caseAndLoose=(cases,loose)=>[cases||!loose?number(cases)+' ケース':'',loose?number(loose)+' 個':''].filter(Boolean).join(' / ');
 function shippedPercent(item){
   const pack=item.effective_pack_size||1;
@@ -493,9 +502,9 @@ function detailQuantities(item){
 function renderOrderLine(item,product,canWork,cancelled){
   const pending=state.progressDrafts.get(item.id);
   const editable=canWork&&hasRemaining(item);
-  const status=itemProgress(item,pending);
+  const badges=itemProgressBadges(item,pending);
   const progress=canWork?`<button type="button" class="line-progress-button" data-action="edit-line-progress" data-id="${esc(item.id)}"
-    aria-label="${esc(item.product_name)}の進捗を変更">${badge(status)}</button>`:badge(status);
+    aria-label="${esc(item.product_name)}の進捗を変更">${badges}</button>`:badges;
   const shipping=editable&&canShipItem(item)?button('edit-line-progress','出荷登録','truck','secondary',
     `data-id="${esc(item.id)}" data-focus-shipment aria-label="${esc(item.product_name)}の出荷登録"`):'';
   const quantities=detailQuantities(item);
@@ -599,11 +608,11 @@ function updateLinePreparation(item,form,statusSelected=false){
     prepared_cases.value='0';
     prepared_loose.value='0';
   }
-  form.querySelector('[data-prepared-fields]').hidden=status.value==='unstarted';
+  form.querySelectorAll('[data-prepared-fields]').forEach(field=>{field.hidden=status.value==='unstarted';});
   const prep=linePreparation(item,form);
   if(prep){
     status.value=prep.status;
-    $('line-progress-state').innerHTML=badge(itemProgress(item,prep));
+    $('line-progress-state').innerHTML=itemProgressBadges(item,prep);
   }
 }
 function openLineProgress(id,focusShipment=false){
@@ -611,7 +620,7 @@ function openLineProgress(id,focusShipment=false){
   const item=state.detail.items.find(line=>line.id===id);
   if(!item)return;
   const history=state.detail.shipments.filter(shipment=>shipment.items?.some(line=>line.item_id===id));
-  const heading=`<div class="row line-progress-product"><strong>${esc(item.product_name)}</strong><span id="line-progress-state">${badge(itemProgress(item,state.progressDrafts.get(id)))}</span></div>`;
+  const heading=`<div class="row line-progress-product"><strong>${esc(item.product_name)}</strong><span id="line-progress-state">${itemProgressBadges(item,state.progressDrafts.get(id))}</span></div>`;
   const historySection=history.length?`<section class="line-shipment"><h3>出荷履歴</h3>${history.map(shipment=>shipmentEntry(shipment,id)).join('')}</section>`:'';
   if(!hasRemaining(item)){
     actionDialog('出荷済みの商品',heading+historySection+`<div class="dialog-actions">${button('close-action','閉じる','close')}</div>`);
@@ -629,15 +638,13 @@ function openLineProgress(id,focusShipment=false){
   const draft=state.progressDrafts.get(id);
   const status=draft?.status??item.work_status;
   actionDialog('進捗を変更',`${heading}<form id="line-progress-form" data-id="${esc(id)}">
-    <label>進捗<select name="status" aria-label="進捗" autofocus>${choices.map(choice=>
-      `<option value="${choice.id}" ${choice.id===status?'selected':''}>${choice.name}</option>`).join('')}</select></label>
-    <div data-prepared-fields ${status==='unstarted'?'hidden':''}>
-      <div class="form-grid">
-        ${field('準備済みケース数','prepared_cases',draft?.prepared_cases??readyCases(item),'text','inputmode="decimal"')}
-        ${field('準備済みバラ個数','prepared_loose',draft?.prepared_loose??readyLoose(item),'text','inputmode="numeric"')}
-      </div>
-      <p class="muted">未出荷の残数 ${caseAndLoose(remaining(item),remainingLoose(item))}</p>
+    <div class="line-progress-fields">
+      <label>進捗<select name="status" aria-label="進捗" autofocus>${choices.map(choice=>
+        `<option value="${choice.id}" ${choice.id===status?'selected':''}>${choice.name}</option>`).join('')}</select></label>
+      <div data-prepared-fields ${status==='unstarted'?'hidden':''}>${field('準備済みケース数','prepared_cases',draft?.prepared_cases??readyCases(item),'text','inputmode="decimal"')}</div>
+      <div data-prepared-fields ${status==='unstarted'?'hidden':''}>${field('準備済みバラ個数','prepared_loose',draft?.prepared_loose??readyLoose(item),'text','inputmode="numeric"')}</div>
     </div>
+    <p class="muted line-progress-remainder" data-prepared-fields ${status==='unstarted'?'hidden':''}>未出荷の残数 ${caseAndLoose(remaining(item),remainingLoose(item))}</p>
     <div class="dialog-actions">${button('close-action','閉じる','close')}<button type="submit" class="primary">反映</button></div>
   </form>
   ${historySection}`);
@@ -678,7 +685,8 @@ function shipmentForm(item){
         <p class="full">合計数量 <output data-ship-total></output></p>
         ${orderDateField('出荷日','shipped_on',today(),true)}
         ${carrierSelect(state.detail.header.planned_carrier_id||clientCarrier([item]))}
-        ${field('伝票番号','tracking_no','','text','maxlength="120"')}
+        <div class="full">${field('伝票番号','tracking_no','','text','maxlength="120" autocomplete="off" spellcheck="false" aria-describedby="tracking-number-hint"')}
+          <small id="tracking-number-hint" class="muted">登録時に配送業者に応じて番号を確認します。</small></div>
         <label class="full">出荷備考<textarea name="notes" maxlength="2000"></textarea></label>
       </div>
       <div class="dialog-actions"><button type="submit" class="primary">${icon('truck')}<span data-ship-label>出荷を登録</span></button></div>
