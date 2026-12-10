@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="styles.css?v=login-handlers">
   <script src="../shared/business-auth.js?v=20260928-session-persistence" defer></script>
   <script src="../shared/business-config.js" defer></script>
-  <script src="app.js?v=login-handlers" defer></script>
+  <script src="app.js?v=grade-order" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -61,7 +61,7 @@
     <section id="masters" class="panel" hidden>
       <div class="bar master-bar"><h2>規格一覧</h2><button type="button" data-master-create hidden>＋ 追加</button></div>
       <div class="table-wrap"><table>
-        <thead><tr><th scope="col">規格名</th><th scope="col">状態</th><th scope="col">操作</th></tr></thead>
+        <thead><tr><th scope="col">表示順</th><th scope="col">規格名</th><th scope="col">状態</th><th scope="col">操作</th></tr></thead>
         <tbody id="grade-rows"></tbody>
       </table></div>
     </section>
@@ -116,7 +116,8 @@
   <form id="master-form">
     <h2 id="master-title"></h2>
     <div class="form-grid">
-      <label class="wide">名前<input name="name" maxlength="100" required></label>
+      <label class="wide">規格名<textarea name="name" rows="2" maxlength="100" required></textarea></label>
+      <label>表示順（1が先頭）<input name="position" type="number" min="1" step="1" required></label>
       <label>状態<select name="active"><option value="true">利用中</option><option value="false">利用停止</option></select></label>
     </div>
     <p class="form-status" role="status"></p>

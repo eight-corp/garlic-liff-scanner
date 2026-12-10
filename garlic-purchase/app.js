@@ -99,10 +99,10 @@ function renderSuppliers() {
 
 function renderMasters() {
   $('grade-rows').innerHTML = state.masters.map(item =>
-    '<tr><td>' + escapeHtml(item.name) + '</td><td>' + (item.active ? '利用中' : '利用停止') + '</td><td>' +
-    (canManageMasters ? '<button type="button" data-master-edit="' + escapeHtml(item.name) + '">編集</button>' : '') +
+    '<tr><td>' + item.display_order + '</td><td>' + escapeHtml(item.name) + '</td><td>' + (item.active ? '利用中' : '利用停止') + '</td><td>' +
+    (canManageMasters ? '<button type="button" data-master-edit="' + item.display_order + '">編集</button>' : '') +
     '</td></tr>'
-  ).join('') || '<tr><td colspan="3">登録がありません。</td></tr>';
+  ).join('') || '<tr><td colspan="4">登録がありません。</td></tr>';
 }
 
 async function refreshSuppliers() {
@@ -244,6 +244,8 @@ function openMaster(item) {
   form.reset();
   form.querySelector('.form-status').textContent = '';
   $('master-title').textContent = item ? '規格を編集' : '規格を追加';
+  form.elements.position.max = state.masters.length + (item ? 0 : 1);
+  form.elements.position.value = item?.display_order ?? form.elements.position.max;
   if (item) {
     form.elements.name.value = item.name;
     form.elements.active.value = String(item.active);
@@ -308,9 +310,9 @@ saveForm($('supplier-form'), async () => {
 
 saveForm($('master-form'), async () => {
   const form = $('master-form').elements;
-  await auth.rpc('garlic_purchase_save_master', {
-    p_kind: 'grade', p_previous: editingMaster,
-    p_name: form.name.value.trim(), p_active: form.active.value === 'true'
+  await auth.rpc('garlic_purchase_save_grade', {
+    p_previous: editingMaster, p_name: form.name.value,
+    p_active: form.active.value === 'true', p_position: form.position.valueAsNumber
   });
   return [activeYear, 'マスターを保存しました。'];
 });
@@ -430,7 +432,7 @@ $('masters').addEventListener('click', event => {
   if (!canManageMasters) return;
   if (event.target.hasAttribute('data-master-create')) openMaster();
   if (event.target.hasAttribute('data-master-edit')) {
-    openMaster(state.masters.find(item => item.name === event.target.dataset.masterEdit));
+    openMaster(state.masters.find(item => item.display_order === Number(event.target.dataset.masterEdit)));
   }
 });
 $('receipt-create').addEventListener('click', () => { openReceipt(); refreshSuppliers(); });
