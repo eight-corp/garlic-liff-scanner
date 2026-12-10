@@ -441,12 +441,12 @@ function renderReceiptPreview() {
   const code = draft.harvest_year && supplier && (supplier.kind === '農家' || draft.receipt_date)
     ? supplierNumber(supplier, draft.harvest_year, draft.receipt_date) : '';
   const preview = $('receipt-preview-card');
-  preview.innerHTML = labelCard({receipt: {
+  preview.innerHTML = labelCard({
     ...draft, management_no: code,
     supplier_name: editingReceipt?.supplier_kind === draft.supplier_kind && editingReceipt.supplier_code === draft.supplier_code
       ? editingReceipt.supplier_name : supplier?.name,
     handler: draft.handler_worker_id ? handler?.workerName : editingReceipt?.handler
-  }});
+  });
   fitCardText(preview);
 }
 
@@ -520,8 +520,7 @@ function cardText(value, x, baseline, size, {width, start = false, bold = false,
     '" text-anchor="' + (start ? 'start' : 'middle') + '"' + style + fit + '>' + escapeHtml(text) + '</text>';
 }
 
-function labelCard(item, index) {
-  const r = item.receipt;
+function labelCard(r, index) {
   const position = index == null ? '' :
     ' style="left:' + cardColumns[index % cardColumns.length] + 'pt;top:' +
     cardRows[Math.floor(index / cardColumns.length)] + 'pt"';
@@ -532,7 +531,7 @@ function labelCard(item, index) {
   const rowText = (row, value, x, offset, size, options) =>
     cardText(value, x, rowY(row, offset), Number((size * rowScale).toFixed(2)), options);
   const headings = labels.map((label, row) => rowText(row, label, 28.68, 17.4, 12, {width: 50})).join('');
-  const selected = item.marks ?? receiptMarks(r);
+  const selected = receiptMarks(r);
   const centers = [129.74, 148.87, 169.16];
   const radii = [8.5, 10.43, 9.85];
   const circles = markOptions.map((mark, i) => selected.includes(mark) ?
@@ -594,7 +593,7 @@ function sheets(limit = Infinity) {
   let cards = [];
   for (const item of queue.values()) {
     for (let i = 0; i < printCount(item); i++) {
-      cards.push(labelCard(item, cards.length));
+      cards.push(labelCard(item.receipt, cards.length));
       if (cards.length === 12) {
         pages.push(renderSheet(cards));
         if (pages.length === limit) return pages.join('');
@@ -627,30 +626,27 @@ function updatePrintPreview() {
 }
 
 function renderQueue() {
-  $('label-queue').innerHTML = [...queue.values()].map(item => {
-    const {receipt: r, marks = receiptMarks(r)} = item;
-    return '<div class="queue-item" data-id="' + escapeHtml(r.id) + '"><strong>' + yearLabel(r.harvest_year) +
-    ' №' + r.entry_no + '　' + escapeHtml(r.supplier_name) + '　' + escapeHtml(r.grade) +
-    '</strong><label>枚数<input type="number" min="1" max="1200" step="1" value="' + printCount(item) +
-    '" data-count required></label><fieldset class="mark-options"><legend>○を付ける</legend>' +
-    markOptions.map(mark => '<label><input type="checkbox" value="' + mark + '" data-mark' +
-      (marks.includes(mark) ? ' checked' : '') + '>' + mark + '</label>').join('') +
-    '</fieldset><button type="button" data-remove>外す</button></div>';
+  $('label-queue').hidden = queue.size === 0;
+  $('label-queue-rows').innerHTML = [...queue.values()].map(item => {
+    const r = item.receipt;
+    return '<tr class="queue-item" data-id="' + escapeHtml(r.id) + '"><td>' + yearLabel(r.harvest_year) +
+      ' №' + r.entry_no + '</td><td>' + escapeHtml(r.supplier_name) + '</td><td>' + escapeHtml(r.grade) +
+      '</td><td><input type="number" aria-label="枚数" min="1" max="1200" step="1" value="' + printCount(item) +
+      '" data-count required></td><td><button type="button" data-remove>外す</button></td></tr>';
   }).join('');
   updatePrintPreview();
 }
 
 $('label-queue').addEventListener('change', event => {
-  const row = event.target.closest('.queue-item');
-  const item = queue.get(row?.dataset.id);
+  const input = event.target;
+  if (!input.matches('[data-count]')) return;
+  const item = queue.get(input.closest('.queue-item').dataset.id);
   if (!item) return;
-  if (event.target.matches('[data-count]')) {
-    if (event.target.validity.valid) item.count = event.target.valueAsNumber;
-    else event.target.value = item.count;
+  if (!input.validity.valid) {
+    input.value = printCount(item);
+    return;
   }
-  if (event.target.matches('[data-mark]')) {
-    item.marks = Array.from(row.querySelectorAll('[data-mark]:checked'), option => option.value);
-  }
+  item.count = input.valueAsNumber;
   updatePrintPreview();
 });
 $('label-queue').addEventListener('click', event => {

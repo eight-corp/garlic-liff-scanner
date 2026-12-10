@@ -80,9 +80,9 @@ dialog::backdrop { background: #10291878; }
 #number-preview:empty { display: none; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; margin-top: 16px; }
 .wide { grid-column: 1 / -1; }
-.queue-item { display: flex; flex-wrap: wrap; align-items: end; gap: 6px 10px; padding: 10px 0; border-bottom: 1px solid var(--border); }
-.queue-item strong { flex: 1 0 100%; min-width: 0; overflow-wrap: anywhere; }
-.queue-item > label { flex: 0 0 76px; }
+#label-queue { margin-top: 12px; }
+.queue-table :is(th, td) { padding: 6px clamp(5px, .55vw, 10px); }
+.queue-table input[data-count] { width: 4.25rem; min-height: 34px; padding: 4px 6px; }
 .mark-options { min-width: 0; margin: 0; padding: 0; border: 0; display: flex; align-items: center; gap: 10px; }
 .mark-options legend { padding: 0; font-size: .91rem; font-weight: 600; }
 .mark-options label { display: inline-flex; align-items: center; min-height: 42px; gap: 4px; white-space: nowrap; }
