@@ -6,12 +6,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>にんにく仕入管理</title>
-  <link rel="stylesheet" href="styles.css?v=original-cut-guides">
+  <link rel="stylesheet" href="styles.css?v=separate-receipt-scroll">
   <script src="../shared/business-auth.js?v=20260928-session-persistence" defer></script>
   <script src="../shared/business-config.js" defer></script>
   <link rel="stylesheet" href="../shared/supplier-tabs.css">
   <script src="../shared/supplier-tabs.js" defer></script>
-  <script src="app.js?v=original-cut-guides" defer></script>
+  <script src="app.js?v=separate-receipt-scroll" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -35,10 +35,9 @@
       <button type="button" data-view="masters" aria-pressed="false">規格一覧</button>
     </nav>
     <div id="receipts" class="receipt-workspace">
-      <section class="panel receipt-list" aria-label="仕入一覧">
+      <section class="panel receipt-list" aria-label="仕入一覧" tabindex="0">
         <div class="bar">
           <label>産年<select id="year"></select></label>
-          <label class="search">カードを検索<input type="search" id="receipt-search" placeholder="No.・生産者・規格・担当・返却など"></label>
           <button id="receipt-create" class="primary" type="button" hidden>＋ カードを登録</button>
           <a class="print-jump" href="#labels">カード印刷へ ↓</a>
         </div>
@@ -75,7 +74,7 @@
           <button type="button" id="previous">前へ</button><span id="page"></span><button type="button" id="next">次へ</button>
         </div>
       </section>
-      <section id="labels" class="panel receipt-print" aria-labelledby="print-title" tabindex="-1">
+      <section id="labels" class="panel receipt-print" aria-labelledby="print-title" tabindex="0">
         <div class="bar print-toolbar">
           <h2 id="print-title">カード印刷</h2>
           <button id="print-button" class="primary" type="button" disabled>印刷 / PDF保存</button>

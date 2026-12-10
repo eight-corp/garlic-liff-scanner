@@ -17,7 +17,7 @@ body:has(#workspace:not([hidden]) > #receipts:not([hidden])) .shell { max-width:
 a { color: var(--accent); }
 h1 { font-size: clamp(27px, 4vw, 38px); margin: 32px 0 12px; }
 h2 { margin: 0; font-size: 21px; }
-main { padding-bottom: 40px !important; }
+main.shell { padding-bottom: 40px; }
 #status:empty, .form-status:empty { display: none; }
 #status, .form-status { color: #9b3027; }
 #status.success { color: var(--accent); }
@@ -33,7 +33,7 @@ label { display: grid; align-content: start; gap: 4px; font-size: .91rem; font-w
 label input, label select, label textarea { min-width: 0; width: 100%; font-weight: 400; }
 .panel { border: 1px solid var(--border); border-radius: 14px; padding: 20px; background: white; }
 .receipt-workspace { display: grid; gap: 20px; align-items: start; }
-.receipt-workspace > .panel { min-width: 0; }
+.receipt-workspace > .panel { min-width: 0; max-height: calc(100dvh - 32px); overflow: auto; }
 .receipt-list th, .receipt-list td { padding-inline: clamp(6px, .6vw, 12px); }
 .receipt-list :is(th, td):not(:last-child) { white-space: normal; }
 .receipt-list .receipt-card-count { text-align: right; }
@@ -50,9 +50,28 @@ label input, label select, label textarea { min-width: 0; width: 100%; font-weig
 .print-toolbar { justify-content: space-between; align-items: center; }
 #labels { scroll-margin-top: 16px; }
 .print-jump { align-self: center; white-space: nowrap; }
-@media (min-width: 1120px) {
-  .receipt-workspace { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .receipt-print { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow: auto; }
+@media screen and (min-width: 1120px) {
+  body:has(#workspace:not([hidden]) > #receipts:not([hidden])) {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    overflow: hidden;
+  }
+  main.shell:has(#workspace:not([hidden]) > #receipts:not([hidden])) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    width: 100%;
+    padding-bottom: 16px;
+  }
+  #workspace:has(> #receipts:not([hidden])) { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+  .receipt-workspace {
+    flex: 1;
+    min-height: 0;
+    grid-template: minmax(0, 1fr) / repeat(2, minmax(0, 1fr));
+  }
+  .receipt-workspace > .panel { max-height: 100%; overscroll-behavior: contain; }
   .print-jump { display: none; }
 }
 .bar { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }

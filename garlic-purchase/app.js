@@ -108,7 +108,6 @@ function renderReceiptGradeFilter() {
 }
 
 function renderReceipts() {
-  const query = normalize($('receipt-search').value);
   const start = $('receipt-filter-start').value;
   const end = $('receipt-filter-end').value;
   const grade = $('receipt-filter-grade').value;
@@ -116,9 +115,7 @@ function renderReceipts() {
   const rows = state.receipts.filter(receipt => {
     const returned = receiptReturn(receipt);
     return (!start || receipt.receipt_date >= start) && (!end || receipt.receipt_date <= end) &&
-      (!grade || receipt.grade === grade) && (!returns || Boolean(returned) === (returns === 'with')) &&
-      normalize([receipt.entry_no, receipt.supplier_name, managementNo(receipt), receipt.grade,
-        receipt.handler, returned].join(' ')).includes(query);
+      (!grade || receipt.grade === grade) && (!returns || Boolean(returned) === (returns === 'with'));
   }).sort(compareReceipts);
   for (const button of $('receipt-columns').querySelectorAll('[data-sort]')) {
     const heading = button.closest('th');
@@ -1083,11 +1080,9 @@ function refreshReceiptList() {
   page = 0;
   renderReceipts();
 }
-$('receipt-search').addEventListener('input', refreshReceiptList);
 const receiptFilters = $('receipt-filters');
 receiptFilters.addEventListener('input', refreshReceiptList);
 $('receipt-filter-clear').addEventListener('click', () => {
-  $('receipt-search').value = '';
   for (const filter of receiptFilters.querySelectorAll('input, select')) filter.value = '';
   refreshReceiptList();
 });
