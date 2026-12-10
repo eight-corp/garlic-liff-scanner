@@ -21,9 +21,9 @@ test('shipment reductions preserve the original and return only the selected qua
     }});
     assert.equal(order.header.progress,'shipped');
     const original=order.shipments[0];
-    const correct=(fields={},actor='office')=>rpc(actor,'orders_correct_shipment_quantity',{...params(),
+    const correct=(fields={},actor='sales')=>rpc(actor,'orders_correct_shipment_quantity',{...params(),
       p_shipment_id:originalId,p_item_id:s.itemId,p_cases:8,p_loose:1,p_reason:'数量確認',...fields});
-    await assert.rejects(correct({},'sales'),/権限/);
+    await assert.rejects(correct({},'viewer'),/権限/);
     await assert.rejects(correct({p_cases:11}),/元の出荷数量以内/);
     await assert.rejects(correct({p_reason:''}),/訂正理由/);
     order=await correct();
@@ -34,6 +34,7 @@ test('shipment reductions preserve the original and return only the selected qua
     assert.deepEqual(order.items.map(row=>[row.line_progress,row.shipped_quantity,row.shipped_loose_quantity,row.ready_case_quantity,row.ready_loose_quantity]),
       [['partial',8,1,2,2],['shipped',2,0,0,0]]);
     assert.equal(order.events[0].kind,'shipment_corrected');
+    assert.equal(order.events[0].actor_id,'sales');
     await assert.rejects(correct(),/訂正できる出荷記録/);
     order=await correct({p_shipment_id:active.id,p_cases:0,p_loose:0});
     assert.deepEqual(order.items.map(row=>[row.line_progress,row.shipped_quantity,row.ready_case_quantity]),

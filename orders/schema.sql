@@ -1301,7 +1301,6 @@ declare r public.orders_orders; s public.orders_shipments; i public.orders_shipm
   v_replacement uuid; v_reason text:=left(btrim(coalesce(p_reason,'')),2000);
 begin
   r:=orders_private.lock_order(p_worker_id,p_order_id,p_revision);
-  if not orders_private.can_approve() then raise exception '注文承認の権限がありません。' using errcode='42501'; end if;
   if r.status<>'confirmed' then raise exception '確定済みの注文だけ出荷数量を訂正できます。'; end if;
   if v_reason='' then raise exception '訂正理由を入力してください。'; end if;
 

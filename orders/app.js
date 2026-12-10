@@ -536,12 +536,14 @@ function shipmentProducts(shipment){
 }
 function shipmentEntry(shipment,lineId=''){
   const disabled=shipment.voided_at;
+  const canCorrect=!!lineId&&capabilities().canOperate;
+  const canCancel=capabilities().canApprove;
   return `<div class="shipment-entry ${disabled?'voided':''}">
     <div class="row"><strong>${date(shipment.shipped_on)}　${esc(shipment.carrier_name||'配送業者未設定')}</strong>
-      ${disabled?badge('cancelled'):capabilities().canApprove?`<div class="row">
-        ${lineId?button('correct-shipment-quantity','出荷数量を訂正','edit','secondary',
+      ${disabled?badge('cancelled'):canCorrect||canCancel?`<div class="row">
+        ${canCorrect?button('correct-shipment-quantity','出荷数量を訂正','edit','secondary',
           `data-id="${esc(shipment.id)}" data-line-id="${esc(lineId)}"`):''}
-        ${button('void-shipment','出荷取消','reset','secondary',`data-id="${esc(shipment.id)}" data-line-id="${esc(lineId)}"`)}</div>`:''}</div>
+        ${canCancel?button('void-shipment','出荷取消','reset','secondary',`data-id="${esc(shipment.id)}" data-line-id="${esc(lineId)}"`):''}</div>`:''}</div>
     <p>${shipmentProducts(shipment)}</p>
     <p>伝票番号：${esc(shipment.tracking_no||'—')}　${esc(shipment.worker_name||'')}</p>
     ${shipment.notes?`<p class="note">${esc(shipment.notes)}</p>`:''}
@@ -718,7 +720,7 @@ function dismissOrderDetail(){
   $('order-dialog').close();
 }
 function shipmentQuantityDialog(id,lineId){
-  if(!capabilities().canApprove)return;
+  if(!capabilities().canOperate)return;
   const shipment=state.detail.shipments.find(record=>record.id===id&&!record.voided_at);
   const line=shipment?.items.find(item=>item.item_id===lineId);
   if(!line)return;
