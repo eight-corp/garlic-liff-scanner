@@ -36,6 +36,7 @@ label input, label select, label textarea { min-width: 0; width: 100%; font-weig
 .receipt-workspace > .panel { min-width: 0; }
 .receipt-list th, .receipt-list td { padding-inline: clamp(6px, .6vw, 12px); }
 .receipt-list :is(th, td):not(:last-child) { white-space: normal; }
+.receipt-list .receipt-card-count { text-align: right; }
 #receipt-rows td:is(:nth-child(3), :nth-child(5), :nth-last-child(2)) {
   overflow-wrap: anywhere;
 }
@@ -141,6 +142,41 @@ dialog::backdrop { background: #10291878; }
 .receipt-preview h3 { margin: 14px 0 10px; font-size: .95rem; }
 #receipt-preview-card { display: flex; justify-content: center; min-height: 241px; padding: 8px 4px; }
 #receipt-preview-card .card-label { position: relative; flex: none; }
+#print-page-controls { margin: 0 0 10px; }
+.print-preview-area { position: relative; }
+.preview-slot { position: absolute; width: 180.74pt; height: 173pt; }
+.preview-slot:empty { border: 1px dashed #b2c5b7; }
+.preview-slot .card-label { inset: 0; pointer-events: none; }
+.preview-card {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+}
+.preview-card:hover, .preview-card[aria-expanded="true"], .preview-slot.drop-target {
+  box-shadow: 0 0 0 3px var(--accent);
+}
+.preview-slot.drag-source { z-index: 1; }
+.preview-slot.drag-source .card-label { opacity: .65; transform: translate(var(--drag-x), var(--drag-y)); }
+.preview-slot.drag-source .preview-card { cursor: grabbing; }
+#card-copy-menu {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  gap: 2px;
+  min-width: 130px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 6px 16px #10291833;
+}
+#card-copy-menu button { min-height: 36px; border-color: transparent; text-align: left; }
+#card-copy-menu button:hover:not(:disabled) { background: #e2eee5; }
 #label-preview:not(:empty) {
   position: relative;
   overflow: hidden;

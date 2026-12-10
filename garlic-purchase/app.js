@@ -66,6 +66,7 @@ function showView(view) {
     button.setAttribute('aria-pressed', String(selected));
     $(button.dataset.view).hidden = !selected;
   }
+  closeCopyMenu();
   if (view === 'receipts') fitCardText($('label-preview'));
 }
 
@@ -88,9 +89,9 @@ function renderReceipts() {
     const price = showPrice ? '<td>' + (formatPrice(r, '¥', ' ～ ') || '—') + '</td>' : '';
     return '<tr data-row-key="' + id + '"' + editAttrs + '><td>' + r.entry_no + '</td><td>' + dateLabel(r.receipt_date) + '</td><td>' +
       escapeHtml(r.supplier_name) + '</td><td>' + managementNo(r) + '</td><td>' + escapeHtml(r.grade) +
-      '</td>' + price + '<td>' + number(r.brix) + '</td><td>' + escapeHtml(r.handler) +
+      '</td><td class="receipt-card-count">' + number(r.required_cards ?? 1) + '</td>' + price + '<td>' + number(r.brix) + '</td><td>' + escapeHtml(r.handler) +
       '</td><td><button type="button" data-print-id="' + id + '">印刷に追加</button></td></tr>';
-  }).join('') || '<tr><td colspan="' + (showPrice ? 9 : 8) + '">該当するカードがありません。</td></tr>';
+  }).join('') || '<tr><td colspan="' + (showPrice ? 10 : 9) + '">該当するカードがありません。</td></tr>';
 }
 
 function matchesSupplier(supplier, query) {
@@ -497,6 +498,9 @@ function receiptMarks(receipt) {
 // Positions and sizes in PDF points from the Excel A4 landscape printout.
 const cardColumns = [19.08, 226.70, 434.35, 641.98];
 const cardRows = [17.28, 211.61, 405.94];
+const cardsPerPage = cardRows.length * cardColumns.length;
+const cardPosition = index => 'left:' + cardColumns[index % cardColumns.length] + 'pt;top:' +
+  cardRows[Math.floor(index / cardColumns.length)] + 'pt';
 const cardBodyTop = 28.44;
 const cardBodyBottom = 158.06;
 const cardBodyHeight = cardBodyBottom - cardBodyTop;
@@ -511,20 +515,18 @@ function cardGrid(rowCount, rowTop) {
 const sheetGuides = '<svg class="sheet-guides" viewBox="0 0 841.68 595.2" aria-hidden="true">' +
   '<path d="M213.32 17.34V564.06 M420.95 17.34V564.06 M628.60 17.34V564.06 ' +
   'M19.14 198.68H822.78 M19.14 393.01H822.78" fill="none" stroke="#000" stroke-width=".14"/></svg>';
-function cardText(value, x, y, size, {width, start = false, bold = false, proportional = false, centered = false} = {}) {
+function cardText(value, x, y, size, {width, anchor = 'middle', bold = false, proportional = false, centered = false} = {}) {
   const text = String(value ?? '').replace(/\s+/g, ' ').trim();
   if (!text) return '';
   const fit = width ? ' data-fit-width="' + width + '"' : '';
   const style = bold ? ' class="card-number"' : proportional ? ' class="card-producer"' : '';
   const baseline = centered ? ' dominant-baseline="central" data-center-y="' + y + '"' : '';
   return '<text x="' + x + '" y="' + y + '" font-size="' + size +
-    '" text-anchor="' + (start ? 'start' : 'middle') + '"' + baseline + style + fit + '>' + escapeHtml(text) + '</text>';
+    '" text-anchor="' + anchor + '"' + baseline + style + fit + '>' + escapeHtml(text) + '</text>';
 }
 
 function labelCard(r, index) {
-  const position = index == null ? '' :
-    ' style="left:' + cardColumns[index % cardColumns.length] + 'pt;top:' +
-    cardRows[Math.floor(index / cardColumns.length)] + 'pt"';
+  const position = index == null ? '' : ' style="' + cardPosition(index) + '"';
   const labels = ['仕入先', '仕入日', '規格', '糖度', ...(showPrice ? ['仕入価格'] : []), '返却コンテナ'];
   const rowHeight = cardBodyHeight / labels.length;
   const rowScale = labels.length === 5 ? 1 : 5 / labels.length;
@@ -545,7 +547,7 @@ function labelCard(r, index) {
   return '<article class="card-label"' + position + '>' +
     '<svg viewBox="-1 -1 183 179" role="img" aria-label="コンテナカード">' +
     '<g stroke="#000" fill="none">' + cardGrid(labels.length, rowY) + '</g>' +
-    cardText(cardCompany, 3.12, 23.64, 15.48, {width: 87, start: true}) +
+    cardText(cardCompany, 3.12, 23.64, 15.48, {width: 87, anchor: 'start'}) +
     cardText(managementNo(r), 137.40, cardBodyTop / 2, 24.12, {width: 80, bold: true, centered: true}) +
     headings +
     cardText(code, 75.69, cardBodyTop + rowHeight / 2, (code.length > 2 ? 19.08 : 26) * rowScale,
@@ -558,8 +560,7 @@ function labelCard(r, index) {
     (8.64 * rowScale).toFixed(2) + '" letter-spacing=".12">白・黒・むき</text>' + circles +
     (showPrice ? rowText(4, formatPrice(r, '￥', '～'), 119.04, 19.62, 20.64, {width: 118.08}) : '') +
     rowText(labels.length - 1, r.return_containers, 119.04, 17.85, 14, {width: 118.08}) +
-    cardText('担当:', .84, 168.38, 10.32, {start: true}) +
-    cardText(r.handler, 29.5, 168.38, 10.32, {width: 150, start: true}) + '</svg></article>';
+    cardText('担当: ' + (r.handler ?? ''), 179.90, 168.38, 10.32, {width: 179, anchor: 'end'}) + '</svg></article>';
 }
 
 const cardTextMetrics = document.createElement('canvas').getContext('2d');
@@ -602,24 +603,49 @@ function renderSheet(cards) {
 
 const printCount = item => item.count ?? item.receipt.required_cards ?? 1;
 
-function sheets(limit = Infinity) {
-  const pages = [];
-  let cards = [];
-  for (const item of queue.values()) {
-    for (let i = 0; i < printCount(item); i++) {
-      cards.push(labelCard(item.receipt, cards.length));
-      if (cards.length === 12) {
-        pages.push(renderSheet(cards));
-        if (pages.length === limit) return pages.join('');
-        cards = [];
-      }
+let printPages = [];
+let arrangePrint = false;
+let previewPage = 0;
+
+function placeNextCard(id, start = 0) {
+  for (let i = start; i < printPages.length; i++) {
+    const slot = printPages[i].indexOf(null);
+    if (slot !== -1) {
+      printPages[i][slot] = id;
+      return;
     }
   }
-  if (cards.length) pages.push(renderSheet(cards));
-  return pages.join('');
+  const page = Array(cardsPerPage).fill(null);
+  page[0] = id;
+  printPages.push(page);
+}
+
+function syncPrintPages() {
+  if (!arrangePrint) printPages = [];
+  const remaining = new Map([...queue].map(([id, item]) => [id, printCount(item)]));
+  for (const page of printPages) {
+    page.forEach((id, index) => {
+      const count = remaining.get(id);
+      if (count > 0) remaining.set(id, count - 1);
+      else page[index] = null;
+    });
+  }
+  printPages = printPages.filter(page => page.some(Boolean));
+  for (const [id, count] of remaining) {
+    for (let i = 0; i < count; i++) placeNextCard(id);
+  }
+  if (!printPages.length) arrangePrint = false;
+  previewPage = Math.max(0, Math.min(previewPage, printPages.length - 1));
 }
 
 const labelPreview = $('label-preview');
+const copyMenu = $('card-copy-menu');
+const copyRight = copyMenu.querySelector('[data-copy="right"]');
+const copyBelow = copyMenu.querySelector('[data-copy="below"]');
+let copyFrom = null;
+let drag = null;
+let skipPreviewClick = false;
+
 function scalePrintPreview() {
   const sheet = labelPreview.firstElementChild;
   if (!sheet || !labelPreview.clientWidth) return;
@@ -628,16 +654,148 @@ function scalePrintPreview() {
 }
 new ResizeObserver(scalePrintPreview).observe(labelPreview);
 
+function renderPrintPage() {
+  closeCopyMenu();
+  drag = null;
+  const page = printPages[previewPage];
+  $('print-page-controls').hidden = printPages.length < 2;
+  $('print-page-previous').disabled = previewPage === 0;
+  $('print-page-next').disabled = previewPage + 1 >= printPages.length;
+  $('print-page').textContent = (previewPage + 1) + ' / ' + printPages.length;
+  labelPreview.innerHTML = page ? renderSheet(page.map((id, index) => {
+    const receipt = queue.get(id)?.receipt;
+    const card = receipt ? labelCard(receipt) +
+      '<button type="button" class="preview-card" aria-controls="card-copy-menu" aria-expanded="false" aria-label="' + escapeHtml(receipt.supplier_name) +
+      ' №' + receipt.entry_no + 'のコピー"></button>' : '';
+    return '<div class="preview-slot" style="' + cardPosition(index) + '" data-slot="' + index + '">' + card + '</div>';
+  })) : '';
+  scalePrintPreview();
+  fitCardText(labelPreview);
+}
+
 function updatePrintPreview() {
+  syncPrintPages();
   const count = [...queue.values()].reduce((sum, item) => sum + printCount(item), 0);
   $('print-button').disabled = count === 0 || count > 1200;
   $('print-count').textContent = count === 0 ? '「印刷に追加」でカードを選びます。' : count > 1200 ?
     '一度に印刷できる枚数は1,200枚です。枚数を減らしてください。' :
-    count + '枚 / A4 ' + Math.ceil(count / 12) + 'ページ' + (count > 12 ? '（先頭ページを表示）' : '');
-  labelPreview.innerHTML = sheets(1);
-  scalePrintPreview();
-  fitCardText(labelPreview);
+    count + '枚 / A4 ' + printPages.length + 'ページ';
+  renderPrintPage();
 }
+
+function closeCopyMenu(restoreFocus = false) {
+  if (copyFrom) {
+    copyFrom.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) copyFrom.focus();
+  }
+  copyFrom = null;
+  copyMenu.hidden = true;
+}
+
+function openCopyMenu(button) {
+  closeCopyMenu();
+  const slot = Number(button.closest('[data-slot]').dataset.slot);
+  copyFrom = button;
+  copyFrom.setAttribute('aria-expanded', 'true');
+  copyRight.disabled = slot % cardColumns.length === cardColumns.length - 1;
+  copyBelow.disabled = slot + cardColumns.length >= cardsPerPage;
+  copyMenu.hidden = false;
+  const area = copyMenu.parentElement.getBoundingClientRect();
+  const card = button.getBoundingClientRect();
+  copyMenu.style.left = Math.max(0, Math.min(card.left - area.left, area.width - copyMenu.offsetWidth)) + 'px';
+  copyMenu.style.top = Math.max(0, Math.min(card.bottom - area.top, area.height - copyMenu.offsetHeight)) + 'px';
+  copyMenu.querySelector('button').focus({preventScroll: true});
+}
+
+function copyCard(mode) {
+  const from = Number(copyFrom.closest('[data-slot]').dataset.slot);
+  const page = printPages[previewPage];
+  const id = page[from];
+  const targets = mode === 'all' ? [...page.keys()] : [from + (mode === 'right' ? 1 : cardColumns.length)];
+  const copied = targets.filter(index => page[index] !== id);
+  if (!copied.length) {
+    closeCopyMenu(true);
+    return;
+  }
+  const currentCount = [...queue.values()].reduce((sum, item) => sum + printCount(item), 0);
+  if (currentCount + copied.length > 1200) {
+    $('print-count').textContent = '一度に印刷できる枚数は1,200枚です。';
+    closeCopyMenu(true);
+    return;
+  }
+  const displaced = copied.map(index => page[index]).filter(Boolean);
+  for (const index of copied) page[index] = id;
+  for (const oldId of displaced) placeNextCard(oldId, previewPage);
+  const item = queue.get(id);
+  item.count = printCount(item) + copied.length;
+  arrangePrint = true;
+  renderQueue();
+  labelPreview.querySelector('[data-slot="' + from + '"] button')?.focus({preventScroll: true});
+}
+
+labelPreview.addEventListener('click', event => {
+  const card = event.target.closest('.preview-card');
+  if (card && !(event.detail && skipPreviewClick)) openCopyMenu(card);
+});
+copyMenu.addEventListener('click', event => {
+  const action = event.target.closest('[data-copy]');
+  if (action && copyFrom && !action.disabled) copyCard(action.dataset.copy);
+});
+document.addEventListener('pointerdown', event => {
+  if (!copyMenu.contains(event.target)) closeCopyMenu();
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !copyMenu.hidden) closeCopyMenu(true);
+});
+
+labelPreview.addEventListener('pointerdown', event => {
+  const card = event.target.closest('.preview-card');
+  if (!card || event.button !== 0 || drag) return;
+  skipPreviewClick = false;
+  const slot = card.closest('[data-slot]');
+  drag = {id: event.pointerId, slot, x: event.clientX, y: event.clientY, target: null, moving: false};
+  card.setPointerCapture(event.pointerId);
+});
+labelPreview.addEventListener('pointermove', event => {
+  if (!drag || event.pointerId !== drag.id) return;
+  if (!drag.moving && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 7) return;
+  if (!drag.moving) {
+    drag.moving = true;
+    drag.slot.classList.add('drag-source');
+    drag.scale = Number(labelPreview.style.getPropertyValue('--preview-scale')) || 1;
+  }
+  drag.slot.style.setProperty('--drag-x', ((event.clientX - drag.x) / drag.scale) + 'px');
+  drag.slot.style.setProperty('--drag-y', ((event.clientY - drag.y) / drag.scale) + 'px');
+  const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-slot]');
+  const inside = target && labelPreview.contains(target) ? target : null;
+  drag.target?.classList.remove('drop-target');
+  drag.target = inside;
+  if (inside !== drag.slot) inside?.classList.add('drop-target');
+});
+function finishCardDrag(event) {
+  if (!drag || event.pointerId !== drag.id) return;
+  const {slot, target, moving} = drag;
+  drag = null;
+  slot.classList.remove('drag-source');
+  target?.classList.remove('drop-target');
+  skipPreviewClick = moving;
+  if (event.type !== 'pointerup' || !target || target === slot) return;
+  const from = Number(slot.dataset.slot);
+  const to = Number(target.dataset.slot);
+  const page = printPages[previewPage];
+  [page[from], page[to]] = [page[to], page[from]];
+  arrangePrint = true;
+  renderPrintPage();
+}
+for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  labelPreview.addEventListener(event, finishCardDrag);
+}
+$('print-page-controls').addEventListener('click', event => {
+  if (event.target.id === 'print-page-previous') previewPage--;
+  else if (event.target.id === 'print-page-next') previewPage++;
+  else return;
+  renderPrintPage();
+});
 
 function renderQueue() {
   $('label-queue').hidden = queue.size === 0;
@@ -669,7 +827,8 @@ $('label-queue').addEventListener('click', event => {
   renderQueue();
 });
 $('print-button').addEventListener('click', () => {
-  $('print-output').innerHTML = sheets();
+  $('print-output').innerHTML = printPages.map(page => renderSheet(page.map((id, index) =>
+    id ? labelCard(queue.get(id).receipt, index) : ''))).join('');
   fitCardText($('print-output'));
   window.print();
 });

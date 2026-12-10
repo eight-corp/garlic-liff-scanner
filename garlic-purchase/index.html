@@ -6,12 +6,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>にんにく仕入管理</title>
-  <link rel="stylesheet" href="styles.css?v=compact-print-queue">
+  <link rel="stylesheet" href="styles.css?v=card-copy-layout">
   <script src="../shared/business-auth.js?v=20260928-session-persistence" defer></script>
   <script src="../shared/business-config.js" defer></script>
   <link rel="stylesheet" href="../shared/supplier-tabs.css">
   <script src="../shared/supplier-tabs.js" defer></script>
-  <script src="app.js?v=center-card-supplier-numbers" defer></script>
+  <script src="app.js?v=card-copy-layout" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -44,7 +44,7 @@
         </div>
         <p class="result" id="receipt-count"></p>
         <div class="table-wrap"><table>
-          <thead><tr><th scope="col">№</th><th scope="col">仕入日</th><th scope="col">生産者</th><th scope="col">生産者番号</th><th scope="col">規格</th><th scope="col" data-price-field>仕入価格</th><th scope="col">糖度</th><th scope="col">担当</th><th scope="col">操作</th></tr></thead>
+          <thead><tr><th scope="col">№</th><th scope="col">仕入日</th><th scope="col">生産者</th><th scope="col">生産者番号</th><th scope="col">規格</th><th scope="col" class="receipt-card-count">枚数</th><th scope="col" data-price-field>仕入価格</th><th scope="col">糖度</th><th scope="col">担当</th><th scope="col">操作</th></tr></thead>
           <tbody id="receipt-rows"></tbody>
         </table></div>
         <div class="pager">
@@ -63,7 +63,19 @@
           </table>
         </div>
         <p id="print-count" class="result" aria-live="polite"></p>
-        <div id="label-preview"></div>
+        <div id="print-page-controls" class="pager" hidden>
+          <button id="print-page-previous" type="button" aria-label="前の印刷ページ">前へ</button>
+          <span id="print-page" aria-live="polite"></span>
+          <button id="print-page-next" type="button" aria-label="次の印刷ページ">次へ</button>
+        </div>
+        <div class="print-preview-area">
+          <div id="label-preview"></div>
+          <div id="card-copy-menu" hidden>
+            <button type="button" data-copy="all">全体にコピー</button>
+            <button type="button" data-copy="right">右にコピー</button>
+            <button type="button" data-copy="below">下にコピー</button>
+          </div>
+        </div>
       </section>
     </div>
 
