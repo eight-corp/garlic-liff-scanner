@@ -12,7 +12,7 @@
 body { margin: 0; }
 .shell { max-width: 1340px; padding: 0 28px; margin: auto; }
 .site-header { border-bottom: 1px solid var(--border); background: white; }
-.site-header .shell { min-height: 56px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.site-header .shell { min-height: 56px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 a { color: var(--accent); }
 h1 { font-size: clamp(27px, 4vw, 38px); margin: 32px 0 12px; }
 h2 { margin: 0; font-size: 21px; }

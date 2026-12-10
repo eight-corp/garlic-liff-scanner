@@ -6,17 +6,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>にんにく仕入管理</title>
-  <link rel="stylesheet" href="styles.css?v=supplier-tabs">
+  <link rel="stylesheet" href="styles.css?v=price-display">
   <script src="../shared/business-auth.js?v=20260928-session-persistence" defer></script>
   <script src="../shared/business-config.js" defer></script>
   <link rel="stylesheet" href="../shared/supplier-tabs.css">
   <script src="../shared/supplier-tabs.js" defer></script>
-  <script src="app.js?v=supplier-tabs" defer></script>
+  <script src="app.js?v=price-display" defer></script>
 </head>
 <body>
 <header class="site-header">
   <div class="shell">
     <a href="../menu.html?openExternalBrowser=1">‹ 業務メニュー</a>
+    <label id="price-display" class="status-switch" hidden>
+      <input id="show-price" type="checkbox" role="switch" aria-label="価格表示" checked>
+      <span class="switch-track" aria-hidden="true"></span>価格表示
+      <span class="switch-on" aria-hidden="true">ON</span><span class="switch-off" aria-hidden="true">OFF</span>
+    </label>
     <span id="session-user"></span>
   </div>
 </header>
@@ -38,7 +43,7 @@
       </div>
       <p class="result" id="receipt-count"></p>
       <div class="table-wrap"><table>
-        <thead><tr><th scope="col">№</th><th scope="col">仕入日</th><th scope="col">生産者</th><th scope="col">生産者番号</th><th scope="col">規格</th><th scope="col">仕入価格</th><th scope="col">糖度</th><th scope="col">担当</th><th scope="col">操作</th></tr></thead>
+        <thead><tr><th scope="col">№</th><th scope="col">仕入日</th><th scope="col">生産者</th><th scope="col">生産者番号</th><th scope="col">規格</th><th scope="col" data-price-field>仕入価格</th><th scope="col">糖度</th><th scope="col">担当</th><th scope="col">操作</th></tr></thead>
         <tbody id="receipt-rows"></tbody>
       </table></div>
       <div class="pager">
@@ -105,8 +110,8 @@
       <div class="receipt-selector">
         <label>規格<input type="search" id="grade-search" aria-label="規格の絞り込み" placeholder="規格名で絞り込み"><select name="grade" aria-label="規格" required></select></label>
       </div>
-      <label>価格（下）<input name="price_low" type="number" min="0" max="999999999" step="any"></label>
-      <label>価格（上）<input name="price_high" type="number" min="0" max="999999999" step="any"></label>
+      <label data-price-field>価格（下）<input name="price_low" type="number" min="0" max="999999999" step="any"></label>
+      <label data-price-field>価格（上）<input name="price_high" type="number" min="0" max="999999999" step="any"></label>
       <label>糖度<input name="brix" type="number" min="0" max="100" step="any"></label>
       <label>担当者<select name="handler_worker_id" required></select></label>
       <label class="wide">返却コンテナ<input name="return_containers" maxlength="32" placeholder="例 40個、パレット2枚"></label>

@@ -7,6 +7,7 @@ const markOptions = ['白', '黒', 'むき'];
 const supplierKinds = ['農家', '業者'];
 const supplierLabel = kind => kind === '業者' ? '業者' : '生産者';
 const producerChangeKey = 'garlic.producers.changed';
+const priceDisplayKey = 'garlic.purchase.showPrice';
 const auth = window.BusinessAuth;
 auth.init(window.BusinessConfig.url, window.BusinessConfig.key);
 
@@ -33,11 +34,8 @@ function supplierNumber(supplier, year, date) {
 }
 const supplierKey = (kind, code) => kind + ':' + code;
 const managementNo = receipt => receipt.management_no;
-const priceLabel = receipt => {
-  if (receipt.price_low == null) return '—';
-  const low = '¥' + number(receipt.price_low);
-  return receipt.price_high == null ? low : low + ' ～ ¥' + number(receipt.price_high);
-};
+const formatPrice = (receipt, symbol, separator) => [receipt.price_low, receipt.price_high]
+  .filter(value => value != null).map(value => symbol + number(value)).join(separator);
 
 const pageSize = 30;
 const queue = new Map();
@@ -46,6 +44,7 @@ let session;
 let canEdit = false;
 let canEditVendors = false;
 let canManageMasters = false;
+let showPrice = true;
 let editingMaster;
 let activeYear = currentYear;
 let page = 0;
@@ -84,13 +83,14 @@ function renderReceipts() {
   $('receipt-rows').innerHTML = rows.slice(page * pageSize, (page + 1) * pageSize).map(receipt => {
     const r = receipt;
     const id = escapeHtml(r.id);
-    return '<tr><td>' + r.entry_no + '</td><td>' + dateLabel(r.receipt_date) + '</td><td>' +
+    const editAttrs = canEdit ? ' class="editable-row" tabindex="0" aria-label="№' + r.entry_no + ' ' +
+      escapeHtml(r.supplier_name) + 'の仕入を編集"' : '';
+    const price = showPrice ? '<td>' + (formatPrice(r, '¥', ' ～ ') || '—') + '</td>' : '';
+    return '<tr data-row-key="' + id + '"' + editAttrs + '><td>' + r.entry_no + '</td><td>' + dateLabel(r.receipt_date) + '</td><td>' +
       escapeHtml(r.supplier_name) + '</td><td>' + managementNo(r) + '</td><td>' + escapeHtml(r.grade) +
-      '</td><td>' + priceLabel(r) +
-      '</td><td>' + number(r.brix) + '</td><td>' + escapeHtml(r.handler) +
-      '</td><td><button type="button" data-print-id="' + id + '">印刷に追加</button>' +
-      (canEdit ? '<button type="button" data-edit-id="' + id + '">編集</button>' : '') + '</td></tr>';
-  }).join('') || '<tr><td colspan="9">該当するカードがありません。</td></tr>';
+      '</td>' + price + '<td>' + number(r.brix) + '</td><td>' + escapeHtml(r.handler) +
+      '</td><td><button type="button" data-print-id="' + id + '">印刷に追加</button></td></tr>';
+  }).join('') || '<tr><td colspan="' + (showPrice ? 9 : 8) + '">該当するカードがありません。</td></tr>';
 }
 
 function matchesSupplier(supplier, query) {
@@ -403,10 +403,17 @@ function receiptMarks(receipt) {
 // Positions and sizes in PDF points from the Excel A4 landscape printout.
 const cardColumns = [19.08, 226.70, 434.35, 641.98];
 const cardRows = [17.28, 211.61, 405.94];
-const cardGrid = '<path d="M0 28.44H94.08V0H180.74V158.06H0Z M94.08 28.44H180.74" stroke-width="1.68"/>' +
-  '<path d="M56.46 29.28V157.22" stroke-width=".84"/>' +
-  '<path d="M.84 54.42H179.90 M.84 80.34H179.90 M.84 106.28H179.90 M.84 132.20H179.90 ' +
-  'M94.14 29.28V54.42 M121.88 106.28V132.20" stroke-width=".14"/>';
+const cardBodyTop = 28.44;
+const cardBodyBottom = 158.06;
+const cardBodyHeight = cardBodyBottom - cardBodyTop;
+const cardOutline = '<path d="M0 28.44H94.08V0H180.74V158.06H0Z M94.08 28.44H180.74" stroke-width="1.68"/>' +
+  '<path d="M56.46 29.28V157.22" stroke-width=".84"/>';
+
+function cardGrid(rowCount, rowTop) {
+  const horizontal = Array.from({length: rowCount - 1}, (_, i) => 'M.84 ' + rowTop(i + 1) + 'H179.90').join(' ');
+  const vertical = 'M94.14 29.28V' + rowTop(1) + ' M121.88 ' + rowTop(3) + 'V' + rowTop(4);
+  return cardOutline + '<path d="' + horizontal + ' ' + vertical + '" stroke-width=".14"/>';
+}
 const sheetGuides = '<svg class="sheet-guides" viewBox="0 0 841.68 595.2" aria-hidden="true">' +
   '<path d="M213.32 17.34V564.06 M420.95 17.34V564.06 M628.60 17.34V564.06 ' +
   'M19.14 198.68H822.78 M19.14 393.01H822.78" fill="none" stroke="#000" stroke-width=".14"/></svg>';
@@ -424,37 +431,40 @@ function labelCard(item, index) {
   const position = index == null ? '' :
     ' style="left:' + cardColumns[index % cardColumns.length] + 'pt;top:' +
     cardRows[Math.floor(index / cardColumns.length)] + 'pt"';
-  const labels = [
-    ['仕入先', 45.84], ['仕入日', 71.76], ['規格', 97.70], ['糖度', 123.62], ['仕入価格', 149.54]
-  ].map(([label, baseline]) => cardText(label, 28.68, baseline, 12)).join('');
+  const labels = ['仕入先', '仕入日', '規格', '糖度', ...(showPrice ? ['仕入価格'] : []), '返却コンテナ'];
+  const rowHeight = cardBodyHeight / labels.length;
+  const rowScale = labels.length === 5 ? 1 : 5 / labels.length;
+  const rowY = (row, offset = 0) => (cardBodyTop + row * rowHeight + offset * rowScale).toFixed(2);
+  const rowText = (row, value, x, offset, size, options) =>
+    cardText(value, x, rowY(row, offset), Number((size * rowScale).toFixed(2)), options);
+  const headings = labels.map((label, row) => rowText(row, label, 28.68, 17.4, 12, {width: 50})).join('');
   const selected = item.marks ?? receiptMarks(r);
   const centers = [129.74, 148.87, 169.16];
   const radii = [8.5, 10.43, 9.85];
   const circles = markOptions.map((mark, i) => selected.includes(mark) ?
     '<g class="marked"><title>' + mark + '</title><ellipse cx="' + centers[i] +
-    '" cy="120.59" rx="' + radii[i] + '" ry="10.82" fill="none" stroke="#000" stroke-width=".645"/></g>' :
+    '" cy="' + rowY(3, 14.31) + '" rx="' + radii[i] + '" ry="' + (10.82 * rowScale).toFixed(2) +
+    '" fill="none" stroke="#000" stroke-width=".645"/></g>' :
     '').join('');
-  const price = r.price_low == null ? '' : '￥' + number(r.price_low) +
-    (r.price_high == null ? '' : '～￥' + number(r.price_high));
   const code = r.supplier_code == null ? '' : supplierCode(r.supplier_kind, r.supplier_code);
 
   return '<article class="card-label"' + position + '>' +
     '<svg viewBox="-1 -1 183 179" role="img" aria-label="コンテナカード">' +
-    '<g stroke="#000" fill="none">' + cardGrid + '</g>' +
+    '<g stroke="#000" fill="none">' + cardGrid(labels.length, rowY) + '</g>' +
     cardText(cardCompany, 3.12, 23.64, 15.48, {width: 87, start: true}) +
     cardText(managementNo(r), 137.40, 22.56, 24.12, {width: 80, bold: true}) +
-    labels +
-    cardText(code, 75.69, 48.36, code.length > 2 ? 19.08 : 26, {width: 34}) +
-    cardText(r.supplier_name, 137.88, 48.24, 19.92, {width: 80, proportional: true}) +
-    cardText(r.receipt_date ? dateLabel(r.receipt_date) : '', 118.86, 72.48, 15.48, {width: 124}) +
-    cardText(r.grade, 119.04, 99.98, 20.64, {width: 118.08}) +
-    cardText(r.brix == null ? '' : number(r.brix), 89.52, 126.26, 20.64, {width: 61}) +
-    '<text class="card-mark-text" x="125.42" y="122.42" font-size="8.64" letter-spacing=".12">白・黒・むき</text>' + circles +
-    cardText(price, 119.04, 151.82, 20.64, {width: 118.08}) +
+    headings +
+    rowText(0, code, 75.69, 19.92, code.length > 2 ? 19.08 : 26, {width: 34}) +
+    rowText(0, r.supplier_name, 137.88, 19.80, 19.92, {width: 80, proportional: true}) +
+    rowText(1, r.receipt_date ? dateLabel(r.receipt_date) : '', 118.86, 18.06, 15.48, {width: 120}) +
+    rowText(2, r.grade, 119.04, 19.64, 20.64, {width: 118.08}) +
+    rowText(3, r.brix == null ? '' : number(r.brix), 89.52, 19.98, 20.64, {width: 61}) +
+    '<text class="card-mark-text" x="125.42" y="' + rowY(3, 16.14) + '" font-size="' +
+    (8.64 * rowScale).toFixed(2) + '" letter-spacing=".12">白・黒・むき</text>' + circles +
+    (showPrice ? rowText(4, formatPrice(r, '￥', '～'), 119.04, 19.62, 20.64, {width: 118.08}) : '') +
+    rowText(labels.length - 1, r.return_containers, 119.04, 17.85, 14, {width: 118.08}) +
     cardText('担当:', .84, 168.38, 10.32, {start: true}) +
-    cardText(r.handler, 29.5, 168.38, 10.32, {width: r.return_containers ? 69 : 150, start: true}) +
-    (r.return_containers ? cardText('返却コンテナ', 101, 166.2, 8.64, {start: true}) +
-      cardText(r.return_containers, 101, 176.2, 8.64, {width: 80, start: true}) : '') + '</svg></article>';
+    cardText(r.handler, 29.5, 168.38, 10.32, {width: 150, start: true}) + '</svg></article>';
 }
 
 function fitCardText(container) {
@@ -571,6 +581,23 @@ $('year').addEventListener('change', async () => {
     select.disabled = false;
   }
 });
+function applyPriceDisplay(visible) {
+  showPrice = visible;
+  $('show-price').checked = visible;
+  for (const field of document.querySelectorAll('[data-price-field]')) field.hidden = !visible;
+  renderReceipts();
+  if ($('receipt-dialog').open) renderReceiptPreview();
+  updatePrintPreview();
+}
+
+$('show-price').addEventListener('change', event => {
+  const visible = event.target.checked;
+  localStorage.setItem(priceDisplayKey, String(visible));
+  applyPriceDisplay(visible);
+});
+window.addEventListener('storage', event => {
+  if (event.key === priceDisplayKey) applyPriceDisplay(event.newValue !== 'false');
+});
 $('receipt-search').addEventListener('input', () => { page = 0; renderReceipts(); });
 $('previous').addEventListener('click', () => { page--; renderReceipts(); });
 $('next').addEventListener('click', () => { page++; renderReceipts(); });
@@ -589,9 +616,9 @@ document.querySelector('[data-master-create]').addEventListener('click', () => {
 
 function bindEditableRows(tbody, lookup, openEditor, updateStatus, label) {
   function openRow(event) {
-    if (event.target.closest('.status-switch')) return;
+    if (event.target.closest('button, .status-switch')) return;
     const row = event.target.closest('.editable-row');
-    if (!row || row.querySelector('[data-row-active]').disabled) return;
+    if (!row || row.querySelector('[data-row-active]')?.disabled) return;
     if (event.type === 'keydown' && !['Enter', ' '].includes(event.key)) return;
     const item = lookup(row.dataset.rowKey);
     if (!item) return;
@@ -601,6 +628,7 @@ function bindEditableRows(tbody, lookup, openEditor, updateStatus, label) {
 
   tbody.addEventListener('click', openRow);
   tbody.addEventListener('keydown', openRow);
+  if (!updateStatus) return;
   tbody.addEventListener('change', async event => {
     const input = event.target;
     const row = input.closest('.editable-row');
@@ -656,15 +684,18 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden && (!$('suppliers').hidden || $('receipt-dialog').open)) refreshSuppliers();
 });
 $('supplier-create').addEventListener('click', () => openSupplier());
-$('receipt-rows').addEventListener('click', event => {
-  const {editId, printId} = event.target.dataset;
-  if (editId && canEdit) openReceipt(state.receipts.find(r => r.id === editId));
-  if (printId) {
-    const receipt = state.receipts.find(r => r.id === printId);
-    if (!queue.has(printId)) queue.set(printId, {receipt, count: 1});
-    renderQueue();
-    showView('labels');
-  }
+const findReceipt = id => state.receipts.find(receipt => receipt.id === id);
+const receiptRows = $('receipt-rows');
+bindEditableRows(receiptRows, findReceipt, openReceipt);
+receiptRows.addEventListener('click', event => {
+  const button = event.target.closest('button[data-print-id]');
+  if (!button) return;
+  const id = button.dataset.printId;
+  const receipt = findReceipt(id);
+  if (!receipt) return;
+  if (!queue.has(id)) queue.set(id, {receipt, count: 1});
+  renderQueue();
+  showView('labels');
 });
 async function start() {
   session = await auth.session();
@@ -676,7 +707,9 @@ async function start() {
   $('receipt-create').hidden = !canEdit;
   canManageMasters = auth.allows(session, appId, 'admin');
   for (const button of document.querySelectorAll('[data-master-create]')) button.hidden = !canManageMasters;
+  applyPriceDisplay(localStorage.getItem(priceDisplayKey) !== 'false');
   await load(currentYear, true);
+  $('price-display').hidden = false;
   $('workspace').hidden = false;
   setStatus('');
 }
