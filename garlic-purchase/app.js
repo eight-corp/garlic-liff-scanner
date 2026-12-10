@@ -511,13 +511,14 @@ function cardGrid(rowCount, rowTop) {
 const sheetGuides = '<svg class="sheet-guides" viewBox="0 0 841.68 595.2" aria-hidden="true">' +
   '<path d="M213.32 17.34V564.06 M420.95 17.34V564.06 M628.60 17.34V564.06 ' +
   'M19.14 198.68H822.78 M19.14 393.01H822.78" fill="none" stroke="#000" stroke-width=".14"/></svg>';
-function cardText(value, x, baseline, size, {width, start = false, bold = false, proportional = false} = {}) {
+function cardText(value, x, y, size, {width, start = false, bold = false, proportional = false, centered = false} = {}) {
   const text = String(value ?? '').replace(/\s+/g, ' ').trim();
   if (!text) return '';
   const fit = width ? ' data-fit-width="' + width + '"' : '';
   const style = bold ? ' class="card-number"' : proportional ? ' class="card-producer"' : '';
-  return '<text x="' + x + '" y="' + baseline + '" font-size="' + size +
-    '" text-anchor="' + (start ? 'start' : 'middle') + '"' + style + fit + '>' + escapeHtml(text) + '</text>';
+  const baseline = centered ? ' dominant-baseline="central" data-center-y="' + y + '"' : '';
+  return '<text x="' + x + '" y="' + y + '" font-size="' + size +
+    '" text-anchor="' + (start ? 'start' : 'middle') + '"' + baseline + style + fit + '>' + escapeHtml(text) + '</text>';
 }
 
 function labelCard(r, index) {
@@ -545,9 +546,10 @@ function labelCard(r, index) {
     '<svg viewBox="-1 -1 183 179" role="img" aria-label="コンテナカード">' +
     '<g stroke="#000" fill="none">' + cardGrid(labels.length, rowY) + '</g>' +
     cardText(cardCompany, 3.12, 23.64, 15.48, {width: 87, start: true}) +
-    cardText(managementNo(r), 137.40, 22.56, 24.12, {width: 80, bold: true}) +
+    cardText(managementNo(r), 137.40, cardBodyTop / 2, 24.12, {width: 80, bold: true, centered: true}) +
     headings +
-    rowText(0, code, 75.69, 19.92, code.length > 2 ? 19.08 : 26, {width: 34}) +
+    cardText(code, 75.69, cardBodyTop + rowHeight / 2, (code.length > 2 ? 19.08 : 26) * rowScale,
+      {width: 34, centered: true}) +
     rowText(0, r.supplier_name, 137.88, 19.80, 19.92, {width: 80, proportional: true}) +
     rowText(1, r.receipt_date ? dateLabel(r.receipt_date) : '', 118.86, 18.06, 15.48, {width: 120}) +
     rowText(2, r.grade, 119.04, 19.64, 20.64, {width: 118.08}) +
@@ -559,6 +561,8 @@ function labelCard(r, index) {
     cardText('担当:', .84, 168.38, 10.32, {start: true}) +
     cardText(r.handler, 29.5, 168.38, 10.32, {width: 150, start: true}) + '</svg></article>';
 }
+
+const cardTextMetrics = document.createElement('canvas').getContext('2d');
 
 function fitCardText(container) {
   const oversized = [];
@@ -573,13 +577,23 @@ function fitCardText(container) {
   }
   for (const {field, fitted, y} of oversized) {
     field.setAttribute('font-size', String(fitted));
-    field.setAttribute('y', y.toFixed(3));
+    if (!field.hasAttribute('data-center-y')) field.setAttribute('y', y.toFixed(3));
   }
   const stillWide = oversized.filter(({field, width}) => field.getComputedTextLength() > width);
   for (const {field, width} of stillWide) {
     field.setAttribute('textLength', String(width));
     field.setAttribute('lengthAdjust', 'spacingAndGlyphs');
   }
+  const centered = [...container.querySelectorAll('[data-center-y]')].map(field => {
+    const {fontSize, fontFamily} = getComputedStyle(field);
+    cardTextMetrics.font = fontSize + ' ' + fontFamily;
+    const metrics = cardTextMetrics.measureText(field.textContent);
+    // Align the visible digits to the center of the cell.
+    const offset = (metrics.fontBoundingBoxDescent - metrics.fontBoundingBoxAscent -
+      metrics.actualBoundingBoxDescent + metrics.actualBoundingBoxAscent) / 2;
+    return {field, y: Number(field.dataset.centerY) + (Number.isFinite(offset) ? offset : 0)};
+  });
+  for (const {field, y} of centered) field.setAttribute('y', y.toFixed(3));
 }
 
 function renderSheet(cards) {
