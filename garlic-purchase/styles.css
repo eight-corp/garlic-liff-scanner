@@ -201,7 +201,7 @@ dialog::backdrop { background: #10291878; }
 #label-preview:not(:empty) {
   position: relative;
   overflow: hidden;
-  aspect-ratio: 297 / 210;
+  aspect-ratio: 841.68 / 595.2;
   border: 1px solid var(--border);
 }
 #label-preview > .sheet {
@@ -212,8 +212,8 @@ dialog::backdrop { background: #10291878; }
   transform: scale(var(--preview-scale, 1));
   transform-origin: top left;
 }
-.sheet { position: relative; width: 297mm; height: 210mm; margin: 0 0 16px; background: white; color: black; }
-.sheet-guides { position: absolute; inset: 0; width: 100%; height: 210mm; pointer-events: none; }
+.sheet { position: relative; width: 841.68pt; height: 595.2pt; margin: 0 0 16px; background: white; color: black; }
+.sheet-guides { position: absolute; inset: 0; width: 841.68pt; height: 595.2pt; }
 .card-label { position: absolute; width: 180.74pt; height: 173pt; }
 .card-label svg { position: absolute; top: -1pt; left: -1pt; width: 183pt; height: 179pt; overflow: visible; }
 .card-label text { fill: black; font-family: "MS Gothic", "Yu Gothic", Meiryo, sans-serif; }
