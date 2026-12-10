@@ -401,7 +401,6 @@ function openReceipt(receipt) {
   }
   form.elements.required_cards.value = receipt?.required_cards ?? 1;
   const today = todayInJapan();
-  form.elements.harvest_year.readOnly = Boolean(receipt);
   form.elements.harvest_year.value = (receipt?.harvest_year ?? Number(today.slice(0, 4))) - 2018;
   form.elements.receipt_date.value = receipt?.receipt_date ?? today;
   gradePicker.setValue(receipt?.grade);
@@ -509,6 +508,17 @@ saveForm($('receipt-form'), async () => {
     p_receipt: {...data, id: receiptId},
     p_version: editingReceipt?.updated_at ?? null
   });
+  const queued = queue.get(result.id);
+  if (queued) {
+    queued.receipt = result;
+    renderQueue();
+  }
+  if (editingReceipt && result.harvest_year !== editingReceipt.harvest_year) {
+    state.receipts = state.receipts.filter(receipt => receipt.id !== result.id);
+    renderReceiptGradeFilter();
+    renderReceipts();
+    return [result.harvest_year, yearLabel(result.harvest_year) + '産の No. ' + result.entry_no + ' に変更しました。'];
+  }
   return [result.harvest_year, 'カード №' + result.entry_no + 'を保存しました。'];
 });
 
