@@ -117,4 +117,4 @@ https://eight-corp.github.io/garlic-liff-scanner/supabase/
 
 ## 生産者マスタの共用
 
-にんにく仕入管理のスキーマを準備し、`share-garlic-producer-master.sql` と `disable-producer-excel-import.sql` をこの順に実行します。生産者は各管理画面から登録・編集します。
+にんにく仕入管理のスキーマを準備し、`share-garlic-producer-master.sql` と `disable-producer-excel-import.sql` をこの順に実行します。生産者は各管理画面から登録・編集します。冷蔵庫管理の生産者・業者の追加・編集・削除を有効にするには、続けて `fridge-producer-management.sql` を実行します。パレットや仕入カードで使った番号は利用停止にします。

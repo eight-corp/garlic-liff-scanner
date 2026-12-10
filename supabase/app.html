@@ -520,7 +520,7 @@
       animation: launch-spin .8s linear infinite;
     }
     @keyframes launch-spin { to { transform: rotate(360deg); } }
-    .hidden { display: none !important; }
+    .hidden, .tab[hidden], #masterPanel [hidden] { display: none !important; }
     .section-title {
       display: flex;
       align-items: center;
@@ -1553,8 +1553,8 @@
     <form id="sharedProducerForm">
       <h2 id="sharedProducerTitle"></h2>
       <div class="form-grid">
-        <label>番号の下3桁<input name="code" type="number" min="1" max="999" step="1" required></label>
-        <label>生産者名<input name="name" maxlength="100" required></label>
+        <label><span id="sharedProducerCodeLabel">番号の下3桁</span><input name="code" type="number" min="1" max="999" step="1" required></label>
+        <label><span id="sharedProducerNameLabel">生産者名</span><input name="name" maxlength="100" required></label>
         <label>状態<select name="active"><option value="true">利用中</option><option value="false">利用停止</option></select></label>
       </div>
       <p id="sharedProducerStatus" role="status"></p>
@@ -1896,24 +1896,28 @@
       <div id="searchResults"></div>
     </section>
     <section id="masterPanel" class="panel hidden" data-panel="master">
-      <details class="master-section" id="sharedProducerSection">
-        <summary>生産者一覧</summary>
+      <details class="master-section" id="sharedProducerSection" open>
+        <summary>生産者一覧・管理</summary>
         <div class="master-body">
+          <p id="producerReadOnly" class="muted" hidden>追加・編集・削除は冷蔵庫管理の管理者が行えます。</p>
           <div id="producerListSummary" class="producer-list-summary"></div>
           <label class="producer-list-filter">生産者名で検索
             <input id="producerListSearch" type="search" autocomplete="off" placeholder="名前を入力">
           </label>
           <div class="action-row">
-            <button type="button" id="addSharedProducerBtn" hidden>生産者を登録</button>
+            <button type="button" id="addSharedProducerBtn" hidden>生産者を追加</button>
             <button type="button" id="refreshSharedProducerBtn" class="secondary">生産者一覧を更新</button>
           </div>
           <h3>4桁 生産者（仕入管理と共通）</h3>
           <div class="table-wrap producer-list-wrap">
             <table class="producer-list-table"><thead><tr><th>番号形式</th><th>生産者名</th><th>状態</th><th>操作</th></tr></thead><tbody id="producerAListRows"></tbody></table>
           </div>
-          <h3>7桁 生産者（D列）</h3>
+          <h3>7桁 業者（D列）</h3>
+          <div class="action-row">
+            <button type="button" id="addFridgeVendorBtn" hidden>業者を追加</button>
+          </div>
           <div class="table-wrap producer-list-wrap">
-            <table class="producer-list-table"><thead><tr><th>番号形式</th><th>生産者名</th></tr></thead><tbody id="producerDListRows"></tbody></table>
+            <table class="producer-list-table"><thead><tr><th>番号形式</th><th>業者名</th><th>状態</th><th>操作</th></tr></thead><tbody id="producerDListRows"></tbody></table>
           </div>
         </div>
       </details>
@@ -1991,6 +1995,7 @@
     let commonMode = false;
     let commonSession = null;
     let editingSharedProducer = null;
+    let editingProducerSource = 'A';
     let producerReadVersion = 0;
     const producerChangeKey = 'garlic.producers.changed';
     const commonApp = 'garlic_fridge';
@@ -2000,12 +2005,18 @@
       const canWrite = commonAllows('operator'), canAdmin = commonAllows('admin');
       document.querySelectorAll('[data-tab]').forEach(button => {
         const tab = button.dataset.tab;
-        button.hidden = tab === 'master' ? !canAdmin : ['inbound','outbound','move','register'].includes(tab) && !canWrite;
+        button.hidden = ['inbound','outbound','move','register'].includes(tab) && !canWrite;
       });
-      const workerSection=$('workerRows').closest('details');
-      if (workerSection) workerSection.hidden=true;
-      if (!canWrite) { setLaunchActionPending(false); if(['inbound','outbound','move','register','master'].includes(state.tab))setTab('search'); }
-      else if (!canAdmin && state.tab==='master')setTab('inventory');
+      document.querySelectorAll('#masterPanel > .master-section:not(#sharedProducerSection)').forEach(section => {
+        section.hidden = !canAdmin;
+      });
+      $('producerReadOnly').hidden = canAdmin;
+      const workerSection = $('workerRows').closest('details');
+      if (workerSection) workerSection.hidden = true;
+      if (!canWrite) {
+        setLaunchActionPending(false);
+        if (['inbound','outbound','move','register'].includes(state.tab)) setTab('search');
+      }
     }
     const APP_HOME_URL = location.origin + location.pathname;
     const state = {
@@ -2226,12 +2237,16 @@
           try { await refreshProducerMaster(); showToast('生産者一覧を更新しました。'); }
           catch (error) { showToast(error.message, true); }
         }));
-      $('addSharedProducerBtn').addEventListener('click', () => openSharedProducer());
-      $('producerAListRows').addEventListener('click', event => {
-        const button = event.target.closest('[data-edit-shared-producer]');
+      $('addSharedProducerBtn').addEventListener('click', () => openSharedProducer('A'));
+      $('addFridgeVendorBtn').addEventListener('click', () => openSharedProducer('D'));
+      $('sharedProducerSection').addEventListener('click', event => {
+        const button = event.target.closest('[data-producer-action]');
         if (!button) return;
-        const producer = masterProducers().find(p => p.producerSource === 'A' && p.producerNo === button.dataset.editSharedProducer);
-        if (producer) openSharedProducer(producer);
+        const { source, no } = button.closest('tr').dataset;
+        const producer = masterProducers().find(p => p.producerSource === source && p.producerNo === no);
+        if (!producer) return;
+        if (button.dataset.producerAction === 'edit') openSharedProducer(source, producer);
+        else deleteFridgeProducer(producer);
       });
       $('closeSharedProducerBtn').addEventListener('click', () => $('sharedProducerDialog').close());
       $('sharedProducerDialog').addEventListener('cancel', event => { if (state.busy) event.preventDefault(); });
@@ -2494,7 +2509,8 @@
     }
 
     function setTab(tab) {
-      if (commonMode && commonSession && ((tab==='master'&&!commonAllows('admin')) || (['inbound','outbound','move','register'].includes(tab)&&!commonAllows('operator'))))tab='search';
+      if (commonMode && commonSession && ['inbound','outbound','move','register'].includes(tab) &&
+          !commonAllows('operator')) tab = 'search';
       state.tab = tab;
       if (tab === 'master' && $('sharedProducerSection').open) {
         refreshProducerMaster().catch(error => showToast(error.message, true));
@@ -4311,17 +4327,23 @@
       renderSearch();
     }
 
-    function openSharedProducer(producer = null) {
+    function openSharedProducer(source, producer = null) {
       if (!commonAllows('admin')) return;
       const form = $('sharedProducerForm');
       editingSharedProducer = producer;
+      editingProducerSource = source;
+      const isVendor = source === 'D';
+      const entity = isVendor ? '業者' : '生産者';
       form.reset();
+      form.elements.code.max = isVendor ? 99 : 999;
+      $('sharedProducerCodeLabel').textContent = isVendor ? '番号の下2桁' : '番号の下3桁';
+      $('sharedProducerNameLabel').textContent = entity + '名';
       form.elements.code.value = producer?.producerBaseNumber ?? '';
       form.elements.code.disabled = Boolean(producer);
       form.elements.name.value = producer?.producerName ?? '';
       form.elements.active.value = String(producer?.active ?? true);
       $('sharedProducerStatus').textContent = '';
-      $('sharedProducerTitle').textContent = producer ? '生産者を編集' : '生産者を登録';
+      $('sharedProducerTitle').textContent = entity + (producer ? 'を編集' : 'を追加');
       $('sharedProducerDialog').showModal();
     }
 
@@ -4331,7 +4353,8 @@
       const status = $('sharedProducerStatus');
       status.textContent = '';
       try {
-        await BusinessAuth.rpc('save_shared_garlic_producer', {
+        const method = editingProducerSource === 'D' ? 'save_fridge_vendor' : 'save_shared_garlic_producer';
+        await BusinessAuth.rpc(method, {
           p_code: Number(form.elements.code.value), p_name: form.elements.name.value.trim(),
           p_active: form.elements.active.value === 'true', p_create: !editingSharedProducer,
           p_version: editingSharedProducer?.updatedAt ?? null
@@ -4341,14 +4364,38 @@
         return;
       }
       $('sharedProducerDialog').close();
-      try { localStorage.setItem(producerChangeKey, String(Date.now())); } catch {}
-      try { await refreshProducerMaster(); showToast('生産者を保存しました。'); }
-      catch { showToast('保存しました。一覧の更新に失敗しました。', true); }
+      await refreshProducerAfterWrite('保存しました。', editingProducerSource);
+    }
+
+    async function deleteFridgeProducer(producer) {
+      if (!commonAllows('admin') || state.busy) return;
+      const entity = producer.producerSource === 'D' ? '業者' : '生産者';
+      if (!window.confirm(entity + '「' + producer.producerName + '」を削除しますか？')) return;
+      await withBusy('', '削除中…', async () => {
+        try {
+          await BusinessAuth.rpc('delete_fridge_producer', {
+            p_source: producer.producerSource, p_no: producer.producerNo, p_version: producer.updatedAt
+          });
+        } catch (error) {
+          showToast(error.message, true);
+          return;
+        }
+        await refreshProducerAfterWrite('削除しました。', producer.producerSource);
+      });
+    }
+
+    async function refreshProducerAfterWrite(message, source) {
+      if (source === 'A') {
+        try { localStorage.setItem(producerChangeKey, String(Date.now())); } catch {}
+      }
+      try { await refreshProducerMaster(); showToast(message); }
+      catch { showToast(message + ' 一覧の更新に失敗しました。', true); }
     }
 
     function renderProducerList() {
       const producers = masterProducers();
       $('addSharedProducerBtn').hidden = !commonAllows('admin');
+      $('addFridgeVendorBtn').hidden = !commonAllows('admin');
       const query = cleanText(state.producerListQuery).toLowerCase();
       const aAll = producers.filter(p => p.producerSource !== 'D');
       const dAll = producers.filter(p => p.producerSource === 'D');
@@ -4366,15 +4413,16 @@
 
     function producerListRows(producers, source, emptyMessage = '登録されていません。') {
       if (!producers.length) {
-        return `<tr><td colspan="${source === 'A' ? 4 : 2}" class="muted">${esc(emptyMessage)}</td></tr>`;
+        return `<tr><td colspan="4" class="muted">${esc(emptyMessage)}</td></tr>`;
       }
       return producers.map(producer => {
         const p = enrichProducer({ ...producer, producerSource: source });
-        return `<tr>
+        return `<tr data-source="${source}" data-no="${esc(p.producerNo)}">
           <td>${esc(producerListCode(p))}</td>
           <td>${esc(p.producerName || '(名称なし)')}</td>
-          ${source === 'A' ? `<td>${p.active === false ? '利用停止' : '利用中'}</td><td>${commonAllows('admin')
-            ? `<button type="button" class="secondary" data-edit-shared-producer="${esc(p.producerNo)}">編集</button>` : ''}</td>` : ''}
+          <td>${p.active === false ? '利用停止' : '利用中'}</td>
+          <td>${commonAllows('admin') ? `<button type="button" class="secondary" data-producer-action="edit">編集</button>
+            <button type="button" class="secondary" data-producer-action="delete">削除</button>` : ''}</td>
         </tr>`;
       }).join('');
     }
