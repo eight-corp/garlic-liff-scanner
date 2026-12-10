@@ -6,10 +6,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>にんにく仕入管理</title>
-  <link rel="stylesheet" href="styles.css?v=harvest">
+  <link rel="stylesheet" href="styles.css?v=login-handlers">
   <script src="../shared/business-auth.js?v=20260928-session-persistence" defer></script>
   <script src="../shared/business-config.js" defer></script>
-  <script src="app.js?v=shared-producers" defer></script>
+  <script src="app.js?v=login-handlers" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -59,22 +59,11 @@
     </section>
 
     <section id="masters" class="panel" hidden>
-      <div class="master-grid">
-        <section>
-          <div class="bar master-bar"><h2>担当者一覧</h2><button type="button" data-master-create="handler" hidden>＋ 追加</button></div>
-          <div class="table-wrap"><table>
-            <thead><tr><th scope="col">担当者名</th><th scope="col">状態</th><th scope="col">操作</th></tr></thead>
-            <tbody id="handler-rows"></tbody>
-          </table></div>
-        </section>
-        <section>
-          <div class="bar master-bar"><h2>規格一覧</h2><button type="button" data-master-create="grade" hidden>＋ 追加</button></div>
-          <div class="table-wrap"><table>
-            <thead><tr><th scope="col">規格名</th><th scope="col">状態</th><th scope="col">操作</th></tr></thead>
-            <tbody id="grade-rows"></tbody>
-          </table></div>
-        </section>
-      </div>
+      <div class="bar master-bar"><h2>規格一覧</h2><button type="button" data-master-create hidden>＋ 追加</button></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th scope="col">規格名</th><th scope="col">状態</th><th scope="col">操作</th></tr></thead>
+        <tbody id="grade-rows"></tbody>
+      </table></div>
     </section>
 
     <section id="labels" class="panel" hidden>
@@ -103,7 +92,7 @@
       <label>価格（下）<input name="price_low" type="number" min="0" max="999999999" step="any"></label>
       <label>価格（上）<input name="price_high" type="number" min="0" max="999999999" step="any"></label>
       <label>糖度<input name="brix" type="number" min="0" max="100" step="any"></label>
-      <label>担当者<select name="handler" required></select></label>
+      <label>担当者<select name="handler_worker_id" required></select></label>
       <label>○を付ける<select name="mark"><option value="">なし</option><option>白</option><option>黒</option><option>むき</option></select></label>
     </div>
     <p class="form-status" role="status"></p>

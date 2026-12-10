@@ -43,7 +43,6 @@ td button + button { margin-left: 6px; }
 .pager, .actions { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 14px; }
 dialog { width: min(580px, 94vw); padding: 24px; border: 1px solid var(--border); border-radius: 12px; }
 dialog::backdrop { background: #10291878; }
-.master-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 24px; }
 .master-bar { justify-content: space-between; align-items: center; margin-bottom: 12px; }
 #number-preview { margin: 0; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; margin-top: 16px; }

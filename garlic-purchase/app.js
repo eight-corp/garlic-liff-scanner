@@ -30,7 +30,7 @@ const priceLabel = receipt => {
 
 const pageSize = 30;
 const queue = new Map();
-let state = {suppliers: [], receipts: [], years: [], masters: []};
+let state = {suppliers: [], receipts: [], years: [], masters: [], handlers: []};
 let session;
 let canEdit = false;
 let canManageMasters = false;
@@ -98,13 +98,11 @@ function renderSuppliers() {
 }
 
 function renderMasters() {
-  for (const kind of ['handler', 'grade']) {
-    $(kind + '-rows').innerHTML = state.masters.filter(item => item.kind === kind).map(item =>
-      '<tr><td>' + escapeHtml(item.name) + '</td><td>' + (item.active ? '利用中' : '利用停止') + '</td><td>' +
-      (canManageMasters ? '<button type="button" data-master-kind="' + kind + '" data-master-name="' +
-        escapeHtml(item.name) + '">編集</button>' : '') + '</td></tr>'
-    ).join('') || '<tr><td colspan="3">登録がありません。</td></tr>';
-  }
+  $('grade-rows').innerHTML = state.masters.map(item =>
+    '<tr><td>' + escapeHtml(item.name) + '</td><td>' + (item.active ? '利用中' : '利用停止') + '</td><td>' +
+    (canManageMasters ? '<button type="button" data-master-edit="' + escapeHtml(item.name) + '">編集</button>' : '') +
+    '</td></tr>'
+  ).join('') || '<tr><td colspan="3">登録がありません。</td></tr>';
 }
 
 async function refreshSuppliers() {
@@ -114,8 +112,13 @@ async function refreshSuppliers() {
     const data = await auth.rpc('garlic_purchase_list', {p_year: null});
     if (request !== suppliersRequestNo) return;
     state.suppliers = data.suppliers;
+    state.handlers = data.handlers;
     renderSuppliers();
-    if ($('receipt-dialog').open) fillSupplierPicker($('receipt-form').elements.supplier.value);
+    if ($('receipt-dialog').open) {
+      const form = $('receipt-form');
+      fillSupplierPicker(form.elements.supplier.value);
+      fillHandlerSelect(form.elements.handler_worker_id.value);
+    }
   } catch (error) {
     if (request === suppliersRequestNo) setStatus(error.message);
   }
@@ -176,13 +179,30 @@ function renderNumberPreview() {
   $('number-preview').textContent = year && kind === '農家' ? '生産者番号 ' + producerNo(year, Number(code)) : '';
 }
 
-function fillMasterSelect(kind, saved) {
-  const select = $('receipt-form').elements[kind];
-  const choices = state.masters.filter(item => item.kind === kind && item.active)
+function fillGradeSelect(saved) {
+  const select = $('receipt-form').elements.grade;
+  const choices = state.masters.filter(item => item.active)
     .map(item => new Option(item.name, item.name));
   if (saved && !choices.some(option => option.value === saved)) choices.unshift(new Option(saved, saved));
   select.replaceChildren(new Option(choices.length ? '選択してください' : 'マスターに項目を登録してください', ''), ...choices);
   select.value = saved || '';
+}
+
+function fillHandlerSelect(selected) {
+  const select = $('receipt-form').elements.handler_worker_id;
+  const names = new Map();
+  for (const user of state.handlers) names.set(user.workerName, (names.get(user.workerName) || 0) + 1);
+  const choices = state.handlers.map(user => new Option(
+    names.get(user.workerName) > 1 ? user.workerName + '（' + user.workerId + '）' : user.workerName,
+    user.workerId
+  ));
+  const savedHandler = editingReceipt?.handler;
+  const prompt = editingReceipt ?
+    (savedHandler ? '変更しない（' + savedHandler + '）' : '変更しない（担当者なし）') :
+    (choices.length ? '選択してください' : 'ログイン可能なユーザーがいません');
+  select.required = !editingReceipt;
+  select.replaceChildren(new Option(prompt, ''), ...choices);
+  select.value = choices.some(option => option.value === selected) ? selected : '';
 }
 
 function openReceipt(receipt) {
@@ -199,9 +219,8 @@ function openReceipt(receipt) {
   form.elements.harvest_year.value = receipt ? receipt.harvest_year - 2018 : '';
   form.elements.receipt_date.value = receipt?.receipt_date ?? today;
   if (!receipt) form.elements.company.value = 'エイト';
-  fillMasterSelect('grade', receipt?.grade);
-  fillMasterSelect('handler', receipt?.handler ?? state.masters.find(item =>
-    item.kind === 'handler' && item.active && item.name === session.workerName)?.name);
+  fillGradeSelect(receipt?.grade);
+  fillHandlerSelect(receipt ? '' : session.workerId);
   fillSupplierPicker(receipt ? supplierKey(receipt.supplier_kind, receipt.supplier_code) : '');
   $('receipt-dialog').showModal();
 }
@@ -219,12 +238,12 @@ function openSupplier(supplier) {
   $('supplier-dialog').showModal();
 }
 
-function openMaster(kind, item) {
-  editingMaster = {kind, previous: item?.name ?? null};
+function openMaster(item) {
+  editingMaster = item?.name ?? null;
   const form = $('master-form');
   form.reset();
   form.querySelector('.form-status').textContent = '';
-  $('master-title').textContent = (kind === 'handler' ? '担当者' : '規格') + (item ? 'を編集' : 'を追加');
+  $('master-title').textContent = item ? '規格を編集' : '規格を追加';
   if (item) {
     form.elements.name.value = item.name;
     form.elements.active.value = String(item.active);
@@ -290,7 +309,7 @@ saveForm($('supplier-form'), async () => {
 saveForm($('master-form'), async () => {
   const form = $('master-form').elements;
   await auth.rpc('garlic_purchase_save_master', {
-    p_kind: editingMaster.kind, p_previous: editingMaster.previous,
+    p_kind: 'grade', p_previous: editingMaster,
     p_name: form.name.value.trim(), p_active: form.active.value === 'true'
   });
   return [activeYear, 'マスターを保存しました。'];
@@ -409,9 +428,10 @@ $('receipt-form').elements.harvest_year.addEventListener('input', () =>
 $('receipt-form').elements.supplier.addEventListener('change', renderNumberPreview);
 $('masters').addEventListener('click', event => {
   if (!canManageMasters) return;
-  const {masterCreate, masterKind, masterName} = event.target.dataset;
-  if (masterCreate) openMaster(masterCreate);
-  if (masterKind) openMaster(masterKind, state.masters.find(item => item.kind === masterKind && item.name === masterName));
+  if (event.target.hasAttribute('data-master-create')) openMaster();
+  if (event.target.hasAttribute('data-master-edit')) {
+    openMaster(state.masters.find(item => item.name === event.target.dataset.masterEdit));
+  }
 });
 $('receipt-create').addEventListener('click', () => { openReceipt(); refreshSuppliers(); });
 $('supplier-refresh').addEventListener('click', refreshSuppliers);
