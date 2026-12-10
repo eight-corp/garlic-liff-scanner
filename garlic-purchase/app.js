@@ -212,7 +212,7 @@ function openReceipt(receipt) {
   form.reset();
   form.querySelector('.form-status').textContent = '';
   $('receipt-title').textContent = receipt ? 'カード №' + receipt.entry_no : 'カードを登録';
-  for (const field of ['company', 'price_low', 'price_high', 'brix', 'mark']) {
+  for (const field of ['company', 'price_low', 'price_high', 'brix', 'return_containers', 'mark']) {
     form.elements[field].value = receipt?.[field] ?? '';
   }
   form.elements.harvest_year.readOnly = Boolean(receipt);
@@ -331,7 +331,7 @@ function labelCard(item) {
     line(r.supplier_kind === '農家' ? '生産者' : '仕入先', r.supplier_name) +
     line('仕入日', dateLabel(r.receipt_date)) + line('規格', r.grade) +
     line('糖度', r.brix == null ? '' : number(r.brix), markings) +
-    line('仕入価格', r.price_low == null ? '' : priceLabel(r)) + line('担当', r.handler) + '</article>';
+    line('仕入価格', r.price_low == null ? '' : priceLabel(r)) + line('返却コンテナ', r.return_containers) + line('担当', r.handler) + '</article>';
 }
 
 function sheets(limit = Infinity) {
