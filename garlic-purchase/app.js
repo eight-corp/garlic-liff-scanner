@@ -49,6 +49,8 @@ let showPrice = true;
 let editingMaster;
 let activeYear = currentYear;
 let page = 0;
+let receiptSort = 'entry_no';
+let receiptDirection = -1;
 let requestNo = 0;
 let suppliersRequestNo = 0;
 let editingReceipt;
@@ -67,15 +69,62 @@ function showView(view) {
     button.setAttribute('aria-pressed', String(selected));
     $(button.dataset.view).hidden = !selected;
   }
-  closeCopyMenu();
+  closeCardPopup();
   if (view === 'receipts') fitCardText($('label-preview'));
+}
+
+const receiptCollator = new Intl.Collator('ja', {numeric: true, sensitivity: 'base'});
+const receiptSortValues = {
+  entry_no: receipt => receipt.entry_no,
+  receipt_date: receipt => receipt.receipt_date,
+  supplier_name: receipt => normalize(receipt.supplier_name),
+  management_no: managementNo,
+  grade: receipt => normalize(receipt.grade),
+  required_cards: receipt => receipt.required_cards ?? 1,
+  price: receipt => receipt.price_low ?? receipt.price_high,
+  brix: receipt => receipt.brix,
+  returns: receiptReturn,
+  handler: receipt => normalize(receipt.handler)
+};
+
+function compareReceipts(a, b) {
+  const value = receiptSortValues[receiptSort];
+  const first = value(a);
+  const second = value(b);
+  const firstBlank = first == null || first === '';
+  const secondBlank = second == null || second === '';
+  if (firstBlank || secondBlank) return Number(firstBlank) - Number(secondBlank) || b.entry_no - a.entry_no;
+  const compare = typeof first === 'number' && typeof second === 'number' ?
+    first - second : receiptCollator.compare(first, second);
+  return receiptDirection * compare || b.entry_no - a.entry_no;
+}
+
+function renderReceiptGradeFilter() {
+  const select = $('receipt-filter-grade');
+  const selected = select.value;
+  const names = [...new Set(state.receipts.map(receipt => receipt.grade).filter(Boolean))].sort(receiptCollator.compare);
+  select.replaceChildren(new Option('すべて', ''), ...names.map(name => new Option(name, name)));
+  select.value = names.includes(selected) ? selected : '';
 }
 
 function renderReceipts() {
   const query = normalize($('receipt-search').value);
-  const rows = state.receipts.filter(receipt => normalize([
-    receipt.entry_no, receipt.supplier_name, managementNo(receipt), receipt.grade
-  ].join(' ')).includes(query));
+  const start = $('receipt-filter-start').value;
+  const end = $('receipt-filter-end').value;
+  const grade = $('receipt-filter-grade').value;
+  const returns = $('receipt-filter-return').value;
+  const rows = state.receipts.filter(receipt => {
+    const returned = receiptReturn(receipt);
+    return (!start || receipt.receipt_date >= start) && (!end || receipt.receipt_date <= end) &&
+      (!grade || receipt.grade === grade) && (!returns || Boolean(returned) === (returns === 'with')) &&
+      normalize([receipt.entry_no, receipt.supplier_name, managementNo(receipt), receipt.grade,
+        receipt.handler, returned].join(' ')).includes(query);
+  }).sort(compareReceipts);
+  for (const button of $('receipt-columns').querySelectorAll('[data-sort]')) {
+    const heading = button.closest('th');
+    if (button.dataset.sort === receiptSort) heading.setAttribute('aria-sort', receiptDirection === 1 ? 'ascending' : 'descending');
+    else heading.removeAttribute('aria-sort');
+  }
   const pages = Math.max(1, Math.ceil(rows.length / pageSize));
   page = Math.min(page, pages - 1);
   $('receipt-count').textContent = rows.length + '件';
@@ -176,6 +225,7 @@ async function load(year, useLatest = false) {
   for (const receipt of state.receipts) {
     if (queue.has(receipt.id)) queue.get(receipt.id).receipt = receipt;
   }
+  renderReceiptGradeFilter();
   renderReceipts();
   renderSuppliers();
   renderMasters();
@@ -608,6 +658,9 @@ function renderSheet(cards) {
 }
 
 const printCount = item => item.count ?? item.receipt.required_cards ?? 1;
+const totalPrintCount = () => [...queue.values()].reduce((sum, item) => sum + printCount(item), 0);
+const printLimit = 1200;
+const printLimitMessage = '一度に印刷できる枚数は1,200枚です。';
 
 let printPages = [];
 let arrangePrint = false;
@@ -646,9 +699,11 @@ function syncPrintPages() {
 
 const labelPreview = $('label-preview');
 const copyMenu = $('card-copy-menu');
+const placeForm = $('card-place-form');
 const copyRight = copyMenu.querySelector('[data-copy="right"]');
 const copyBelow = copyMenu.querySelector('[data-copy="below"]');
-let copyFrom = null;
+let activeCardPopup = null;
+let cardPopupAnchor = null;
 let drag = null;
 let skipPreviewClick = false;
 
@@ -661,73 +716,94 @@ function scalePrintPreview() {
 new ResizeObserver(scalePrintPreview).observe(labelPreview);
 
 function renderPrintPage() {
-  closeCopyMenu();
+  closeCardPopup();
   drag = null;
-  const page = printPages[previewPage];
+  const page = printPages[previewPage] ?? Array(cardsPerPage).fill(null);
   $('print-page-controls').hidden = printPages.length < 2;
   $('print-page-previous').disabled = previewPage === 0;
   $('print-page-next').disabled = previewPage + 1 >= printPages.length;
   $('print-page').textContent = (previewPage + 1) + ' / ' + printPages.length;
-  labelPreview.innerHTML = page ? renderSheet(page.map((id, index) => {
+  labelPreview.innerHTML = renderSheet(page.map((id, index) => {
     const receipt = queue.get(id)?.receipt;
     const card = receipt ? labelCard(receipt) +
       '<button type="button" class="preview-card" aria-controls="card-copy-menu" aria-expanded="false" aria-label="' + escapeHtml(receipt.supplier_name) +
-      ' №' + receipt.entry_no + 'のコピー"></button>' : '';
-    return '<div class="preview-slot" style="' + cardPosition(index) + '" data-slot="' + index + '">' + card + '</div>';
-  })) : '';
+      ' №' + receipt.entry_no + 'のコピー"></button>' :
+      '<button type="button" class="preview-empty" aria-controls="card-place-form" aria-expanded="false" aria-label="枠' +
+      (index + 1) + 'にカードを配置"' + (state.receipts.length ? '' : ' disabled') + '>＋</button>';
+    return '<div class="preview-slot' + (receipt ? '' : ' is-empty') + '" style="' + cardPosition(index) +
+      '" data-slot="' + index + '">' + card + '</div>';
+  }));
   scalePrintPreview();
   fitCardText(labelPreview);
 }
 
 function updatePrintPreview() {
   syncPrintPages();
-  const count = [...queue.values()].reduce((sum, item) => sum + printCount(item), 0);
-  $('print-button').disabled = count === 0 || count > 1200;
-  $('print-count').textContent = count === 0 ? '「印刷に追加」でカードを選びます。' : count > 1200 ?
-    '一度に印刷できる枚数は1,200枚です。枚数を減らしてください。' :
+  const count = totalPrintCount();
+  $('print-button').disabled = count === 0 || count > printLimit;
+  $('print-count').textContent = count === 0 ? '「印刷に追加」または空き枠からカードを選びます。' : count > printLimit ?
+    printLimitMessage + '枚数を減らしてください。' :
     count + '枚 / A4 ' + printPages.length + 'ページ';
   renderPrintPage();
 }
 
-function closeCopyMenu(restoreFocus = false) {
-  if (copyFrom) {
-    copyFrom.setAttribute('aria-expanded', 'false');
-    if (restoreFocus) copyFrom.focus();
-  }
-  copyFrom = null;
-  copyMenu.hidden = true;
+function closeCardPopup(restoreFocus = false) {
+  if (!activeCardPopup) return;
+  activeCardPopup.hidden = true;
+  cardPopupAnchor.setAttribute('aria-expanded', 'false');
+  if (restoreFocus) cardPopupAnchor.focus({preventScroll: true});
+  activeCardPopup = null;
+  cardPopupAnchor = null;
+}
+
+function positionCardPopup() {
+  const area = activeCardPopup.parentElement.getBoundingClientRect();
+  const card = cardPopupAnchor.getBoundingClientRect();
+  activeCardPopup.style.left = Math.max(0, Math.min(card.left - area.left, area.width - activeCardPopup.offsetWidth)) + 'px';
+  activeCardPopup.style.top = Math.max(0, Math.min(card.bottom - area.top, area.height - activeCardPopup.offsetHeight)) + 'px';
+}
+
+function openCardPopup(popup, anchor, focus) {
+  closeCardPopup();
+  activeCardPopup = popup;
+  cardPopupAnchor = anchor;
+  anchor.setAttribute('aria-expanded', 'true');
+  popup.hidden = false;
+  positionCardPopup();
+  focus.focus({preventScroll: true});
 }
 
 function openCopyMenu(button) {
-  closeCopyMenu();
   const slot = Number(button.closest('[data-slot]').dataset.slot);
-  copyFrom = button;
-  copyFrom.setAttribute('aria-expanded', 'true');
   copyRight.disabled = slot % cardColumns.length === cardColumns.length - 1;
   copyBelow.disabled = slot + cardColumns.length >= cardsPerPage;
-  copyMenu.hidden = false;
-  const area = copyMenu.parentElement.getBoundingClientRect();
-  const card = button.getBoundingClientRect();
-  copyMenu.style.left = Math.max(0, Math.min(card.left - area.left, area.width - copyMenu.offsetWidth)) + 'px';
-  copyMenu.style.top = Math.max(0, Math.min(card.bottom - area.top, area.height - copyMenu.offsetHeight)) + 'px';
-  copyMenu.querySelector('button').focus({preventScroll: true});
+  openCardPopup(copyMenu, button, copyMenu.querySelector('button'));
 }
 
-function copyCard(mode) {
-  const from = Number(copyFrom.closest('[data-slot]').dataset.slot);
+function openPlaceForm(button) {
+  placeForm.reset();
+  $('card-place-status').textContent = '';
+  openCardPopup(placeForm, button, placeForm.elements.entry_no);
+}
+
+function copyTargets(from, mode) {
+  if (mode === 'all') return [...printPages[previewPage].keys()];
+  const columns = cardColumns.length;
+  const step = mode === 'right' ? 1 : columns;
+  const end = mode === 'right' ? (Math.floor(from / columns) + 1) * columns : cardsPerPage;
+  const targets = [];
+  for (let index = from + step; index < end; index += step) targets.push(index);
+  return targets;
+}
+
+function copyCards(from, targets) {
   const page = printPages[previewPage];
   const id = page[from];
-  const targets = mode === 'all' ? [...page.keys()] : [from + (mode === 'right' ? 1 : cardColumns.length)];
   const copied = targets.filter(index => page[index] !== id);
-  if (!copied.length) {
-    closeCopyMenu(true);
-    return;
-  }
-  const currentCount = [...queue.values()].reduce((sum, item) => sum + printCount(item), 0);
-  if (currentCount + copied.length > 1200) {
-    $('print-count').textContent = '一度に印刷できる枚数は1,200枚です。';
-    closeCopyMenu(true);
-    return;
+  if (!copied.length) return false;
+  if (totalPrintCount() + copied.length > printLimit) {
+    $('print-count').textContent = printLimitMessage;
+    return false;
   }
   const displaced = copied.map(index => page[index]).filter(Boolean);
   for (const index of copied) page[index] = id;
@@ -736,43 +812,139 @@ function copyCard(mode) {
   item.count = printCount(item) + copied.length;
   arrangePrint = true;
   renderQueue();
-  labelPreview.querySelector('[data-slot="' + from + '"] button')?.focus({preventScroll: true});
+  return true;
 }
 
 labelPreview.addEventListener('click', event => {
+  if (event.detail && skipPreviewClick) return;
   const card = event.target.closest('.preview-card');
-  if (card && !(event.detail && skipPreviewClick)) openCopyMenu(card);
+  const empty = event.target.closest('.preview-empty');
+  if (card) openCopyMenu(card);
+  else if (empty && !empty.disabled) openPlaceForm(empty);
 });
 copyMenu.addEventListener('click', event => {
   const action = event.target.closest('[data-copy]');
-  if (action && copyFrom && !action.disabled) copyCard(action.dataset.copy);
+  if (!action || activeCardPopup !== copyMenu || action.disabled) return;
+  const from = Number(cardPopupAnchor.closest('[data-slot]').dataset.slot);
+  if (copyCards(from, copyTargets(from, action.dataset.copy))) {
+    labelPreview.querySelector('[data-slot="' + from + '"] button')?.focus({preventScroll: true});
+  } else closeCardPopup(true);
+});
+placeForm.addEventListener('submit', event => {
+  event.preventDefault();
+  if (activeCardPopup !== placeForm) return;
+  const entryNo = placeForm.elements.entry_no.valueAsNumber;
+  const receipt = state.receipts.find(item => Number(item.entry_no) === entryNo);
+  if (!receipt || totalPrintCount() >= printLimit) {
+    $('card-place-status').textContent = receipt ? printLimitMessage : '仕入一覧に該当するNo.がありません。';
+    positionCardPopup();
+    return;
+  }
+  const index = Number(cardPopupAnchor.closest('[data-slot]').dataset.slot);
+  const page = printPages[previewPage] ??= Array(cardsPerPage).fill(null);
+  if (page[index] != null) return;
+  const item = queue.get(receipt.id);
+  if (item) item.count = printCount(item) + 1;
+  else queue.set(receipt.id, {receipt, count: 1});
+  page[index] = receipt.id;
+  arrangePrint = true;
+  renderQueue();
+  labelPreview.querySelector('[data-slot="' + index + '"] button')?.focus({preventScroll: true});
+});
+labelPreview.addEventListener('contextmenu', event => {
+  const card = event.target.closest('.preview-card');
+  if (!card || drag || event.pointerType === 'touch') return;
+  event.preventDefault();
+  const slot = Number(card.closest('[data-slot]').dataset.slot);
+  const page = printPages[previewPage];
+  const id = page[slot];
+  page[slot] = null;
+  const item = queue.get(id);
+  const count = printCount(item) - 1;
+  if (count > 0) item.count = count;
+  else queue.delete(id);
+  arrangePrint = true;
+  renderQueue();
 });
 document.addEventListener('pointerdown', event => {
-  if (!copyMenu.contains(event.target)) closeCopyMenu();
+  if (activeCardPopup && !activeCardPopup.contains(event.target)) closeCardPopup();
 });
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && !copyMenu.hidden) closeCopyMenu(true);
+  if (event.key === 'Escape' && activeCardPopup) closeCardPopup(true);
 });
 
+function crossesSlot(from, to, rect) {
+  let enter = 0;
+  let exit = 1;
+  for (const [start, end, low, high] of [
+    [from.x, to.x, rect.left, rect.right],
+    [from.y, to.y, rect.top, rect.bottom]
+  ]) {
+    const delta = end - start;
+    if (delta === 0) {
+      if (start < low || start > high) return false;
+      continue;
+    }
+    const a = (low - start) / delta;
+    const b = (high - start) / delta;
+    enter = Math.max(enter, Math.min(a, b));
+    exit = Math.min(exit, Math.max(a, b));
+    if (enter > exit) return false;
+  }
+  return true;
+}
+
+function previewDragCard(slot, className) {
+  const copy = drag.original.cloneNode(true);
+  copy.classList.add(className);
+  copy.setAttribute('aria-hidden', 'true');
+  slot.append(copy);
+  return copy;
+}
+
+function previewDragCopies(point) {
+  drag.copying = true;
+  drag.slot.classList.add('drag-copy-source');
+  const page = printPages[previewPage];
+  const id = page[Number(drag.slot.dataset.slot)];
+  const crossed = [...labelPreview.querySelectorAll('[data-slot]')].filter(slot =>
+    page[Number(slot.dataset.slot)] !== id && !drag.copies.has(slot) &&
+    crossesSlot(drag.previous, point, slot.getBoundingClientRect())
+  );
+  for (const slot of crossed) {
+    slot.classList.add('drag-copy-target');
+    drag.copies.set(slot, previewDragCard(slot, 'drag-copy'));
+  }
+}
+
 labelPreview.addEventListener('pointerdown', event => {
-  const card = event.target.closest('.preview-card');
-  if (!card || event.button !== 0 || drag) return;
+  if (event.button !== 0 || drag) return;
   skipPreviewClick = false;
+  const card = event.target.closest('.preview-card');
+  if (!card) return;
   const slot = card.closest('[data-slot]');
-  drag = {id: event.pointerId, slot, x: event.clientX, y: event.clientY, target: null, moving: false};
+  const start = {x: event.clientX, y: event.clientY};
+  drag = {id: event.pointerId, slot, original: slot.querySelector('.card-label'), start, previous: start,
+    target: null, moving: false, copying: false, copies: new Map()};
   card.setPointerCapture(event.pointerId);
 });
 labelPreview.addEventListener('pointermove', event => {
   if (!drag || event.pointerId !== drag.id) return;
-  if (!drag.moving && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 7) return;
+  const point = {x: event.clientX, y: event.clientY};
+  const dx = point.x - drag.start.x;
+  const dy = point.y - drag.start.y;
+  if (!drag.moving && Math.hypot(dx, dy) < 7) return;
   if (!drag.moving) {
     drag.moving = true;
     drag.slot.classList.add('drag-source');
+    drag.follower = previewDragCard(drag.slot, 'drag-follower');
     drag.scale = Number(labelPreview.style.getPropertyValue('--preview-scale')) || 1;
   }
-  drag.slot.style.setProperty('--drag-x', ((event.clientX - drag.x) / drag.scale) + 'px');
-  drag.slot.style.setProperty('--drag-y', ((event.clientY - drag.y) / drag.scale) + 'px');
-  const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-slot]');
+  drag.slot.style.setProperty('--drag-x', (dx / drag.scale) + 'px');
+  drag.slot.style.setProperty('--drag-y', (dy / drag.scale) + 'px');
+  if (event.shiftKey) previewDragCopies(point);
+  drag.previous = point;
+  const target = document.elementFromPoint(point.x, point.y)?.closest('[data-slot]');
   const inside = target && labelPreview.contains(target) ? target : null;
   drag.target?.classList.remove('drop-target');
   drag.target = inside;
@@ -780,13 +952,25 @@ labelPreview.addEventListener('pointermove', event => {
 });
 function finishCardDrag(event) {
   if (!drag || event.pointerId !== drag.id) return;
-  const {slot, target, moving} = drag;
+  const dropped = event.type === 'pointerup';
+  if (dropped && drag.moving && event.shiftKey) previewDragCopies({x: event.clientX, y: event.clientY});
+  const {slot, target, moving, copying, copies, follower} = drag;
   drag = null;
-  slot.classList.remove('drag-source');
+  follower?.remove();
+  slot.classList.remove('drag-source', 'drag-copy-source');
   target?.classList.remove('drop-target');
+  for (const [crossed, preview] of copies) {
+    crossed.classList.remove('drag-copy-target');
+    preview.remove();
+  }
   skipPreviewClick = moving;
-  if (event.type !== 'pointerup' || !target || target === slot) return;
+  if (!dropped) return;
   const from = Number(slot.dataset.slot);
+  if (copying) {
+    copyCards(from, [...copies.keys()].map(crossed => Number(crossed.dataset.slot)));
+    return;
+  }
+  if (!target || target === slot) return;
   const to = Number(target.dataset.slot);
   const page = printPages[previewPage];
   [page[from], page[to]] = [page[to], page[from]];
@@ -865,6 +1049,11 @@ $('year').addEventListener('change', async () => {
 });
 function applyPriceDisplay(visible) {
   showPrice = visible;
+  if (!visible && receiptSort === 'price') {
+    receiptSort = 'entry_no';
+    receiptDirection = -1;
+    page = 0;
+  }
   $('show-price').checked = visible;
   for (const field of document.querySelectorAll('[data-price-field]')) field.hidden = !visible;
   renderReceipts();
@@ -880,7 +1069,26 @@ $('show-price').addEventListener('change', event => {
 window.addEventListener('storage', event => {
   if (event.key === priceDisplayKey) applyPriceDisplay(event.newValue !== 'false');
 });
-$('receipt-search').addEventListener('input', () => { page = 0; renderReceipts(); });
+function refreshReceiptList() {
+  page = 0;
+  renderReceipts();
+}
+$('receipt-search').addEventListener('input', refreshReceiptList);
+const receiptFilters = $('receipt-filters');
+receiptFilters.addEventListener('input', refreshReceiptList);
+$('receipt-filter-clear').addEventListener('click', () => {
+  $('receipt-search').value = '';
+  for (const filter of receiptFilters.querySelectorAll('input, select')) filter.value = '';
+  refreshReceiptList();
+});
+$('receipt-columns').addEventListener('click', event => {
+  const button = event.target.closest('[data-sort]');
+  if (!button) return;
+  const field = button.dataset.sort;
+  receiptDirection = field === receiptSort ? -receiptDirection : 1;
+  receiptSort = field;
+  refreshReceiptList();
+});
 $('previous').addEventListener('click', () => { page--; renderReceipts(); });
 $('next').addEventListener('click', () => { page++; renderReceipts(); });
 $('supplier-search').addEventListener('input', renderSuppliers);

@@ -6,12 +6,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>にんにく仕入管理</title>
-  <link rel="stylesheet" href="styles.css?v=receipt-quantity-return">
+  <link rel="stylesheet" href="styles.css?v=card-slot-editing">
   <script src="../shared/business-auth.js?v=20260928-session-persistence" defer></script>
   <script src="../shared/business-config.js" defer></script>
   <link rel="stylesheet" href="../shared/supplier-tabs.css">
   <script src="../shared/supplier-tabs.js" defer></script>
-  <script src="app.js?v=card-return-row" defer></script>
+  <script src="app.js?v=card-slot-editing" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -38,13 +38,37 @@
       <section class="panel receipt-list" aria-label="仕入一覧">
         <div class="bar">
           <label>産年<select id="year"></select></label>
-          <label class="search">カードを検索<input type="search" id="receipt-search" placeholder="№・生産者・生産者番号・規格"></label>
+          <label class="search">カードを検索<input type="search" id="receipt-search" placeholder="No.・生産者・規格・担当・返却など"></label>
           <button id="receipt-create" class="primary" type="button" hidden>＋ カードを登録</button>
           <a class="print-jump" href="#labels">カード印刷へ ↓</a>
         </div>
+        <details class="receipt-filter-box">
+          <summary>絞り込み</summary>
+          <div class="bar" id="receipt-filters">
+            <label>仕入日（開始）<input id="receipt-filter-start" type="date"></label>
+            <label>仕入日（終了）<input id="receipt-filter-end" type="date"></label>
+            <label>規格<select id="receipt-filter-grade" aria-label="規格"><option value="">すべて</option></select></label>
+            <label>返却<select id="receipt-filter-return" aria-label="返却"><option value="">すべて</option><option value="with">あり</option><option value="without">なし</option></select></label>
+            <button id="receipt-filter-clear" type="button">クリア</button>
+          </div>
+        </details>
         <p class="result" id="receipt-count"></p>
         <div class="table-wrap"><table>
-          <thead><tr><th scope="col">№</th><th scope="col">仕入日</th><th scope="col">生産者</th><th scope="col">生産者番号</th><th scope="col">規格</th><th scope="col" class="receipt-card-count">枚数</th><th scope="col" data-price-field>仕入価格</th><th scope="col">糖度</th><th scope="col">返却</th><th scope="col">担当</th><th scope="col">操作</th></tr></thead>
+          <thead id="receipt-columns">
+            <tr>
+              <th scope="col"><button type="button" data-sort="entry_no">№</button></th>
+              <th scope="col"><button type="button" data-sort="receipt_date">仕入日</button></th>
+              <th scope="col"><button type="button" data-sort="supplier_name">生産者</button></th>
+              <th scope="col"><button type="button" data-sort="management_no">生産者番号</button></th>
+              <th scope="col"><button type="button" data-sort="grade">規格</button></th>
+              <th scope="col" class="receipt-card-count"><button type="button" data-sort="required_cards">枚数</button></th>
+              <th scope="col" data-price-field><button type="button" data-sort="price">仕入価格</button></th>
+              <th scope="col"><button type="button" data-sort="brix">糖度</button></th>
+              <th scope="col"><button type="button" data-sort="returns">返却</button></th>
+              <th scope="col"><button type="button" data-sort="handler">担当</button></th>
+              <th scope="col">操作</th>
+            </tr>
+          </thead>
           <tbody id="receipt-rows"></tbody>
         </table></div>
         <div class="pager">
@@ -70,11 +94,16 @@
         </div>
         <div class="print-preview-area">
           <div id="label-preview"></div>
-          <div id="card-copy-menu" hidden>
+          <div id="card-copy-menu" class="card-popup" hidden>
             <button type="button" data-copy="all">全体にコピー</button>
             <button type="button" data-copy="right">右にコピー</button>
             <button type="button" data-copy="below">下にコピー</button>
           </div>
+          <form id="card-place-form" class="card-popup" hidden>
+            <label>仕入一覧のNo.<input type="number" name="entry_no" min="1" step="1" inputmode="numeric" required></label>
+            <p id="card-place-status" class="form-status" role="status"></p>
+            <button type="submit" class="primary">配置</button>
+          </form>
         </div>
       </section>
     </div>
