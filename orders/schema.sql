@@ -576,6 +576,9 @@ returns jsonb language sql stable set search_path=pg_catalog as $progress_bucket
   select jsonb_object_agg(bucket.key,coalesce(
     rtrim(to_char(case when bucket.cases=0 then bucket.loose
       else bucket.cases*line.effective_pack_size+bucket.loose end,'FM999,999,999,999,999,990.999'),'.'),'未設定'))
+    ||jsonb_build_object(
+      'unprepared_cases',max(bucket.cases) filter(where bucket.key='unprepared_quantity'),
+      'unprepared_loose',max(bucket.loose) filter(where bucket.key='unprepared_quantity'))
   from orders_private.item_summary line
   cross join lateral (
     select greatest(line.quantity-line.shipped_quantity,0) cases,
@@ -594,6 +597,7 @@ create or replace function orders_private.progress_line_value(i public.orders_it
 returns text language sql stable set search_path=pg_catalog as $$
   select case k
     when 'product_name' then i.product_name
+    when 'work_note' then i.work_note
     when 'order_quantity' then case when i.id is not null then
       concat_ws(' / ',case when i.quantity>0 then rtrim(to_char(i.quantity,'FM999,999,999,990.999'),'.')||' ケース' end,
         case when i.loose_quantity>0 then to_char(i.loose_quantity,'FM999,999,999,990')||' 個' end) end
@@ -631,7 +635,7 @@ begin
     where s.singleton and tab->>'id'=p_filters->>'progress_tab';
     v_categories:=coalesce(v_categories,'[]');
   end if;
-  if v_facet in ('product_name','order_quantity','packed_quantity','unprepared_quantity','ready_quantity','shipped_quantity') then
+  if v_facet in ('product_name','order_quantity','packed_quantity','unprepared_quantity','ready_quantity','shipped_quantity','work_note') then
     select jsonb_build_object('values',coalesce(jsonb_agg(candidate order by candidate),'[]')) into v_result
       from (select distinct v.candidate from public.orders_items i
         join public.orders_orders o on o.id=i.order_id
@@ -688,7 +692,7 @@ begin
           select 1 from unnest(case
             when f.key='department' then o.departments
             when f.key='progress' then array[row_state.progress]
-            when f.key in ('product_name','order_quantity','packed_quantity','unprepared_quantity','ready_quantity','shipped_quantity') then array[orders_private.progress_line_value(i,f.key)]
+            when f.key in ('product_name','order_quantity','packed_quantity','unprepared_quantity','ready_quantity','shipped_quantity','work_note') then array[orders_private.progress_line_value(i,f.key)]
             else array[orders_private.progress_column_value(o,f.key)] end) v(candidate)
           where position(lower(normalize(btrim(left(coalesce(f.value->>'text',''),160)),NFKC)) in lower(normalize(v.candidate,NFKC)))>0
             and (jsonb_typeof(f.value->'include') is distinct from 'array' or f.value->'include' ? v.candidate)
@@ -706,7 +710,8 @@ begin
     (select jsonb_agg(
       (to_jsonb(p)-array['sort_ship_date','sort_quantity','line_position','line_id','line_product_id','line_progress','product_name','order_quantity','packed_quantity','unprepared_quantity','ready_quantity','shipped_quantity'])||
       case when v_detail_rows then jsonb_build_object('line_id',p.line_id,'product_id',p.line_product_id,'product_name',p.product_name,'line_progress',p.line_progress,
-        'order_quantity',p.order_quantity,'packed_quantity',p.packed_quantity)
+        'order_quantity',p.order_quantity,'packed_quantity',p.packed_quantity,
+        'ordered_cases',line.quantity,'ordered_loose',line.loose_quantity,'work_note',line.work_note)
         ||coalesce(orders_private.progress_quantity_buckets(line),'{}'::jsonb) else '{}' end
       order by p.sort_ship_date asc nulls last,p.sort_quantity desc nulls last,p.order_no desc,p.line_position,p.line_id)
       from page p left join public.orders_items line on line.id=p.line_id),'[]')) into v_result;

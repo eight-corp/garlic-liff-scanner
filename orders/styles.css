@@ -60,6 +60,9 @@ thead th,thead th.numeric{text-align:center}
 .list-table{min-width:740px}
 .order-link{max-width:240px;text-align:left;white-space:normal;overflow-wrap:anywhere}
 #progress-column-table .order-group-start td{border-top:2px solid #81988a}
+.progress-quantity-total { font-weight: 700; }
+.progress-quantity-breakdown { display: block; color: var(--muted); font-size: 13px; }
+.progress-line-note { min-width: 9rem; max-width: 20rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .master-table.products { min-width: 840px; }
 .master-table.clients { min-width: 600px; }
 .delivery-editor .delivery-row { grid-template-columns: minmax(0,1fr) auto; align-items: end; }
