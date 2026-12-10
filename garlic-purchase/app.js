@@ -2,6 +2,7 @@
 'use strict';
 
 const appId = 'garlic_purchase';
+const markOptions = ['白', '黒', 'むき'];
 const producerChangeKey = 'garlic.producers.changed';
 const auth = window.BusinessAuth;
 auth.init(window.BusinessConfig.url, window.BusinessConfig.key);
@@ -210,9 +211,11 @@ function openReceipt(receipt) {
   receiptId = receipt?.id || crypto.randomUUID();
   const form = $('receipt-form');
   form.reset();
+  const marks = receiptMarks(receipt);
+  for (const option of form.querySelectorAll('[name="marks"]')) option.checked = marks.includes(option.value);
   form.querySelector('.form-status').textContent = '';
   $('receipt-title').textContent = receipt ? 'カード №' + receipt.entry_no : 'カードを登録';
-  for (const field of ['company', 'price_low', 'price_high', 'brix', 'return_containers', 'mark']) {
+  for (const field of ['company', 'price_low', 'price_high', 'brix', 'return_containers']) {
     form.elements[field].value = receipt?.[field] ?? '';
   }
   form.elements.harvest_year.readOnly = Boolean(receipt);
@@ -281,7 +284,9 @@ function saveForm(form, commit) {
 }
 
 saveForm($('receipt-form'), async () => {
-  const data = Object.fromEntries(new FormData($('receipt-form')));
+  const formData = new FormData($('receipt-form'));
+  const data = Object.fromEntries(formData);
+  data.marks = formData.getAll('marks');
   const [kind, code] = data.supplier.split(':');
   delete data.supplier;
   for (const key of ['price_low', 'price_high', 'brix']) {
@@ -317,6 +322,10 @@ saveForm($('master-form'), async () => {
   return [activeYear, 'マスターを保存しました。'];
 });
 
+function receiptMarks(receipt) {
+  return receipt?.marks ?? (receipt?.mark ? [receipt.mark] : []);
+}
+
 function labelCard(item) {
   const r = item.receipt;
   const value = content => {
@@ -325,8 +334,9 @@ function labelCard(item) {
   };
   const line = (title, content, extra = '') =>
     '<div class="card-line"><span class="card-field">' + title + '</span>' + value(content) + extra + '</div>';
-  const markings = '<span class="markings">' + ['白', '黒', 'むき'].map(mark =>
-    '<span' + (item.mark === mark ? ' class="marked"' : '') + '>' + mark + '</span>').join('') + '</span>';
+  const selected = item.marks ?? receiptMarks(r);
+  const markings = '<span class="markings">' + markOptions.map(mark =>
+    '<span' + (selected.includes(mark) ? ' class="marked"' : '') + '>' + mark + '</span>').join('') + '</span>';
   return '<article class="card-label"><div class="card-head">' + value(r.company) + '<span class="card-crop">' + yearLabel(r.harvest_year) + '産</span>' + value(managementNo(r)) + '</div>' +
     line(r.supplier_kind === '農家' ? '生産者' : '仕入先', r.supplier_name) +
     line('仕入日', dateLabel(r.receipt_date)) + line('規格', r.grade) +
@@ -363,14 +373,14 @@ function updatePrintPreview() {
 
 function renderQueue() {
   $('label-count').textContent = queue.size ? '(' + queue.size + ')' : '';
-  $('label-queue').innerHTML = [...queue.values()].map(({receipt: r, count, mark}) =>
+  $('label-queue').innerHTML = [...queue.values()].map(({receipt: r, count, marks = receiptMarks(r)}) =>
     '<div class="queue-item" data-id="' + escapeHtml(r.id) + '"><strong>' + yearLabel(r.harvest_year) +
     ' №' + r.entry_no + '　' + escapeHtml(r.supplier_name) + '　' + escapeHtml(r.grade) +
     '</strong><label>枚数<input type="number" min="1" max="1200" step="1" value="' + count +
-    '" data-count required></label><label>○を付ける<select data-mark>' + ['', '白', '黒', 'むき'].map(option =>
-      '<option value="' + option + '"' + (mark === option ? ' selected' : '') + '>' +
-      (option || 'なし') + '</option>').join('') +
-    '</select></label><button type="button" data-remove>外す</button></div>').join('');
+    '" data-count required></label><fieldset class="mark-options"><legend>○を付ける</legend>' +
+    markOptions.map(mark => '<label><input type="checkbox" value="' + mark + '" data-mark' +
+      (marks.includes(mark) ? ' checked' : '') + '>' + mark + '</label>').join('') +
+    '</fieldset><button type="button" data-remove>外す</button></div>').join('');
   updatePrintPreview();
 }
 
@@ -382,7 +392,9 @@ $('label-queue').addEventListener('change', event => {
     if (event.target.validity.valid) item.count = event.target.valueAsNumber;
     else event.target.value = item.count;
   }
-  if (event.target.matches('[data-mark]')) item.mark = event.target.value;
+  if (event.target.matches('[data-mark]')) {
+    item.marks = Array.from(row.querySelectorAll('[data-mark]:checked'), option => option.value);
+  }
   updatePrintPreview();
 });
 $('label-queue').addEventListener('click', event => {
@@ -447,7 +459,7 @@ $('receipt-rows').addEventListener('click', event => {
   if (editId && canEdit) openReceipt(state.receipts.find(r => r.id === editId));
   if (printId) {
     const receipt = state.receipts.find(r => r.id === printId);
-    if (!queue.has(printId)) queue.set(printId, {receipt, count: 1, mark: receipt.mark || ''});
+    if (!queue.has(printId)) queue.set(printId, {receipt, count: 1});
     renderQueue();
     showView('labels');
   }

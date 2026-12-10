@@ -48,7 +48,11 @@ dialog::backdrop { background: #10291878; }
 #number-preview { margin: 0; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; margin-top: 16px; }
 .wide { grid-column: 1 / -1; }
-.queue-item { display: grid; grid-template-columns: 1fr 92px 120px auto; align-items: end; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.queue-item { display: grid; grid-template-columns: 1fr 92px max-content auto; align-items: end; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.mark-options { min-width: 0; margin: 0; padding: 0; border: 0; display: flex; align-items: center; gap: 10px; }
+.mark-options legend { padding: 0; font-size: .91rem; font-weight: 600; }
+.mark-options label { display: inline-flex; align-items: center; min-height: 42px; gap: 4px; white-space: nowrap; }
+.mark-options input { margin: 0; min-height: auto; width: auto; accent-color: var(--accent); }
 .preview { overflow: auto; }
 .sheet { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(0, 1fr)); width: 279mm; height: 191mm; gap: 0; margin: 0 0 16px; background: white; color: black; }
 .card-label {
@@ -75,8 +79,13 @@ dialog::backdrop { background: #10291878; }
 @media (max-width: 650px) {
   .shell { padding: 0 14px; }
   .panel, dialog { padding: 14px; }
-  .queue-item { grid-template-columns: 1fr 1fr auto; }
+  .queue-item { grid-template-columns: minmax(64px, 1fr) max-content auto; gap: 7px; }
   .queue-item strong { grid-column: 1 / -1; }
+}
+@media (max-width: 400px) {
+  .queue-item { display: flex; flex-wrap: wrap; }
+  .queue-item strong { width: 100%; }
+  .queue-item > label { flex: 1 1 64px; }
 }
 @page { size: A4 landscape; margin: 8mm; }
 @media print {
