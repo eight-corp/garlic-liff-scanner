@@ -662,6 +662,12 @@ const totalPrintCount = () => [...queue.values()].reduce((sum, item) => sum + pr
 const printLimit = 1200;
 const printLimitMessage = '一度に印刷できる枚数は1,200枚です。';
 
+function confirmPrintRemoval(item, count) {
+  const {receipt} = item;
+  return window.confirm(yearLabel(receipt.harvest_year) + ' No. ' + receipt.entry_no + ' ' + receipt.supplier_name +
+    'のカードを印刷対象から' + count + '枚外しますか？');
+}
+
 let printPages = [];
 let arrangePrint = false;
 let previewPage = 0;
@@ -858,8 +864,9 @@ labelPreview.addEventListener('contextmenu', event => {
   const slot = Number(card.closest('[data-slot]').dataset.slot);
   const page = printPages[previewPage];
   const id = page[slot];
-  page[slot] = null;
   const item = queue.get(id);
+  if (!item || !confirmPrintRemoval(item, 1)) return;
+  page[slot] = null;
   const count = printCount(item) - 1;
   if (count > 0) item.count = count;
   else queue.delete(id);
@@ -1013,7 +1020,10 @@ $('label-queue').addEventListener('change', event => {
 });
 $('label-queue').addEventListener('click', event => {
   if (!event.target.matches('[data-remove]')) return;
-  queue.delete(event.target.closest('.queue-item').dataset.id);
+  const id = event.target.closest('.queue-item').dataset.id;
+  const item = queue.get(id);
+  if (!item || !confirmPrintRemoval(item, printCount(item))) return;
+  queue.delete(id);
   renderQueue();
 });
 $('print-button').addEventListener('click', () => {
