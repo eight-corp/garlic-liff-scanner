@@ -81,6 +81,7 @@ dialog::backdrop { background: #10291878; }
 #number-preview:empty { display: none; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; margin-top: 16px; }
 .wide { grid-column: 1 / -1; }
+.receipt-quantity-return { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(0, 2fr); gap: inherit; }
 #label-queue { margin-top: 12px; }
 .queue-table :is(th, td) { padding: 6px clamp(5px, .55vw, 10px); }
 .queue-table input[data-count] { width: 4.25rem; min-height: 34px; padding: 4px 6px; }

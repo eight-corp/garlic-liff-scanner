@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>にんにく仕入管理</title>
-  <link rel="stylesheet" href="styles.css?v=card-return-row">
+  <link rel="stylesheet" href="styles.css?v=receipt-quantity-return">
   <script src="../shared/business-auth.js?v=20260928-session-persistence" defer></script>
   <script src="../shared/business-config.js" defer></script>
   <link rel="stylesheet" href="../shared/supplier-tabs.css">
@@ -140,8 +140,10 @@
       <label data-price-field>価格（上）<input name="price_high" type="number" min="0" max="999999999" step="any"></label>
       <label>糖度<input name="brix" type="number" min="0" max="100" step="any"></label>
       <label>担当者<select name="handler_worker_id" required></select></label>
-      <label>必要枚数<input name="required_cards" type="number" min="1" max="1200" step="1" value="1" required></label>
-      <label class="wide">返却<input name="return_containers" maxlength="32" placeholder="例 40個、パレット2枚"></label>
+      <div class="wide receipt-quantity-return">
+        <label>必要枚数<input name="required_cards" type="number" min="1" max="1200" step="1" value="1" required></label>
+        <label>返却<input name="return_containers" maxlength="32" placeholder="例 40個、パレット2枚"></label>
+      </div>
       <fieldset class="mark-options wide">
         <legend>○を付ける</legend>
         <label><input type="checkbox" name="marks" value="白">白</label>
