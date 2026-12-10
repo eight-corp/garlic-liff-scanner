@@ -69,10 +69,11 @@ function conversion(line){
   const units=cases===0?loose:packSize===null?null:cases*packSize+loose;
   const totalGrams=units===null||weight===null?null:units*weight;
   const totalBulbs=units===null||bulbs===null?null:units*bulbs;
-  const measureUnit=String(line.measure_unit??'').trim();
-  const measureId=line.measure_unit_id??measureUnit;
-  const measure=measureId==='kg'?(totalGrams===null?null:totalGrams/1000)
-    :measureId==='g'?totalGrams:measureId==='玉'?totalBulbs:units;
+  const configuredUnit=String(line.measure_unit??'').trim();
+  const measureId=line.measure_unit_id??configuredUnit;
+  const isWeight=['g','kg'].includes(measureId)||['g','kg'].includes(configuredUnit.normalize('NFKC').toLowerCase());
+  const measureUnit=isWeight?'kg':configuredUnit;
+  const measure=isWeight?(totalGrams===null?null:totalGrams/1000):measureId==='玉'?totalBulbs:units;
   return {label,units,grams:totalGrams,bulbs:totalBulbs,measureUnit,measure};
 }
 
@@ -84,10 +85,12 @@ function addCell(cell,amount){
   if(amount.bulbs===null)cell.missingBulbs++;else cell.bulbs+=amount.bulbs;
   if(amount.measureUnit){
     cell.measures??={};
-    const total=cell.measures[amount.measureUnit]??{value:0,missing:0,lines:0};
+    if(!Object.hasOwn(cell.measures,amount.measureUnit)){
+      cell.measures={...cell.measures,[amount.measureUnit]:{value:0,missing:0,lines:0}};
+    }
+    const total=cell.measures[amount.measureUnit];
     total.lines++;
     if(amount.measure===null)total.missing++;else total.value+=amount.measure;
-    cell.measures[amount.measureUnit]=total;
   }else cell.missingMeasureUnit=(cell.missingMeasureUnit??0)+1;
 }
 function addRow(row,status,amount){
@@ -98,22 +101,20 @@ function addRow(row,status,amount){
 const newRow=label=>({label,statuses:{},total:emptyCell()});
 
 export function summarizeDailyShipping(lines){
-  const categories={
-    black:{total:newRow('黒にんにく 合計'),rows:new Map()},
-    dry:{total:newRow('乾燥にんにく 合計'),rows:new Map()},
-  };
+  const categories=new Map();
   const seenStatuses=new Set();
   for(const line of lines){
-    if(!Object.hasOwn(categories,line.category)||!statusOrder.includes(line.status))continue;
+    if(!line.category||!statusOrder.includes(line.status))continue;
+    if(!categories.has(line.category))categories.set(line.category,{total:newRow('合計'),rows:new Map()});
     const amount=conversion(line);
-    const category=categories[line.category];
+    const category=categories.get(line.category);
     if(!category.rows.has(amount.label))category.rows.set(amount.label,newRow(amount.label));
     addRow(category.rows.get(amount.label),line.status,amount);
     addRow(category.total,line.status,amount);
     seenStatuses.add(line.status);
   }
-  for(const category of Object.values(categories)){
+  for(const category of categories.values()){
     category.rows=[...category.rows.values()].sort((a,b)=>collator.compare(a.label,b.label));
   }
-  return {categories,statuses:statusOrder.filter(status=>seenStatuses.has(status))};
+  return {categories:Object.fromEntries(categories),statuses:statusOrder.filter(status=>seenStatuses.has(status))};
 }

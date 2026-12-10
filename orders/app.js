@@ -1,4 +1,4 @@
-import {summarizeDailyShipping} from './daily-shipping.js?v=20261209-single-shipping-unit';
+import {summarizeDailyShipping} from './daily-shipping.js?v=20261210-kg-and-pieces';
 import {departments,statuses,workStatuses,eventNames,esc,number,remaining,remainingLoose,orderNumber,today,date,time,orderAmounts,matchesOrderChoice,packedQuantity,formatPackedQuantity,productNameKey,productTextKey} from './model.js?v=20261209-amend-confirmed';
 
 const auth=window.BusinessAuth;
@@ -1419,10 +1419,18 @@ function masterDialog(id,kind=state.master){
   if(kind!=='carriers')observeProductPhotos($('action-body'));
 }
 
-function dailyShippingCell(cell){
+const shippingKg=new Intl.NumberFormat('ja-JP',{maximumFractionDigits:9});
+function dailyShippingCell(cell,showPieces=false){
   if(!cell)return '<td class="numeric muted">—</td>';
-  const measured=Object.entries(cell.measures??{}).map(([unit,total])=>`<div><strong>${total.missing===total.lines?'—':number(total.value)+' '+esc(unit)}</strong>${total.missing?`<small class="daily-shipping-missing">${esc(unit)}換算未設定 ${number(total.missing)}明細</small>`:''}</div>`).join('');
-  return `<td class="numeric">${measured||'—'}${cell.missingMeasureUnit?`<small class="daily-shipping-missing">単位未設定 ${number(cell.missingMeasureUnit)}明細</small>`:''}</td>`;
+  const measures=Object.entries(cell.measures??{});
+  const measured=measures.map(([unit,total])=>{
+    const value=unit==='kg'?shippingKg.format(total.value):number(total.value);
+    return `<div><strong>${total.missing===total.lines?'—':value+' '+esc(unit)}</strong>${total.missing?`<small class="daily-shipping-missing">${esc(unit)}換算未設定 ${number(total.missing)}明細</small>`:''}</div>`;
+  }).join('');
+  const countIsQuantity=measures.length===1&&measures[0][0]==='個'&&!cell.missingMeasureUnit;
+  const pieces=showPieces&&!countIsQuantity?`<small class="daily-shipping-pieces">${cell.missingUnits===cell.lines?'個数未設定':number(cell.units)+' 個'}</small>
+    ${cell.missingUnits>0&&cell.missingUnits<cell.lines?`<small class="daily-shipping-missing">個数換算未設定 ${number(cell.missingUnits)}明細</small>`:''}`:'';
+  return `<td class="numeric">${measured||'—'}${pieces}${cell.missingMeasureUnit?`<small class="daily-shipping-missing">単位未設定 ${number(cell.missingMeasureUnit)}明細</small>`:''}</td>`;
 }
 const progressSteps=[
   ['draft','仕入担当者が注文を入力し、事務へ確認を依頼します。'],
@@ -1460,16 +1468,18 @@ function dailyShippingReport(data){
     <td class="numeric">${number(columns.reduce((sum,status)=>sum+Number(counts[status]?.[key]??0),0))}</td></tr>`;
   const heading=label=>`<th scope="col"><span class="shipping-column-title">${label}</span></th>`;
   const headings=columns.map(status=>heading(statuses[status])).join('')+heading('合計');
-  const groups=Object.entries(report.categories).map(([category,group])=>{
-    const name=categoryName(category)??departments[category];
+  const positions=new Map(categoryOptions().map(({id},index)=>[id,index]));
+  const groups=Object.entries(report.categories).sort(([left],[right])=>
+    (positions.get(left)??positions.size)-(positions.get(right)??positions.size)).map(([category,group])=>{
+    const name=categoryName(category)??departments[category]??category;
     const row=(record,isTotal=false)=>`<tr${isTotal?' class="daily-shipping-total"':''}><th scope="row">${esc(isTotal?name+' 合計':record.label)}</th>
-      ${columns.map(status=>dailyShippingCell(record.statuses[status])).join('')}${dailyShippingCell(record.total.lines?record.total:null)}</tr>`;
+      ${columns.map(status=>dailyShippingCell(record.statuses[status],!isTotal)).join('')}${dailyShippingCell(record.total.lines?record.total:null)}</tr>`;
     return `<section class="daily-shipping-section"><h3>${esc(name)}</h3>${tableRegion(name+'の出荷集計')}<table class="daily-shipping-table"><thead><tr>
       ${heading('規格')}${headings}</tr></thead><tbody>${row(group.total,true)}${group.rows.map(record=>row(record)).join('')}</tbody></table></div></section>`;
   }).join('');
   return `${tableRegion('ステータス別の出荷集計','daily-status-counts')}<table class="daily-shipping-table"><thead><tr>${heading('ステータス')}${headings}</tr></thead>
       <tbody>${countRow('注文数','orders')}${countRow('未分類の明細数','unclassified')}</tbody></table></div>
-    <p class="muted">注文数量を現在のステータス別に、商品に設定した単位で表示します。単位が異なる数量は分けて表示します。換算できない明細は件数を表示します。</p>${groups}`;
+    <p class="muted">カテゴリと規格ごとに注文数量を集計します。重量はkgで表示し、ステータス別の明細には個数を併記します。</p>${groups}`;
 }
 
 async function openProgressShipping(){

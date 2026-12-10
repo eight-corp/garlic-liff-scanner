@@ -1790,7 +1790,7 @@ begin
         'measure_unit_id',measure_unit_id,'measure_unit',measure_unit,
         'cases',quantity,'loose',loose_quantity,'pack_size',pack_size,
         'grams_per_unit',dispatch_grams_per_unit,'bulbs_per_unit',dispatch_bulbs_per_unit))
-      from lines where department in ('black','dry')
+      from lines where p_day is null or department in ('black','dry')
     ),'[]'::jsonb)
   ) into v_report;
   return v_report;

@@ -1154,13 +1154,18 @@ try {
       await flowDetail.getByRole('button',{name:'閉じる',exact:true}).click();
       await office.getByRole('button',{name:'出荷集計',exact:true}).click();
       const daily=office.getByRole('dialog',{name:'出荷集計',exact:true});
-      await daily.getByRole('row').filter({hasText:'黒にんにく 合計'}).getByText('1,000 g',{exact:true}).first().waitFor();
-      await daily.getByRole('row').filter({has:office.getByRole('rowheader',{name:'200g',exact:true})})
-        .getByText('1,000 g',{exact:true}).first().waitFor();
+      const blackReport=daily.getByRole('region',{name:'黒にんにくの出荷集計',exact:true});
+      const blackTotal=blackReport.getByRole('row').filter({hasText:'黒にんにく 合計'});
+      await blackTotal.getByText('1 kg',{exact:true}).first().waitFor();
+      const blackSpec=blackReport.getByRole('row').filter({has:office.getByRole('rowheader',{name:'200g',exact:true})});
+      await blackSpec.getByText('1 kg',{exact:true}).first().waitFor();
+      assert.deepEqual(await blackSpec.locator('.daily-shipping-pieces').allTextContents(),['5 個']);
+      assert.equal(await blackSpec.locator('td').last().locator('.daily-shipping-pieces').count(),0);
+      assert.equal(await blackTotal.locator('.daily-shipping-pieces').count(),0);
       await daily.getByRole('row').filter({hasText:'乾燥にんにく 合計'}).getByText('123 kg',{exact:true}).first().waitFor();
       assert.equal(await daily.getByRole('row').filter({hasText:'乾燥にんにく 合計'}).getByText('123 個',{exact:true}).count(),0);
       const reportTables=daily.locator('.daily-shipping-table');
-      assert.equal(await reportTables.count(),3);
+      assert.ok(await reportTables.count()>=3);
       assert.ok(await reportTables.locator('thead th').evaluateAll(headers=>headers.every(th=>{
         const title=th.querySelector('.shipping-column-title');
         const range=document.createRange();
@@ -1172,7 +1177,7 @@ try {
         [...table.rows].every(row=>[...row.cells].slice(1).every(cell=>{
           const style=getComputedStyle(cell);
           return style.borderInlineStartWidth==='1px'&&style.borderInlineStartStyle==='solid';
-        })))),[true,true,true]);
+        })))),Array(await reportTables.count()).fill(true));
       const statusTable=daily.locator('.daily-status-counts');
       for(const status of ['事務確認待ち','作業前','差戻し']){
         assert.equal(await statusTable.getByRole('columnheader',{name:status,exact:true}).count(),1);

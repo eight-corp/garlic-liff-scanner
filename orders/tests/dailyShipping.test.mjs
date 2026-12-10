@@ -39,15 +39,18 @@ test('daily shipping accepts thousands separators and leaves weight ranges unset
   assert.equal(rows.find(row=>row.label==='M').total.missingBulbs,1);
 });
 
-test('configured product units are summed separately in shipping totals',()=>{
+test('grams and kilograms are combined, and the other units and categories remain separate',()=>{
   const report=summarizeDailyShipping([
     {category:'dry',status:'ready',name:'にんにく 500g',specification:'',cases:1,loose:0,pack_size:2,measure_unit:'kg'},
     {category:'dry',status:'ready',name:'にんにく 500g',specification:'',cases:1,loose:1,pack_size:2,measure_unit:'g'},
     {category:'dry',status:'ready',name:'にんにく 500g',specification:'',cases:0,loose:3,pack_size:2,measure_unit:'袋'},
+    {category:'rice',status:'ready',name:'米 125g',specification:'',cases:0,loose:2,measure_unit_id:'g',measure_unit:'グラム'},
   ]);
   assert.deepEqual(report.categories.dry.total.total.measures,{
-    kg:{value:1,missing:0,lines:1},g:{value:1500,missing:0,lines:1},袋:{value:3,missing:0,lines:1},
+    kg:{value:2.5,missing:0,lines:2},袋:{value:3,missing:0,lines:1},
   });
+  assert.deepEqual(report.categories.rice.rows[0].total.measures,{kg:{value:0.25,missing:0,lines:1}});
+  assert.equal(report.categories.rice.rows[0].total.units,2);
 });
 
 test('progress shipping includes every date and uses order progress and saved pack counts',async()=>{
@@ -98,7 +101,8 @@ test('progress shipping includes every date and uses order progress and saved pa
     const progress=await rpc('viewer','orders_list',{p_filters:{hide_cancelled:true}});
     assert.equal(Object.values(report.status_counts).reduce((sum,state)=>sum+state.orders,0),progress.total);
     assert.deepEqual(report.status_counts,{...daily.status_counts,draft:{orders:2,unclassified:0}});
-    assert.equal(report.lines.length,3);
+    assert.equal(report.lines.length,5);
+    assert.equal(report.lines.filter(line=>line.category==='unclassified').length,2);
     assert.deepEqual(report.lines.filter(line=>line.category==='black').map(line=>line.loose).sort((a,b)=>a-b),[5,99]);
     const dry=daily.lines.find(line=>line.category==='dry');
     assert.equal(dry.status,'pending');
