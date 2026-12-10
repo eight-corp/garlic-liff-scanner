@@ -53,6 +53,7 @@ let requestNo = 0;
 let suppliersRequestNo = 0;
 let editingReceipt;
 let editingSupplier;
+let editingSupplierKind;
 let receiptId;
 
 function setStatus(message, success = false) {
@@ -96,24 +97,29 @@ function matchesSupplier(supplier, query) {
   return normalize(supplier.name + ' ' + supplier.code + ' ' + supplierCode(supplier.kind, supplier.code)).includes(query);
 }
 
+const supplierRows = kind => $(kind === '業者' ? 'vendor-rows' : 'supplier-rows');
+const selectedSupplierKind = () => $('purchase-supplier-tabs').querySelector('[aria-selected="true"]').dataset.kind;
+
 function renderSuppliers() {
-  const kind = $('supplier-kind-filter').value;
+  const kind = selectedSupplierKind();
   const query = normalize($('supplier-search').value);
-  const suppliers = supplierKinds.flatMap(type => state.suppliers.filter(supplier =>
-    supplier.kind === type && (!kind || kind === type) && matchesSupplier(supplier, query)));
+  const suppliers = state.suppliers.filter(supplier => supplier.kind === kind && matchesSupplier(supplier, query));
+  const editable = canEdit && (kind === '農家' || canEditVendors);
+  const label = supplierLabel(kind);
+  const add = $('supplier-create');
+  add.hidden = !editable;
+  add.textContent = '＋ ' + label + 'を登録';
   $('supplier-count').textContent = suppliers.length + '件';
-  $('supplier-rows').innerHTML = suppliers.map(supplier =>
-    editableListRow(supplier, supplierKey(supplier.kind, supplier.code), supplierCode(supplier.kind, supplier.code),
-      canEdit && (supplier.kind === '農家' || canEditVendors), supplierLabel(supplier.kind))
-  ).join('') || '<tr><td colspan="4">該当する仕入先がいません。</td></tr>';
+  supplierRows(kind).innerHTML = suppliers.map(supplier =>
+    editableListRow(supplier, supplierKey(kind, supplier.code), supplierCode(kind, supplier.code), editable)
+  ).join('') || '<tr><td colspan="3">該当する' + label + 'がいません。</td></tr>';
 }
 
-function editableListRow(item, key, number, editable, category = '') {
+function editableListRow(item, key, number, editable) {
   const name = escapeHtml(item.name);
   const editAttrs = editable ? ' class="editable-row" tabindex="0" aria-label="' + name + 'を編集"' : '';
   return '<tr data-row-key="' + escapeHtml(key) + '"' + editAttrs + '><td>' + escapeHtml(number) +
-    '</td><td>' + name + '</td>' + (category ? '<td>' + category + '</td>' : '') +
-    '<td><label class="status-switch">' +
+    '</td><td>' + name + '</td><td><label class="status-switch">' +
     '<input type="checkbox" role="switch" data-row-active aria-label="' + name + 'の有効・無効"' +
     (item.active ? ' checked' : '') + (editable ? '' : ' disabled') + '>' +
     '<span class="switch-track" aria-hidden="true"></span><span class="switch-on" aria-hidden="true">有効</span>' +
@@ -268,25 +274,18 @@ function openSupplier(supplier) {
   const form = $('supplier-form');
   form.reset();
   form.querySelector('.form-status').textContent = '';
-  $('supplier-form-kind').hidden = !canEditVendors;
-  form.elements.kind.disabled = Boolean(supplier);
-  form.elements.kind.value = supplier?.kind ?? '農家';
-  renderSupplierFormKind();
+  editingSupplierKind = supplier?.kind ?? selectedSupplierKind();
+  const isVendor = editingSupplierKind === '業者';
+  const name = supplierLabel(editingSupplierKind);
+  $('supplier-title').textContent = name + (supplier ? 'を編集' : 'を登録');
+  $('supplier-code-label').textContent = isVendor ? '番号の下2桁' : '番号の下3桁';
+  $('supplier-name-label').textContent = name + '名';
+  form.elements.code.max = isVendor ? 99 : 999;
   form.elements.code.disabled = Boolean(supplier);
   form.elements.code.value = supplier?.code ?? '';
   form.elements.name.value = supplier?.name ?? '';
   form.elements.active.checked = supplier?.active ?? true;
   $('supplier-dialog').showModal();
-}
-
-function renderSupplierFormKind() {
-  const form = $('supplier-form').elements;
-  const isVendor = form.kind.value === '業者';
-  const label = supplierLabel(form.kind.value);
-  $('supplier-title').textContent = label + (editingSupplier ? 'を編集' : 'を登録');
-  $('supplier-code-label').textContent = isVendor ? '番号の下2桁' : '番号の下3桁';
-  $('supplier-name-label').textContent = label + '名';
-  form.code.max = isVendor ? 99 : 999;
 }
 
 function openMaster(item) {
@@ -381,8 +380,8 @@ async function saveProducer(kind, code, name, active, previous) {
 
 saveForm($('supplier-form'), async () => {
   const form = $('supplier-form').elements;
-  await saveProducer(form.kind.value, Number(form.code.value), form.name.value.trim(), form.active.checked, editingSupplier);
-  return [activeYear, supplierLabel(form.kind.value) + 'を保存しました。'];
+  await saveProducer(editingSupplierKind, Number(form.code.value), form.name.value.trim(), form.active.checked, editingSupplier);
+  return [activeYear, supplierLabel(editingSupplierKind) + 'を保存しました。'];
 });
 
 function saveGrade(previous, name, active, position = null) {
@@ -576,7 +575,7 @@ $('receipt-search').addEventListener('input', () => { page = 0; renderReceipts()
 $('previous').addEventListener('click', () => { page--; renderReceipts(); });
 $('next').addEventListener('click', () => { page++; renderReceipts(); });
 $('supplier-search').addEventListener('input', renderSuppliers);
-$('supplier-kind-filter').addEventListener('change', renderSuppliers);
+bindSupplierTabs($('purchase-supplier-tabs'), renderSuppliers);
 for (const control of [$('pick-search'), $('receipt-form').elements.harvest_year, $('receipt-form').elements.receipt_date]) {
   control.addEventListener('input', () => fillSupplierPicker($('receipt-form').elements.supplier.value));
 }
@@ -630,23 +629,25 @@ bindEditableRows($('grade-rows'), position => state.masters.find(item => item.di
   }, () => '規格');
 
 const findSupplier = key => state.suppliers.find(item => supplierKey(item.kind, item.code) === key);
-bindEditableRows($('supplier-rows'), findSupplier, openSupplier,
-  async (supplier, active) => {
-    const result = await saveProducer(supplier.kind, supplier.code, supplier.name, active, supplier);
-    if (!result) {
-      await refreshSuppliers();
-      return;
-    }
-    suppliersRequestNo++;
-    const saved = findSupplier(supplierKey(supplier.kind, supplier.code));
-    if (!saved) return;
-    saved.active = result.active;
-    saved.updated_at = result.updated_at;
-    const key = supplierKey(supplier.kind, supplier.code);
-    const row = Array.from($('supplier-rows').rows).find(item => item.dataset.rowKey === key);
-    const input = row?.querySelector('[data-row-active]');
-    if (input) input.checked = saved.active;
-  }, supplier => supplierLabel(supplier.kind));
+for (const kind of supplierKinds) {
+  bindEditableRows(supplierRows(kind), findSupplier, openSupplier,
+    async (supplier, active) => {
+      const result = await saveProducer(supplier.kind, supplier.code, supplier.name, active, supplier);
+      if (!result) {
+        await refreshSuppliers();
+        return;
+      }
+      suppliersRequestNo++;
+      const saved = findSupplier(supplierKey(supplier.kind, supplier.code));
+      if (!saved) return;
+      saved.active = result.active;
+      saved.updated_at = result.updated_at;
+      const key = supplierKey(supplier.kind, supplier.code);
+      const row = Array.from(supplierRows(kind).rows).find(item => item.dataset.rowKey === key);
+      const input = row?.querySelector('[data-row-active]');
+      if (input) input.checked = saved.active;
+    }, supplier => supplierLabel(supplier.kind));
+}
 
 $('receipt-create').addEventListener('click', () => { openReceipt(); refreshSuppliers(); });
 $('supplier-refresh').addEventListener('click', refreshSuppliers);
@@ -655,7 +656,6 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden && (!$('suppliers').hidden || $('receipt-dialog').open)) refreshSuppliers();
 });
 $('supplier-create').addEventListener('click', () => openSupplier());
-$('supplier-form').elements.kind.addEventListener('change', renderSupplierFormKind);
 $('receipt-rows').addEventListener('click', event => {
   const {editId, printId} = event.target.dataset;
   if (editId && canEdit) openReceipt(state.receipts.find(r => r.id === editId));
@@ -672,9 +672,8 @@ async function start() {
   if (!auth.allows(session, appId)) return setStatus('にんにく仕入管理の利用権限を管理者に確認してください。');
   canEdit = auth.allows(session, appId, 'operator');
   canEditVendors = auth.allows(session, 'garlic_fridge', 'admin');
-  if (canEditVendors) $('supplier-create').textContent = '＋ 仕入先を登録';
   $('session-user').textContent = session.workerName;
-  $('receipt-create').hidden = $('supplier-create').hidden = !canEdit;
+  $('receipt-create').hidden = !canEdit;
   canManageMasters = auth.allows(session, appId, 'admin');
   for (const button of document.querySelectorAll('[data-master-create]')) button.hidden = !canManageMasters;
   await load(currentYear, true);

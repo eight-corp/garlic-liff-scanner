@@ -1535,6 +1535,8 @@
     }
   </style>
 <script src="./shared/business-auth.js"></script>
+<script src="./shared/supplier-tabs.js"></script>
+<link rel="stylesheet" href="./shared/supplier-tabs.css">
 </head>
 <body class="login-locked">
   <div id="loginScreen" class="login-screen">
@@ -1905,23 +1907,31 @@
         <div class="master-body">
           <p id="producerReadOnly" class="muted" hidden>追加・編集・削除は冷蔵庫管理の管理者が行えます。</p>
           <div id="producerListSummary" class="producer-list-summary"></div>
-          <label class="producer-list-filter">生産者名で検索
+          <label class="producer-list-filter">生産者・業者名で検索
             <input id="producerListSearch" type="search" autocomplete="off" placeholder="名前を入力">
           </label>
           <div class="action-row">
-            <button type="button" id="addSharedProducerBtn" hidden>生産者を追加</button>
-            <button type="button" id="refreshSharedProducerBtn" class="secondary">生産者一覧を更新</button>
+            <button type="button" id="refreshSharedProducerBtn" class="secondary">一覧を更新</button>
           </div>
-          <h3>4桁 生産者（仕入管理と共通）</h3>
-          <div class="table-wrap producer-list-wrap">
-            <table class="producer-list-table"><thead><tr><th>番号形式</th><th>生産者名</th><th>状態</th><th>操作</th></tr></thead><tbody id="producerAListRows"></tbody></table>
+          <div class="supplier-tabs" id="fridge-supplier-tabs" role="tablist" aria-label="仕入先の区分">
+            <button type="button" id="fridge-farm-tab" role="tab" aria-controls="fridge-farms" aria-selected="true">生産者</button>
+            <button type="button" id="fridge-vendor-tab" role="tab" aria-controls="fridge-vendors" aria-selected="false" tabindex="-1">業者</button>
           </div>
-          <h3>7桁 業者（D列）</h3>
-          <div class="action-row">
-            <button type="button" id="addFridgeVendorBtn" hidden>業者を追加</button>
+          <div id="fridge-farms" role="tabpanel" aria-labelledby="fridge-farm-tab" tabindex="0">
+            <div class="action-row">
+              <button type="button" id="addSharedProducerBtn" hidden>生産者を追加</button>
+            </div>
+            <div class="table-wrap producer-list-wrap">
+              <table class="producer-list-table"><thead><tr><th>番号形式</th><th>生産者名</th><th>状態</th><th>操作</th></tr></thead><tbody id="producerAListRows"></tbody></table>
+            </div>
           </div>
-          <div class="table-wrap producer-list-wrap">
-            <table class="producer-list-table"><thead><tr><th>番号形式</th><th>業者名</th><th>状態</th><th>操作</th></tr></thead><tbody id="producerDListRows"></tbody></table>
+          <div id="fridge-vendors" role="tabpanel" aria-labelledby="fridge-vendor-tab" tabindex="0" hidden>
+            <div class="action-row">
+              <button type="button" id="addFridgeVendorBtn" hidden>業者を追加</button>
+            </div>
+            <div class="table-wrap producer-list-wrap">
+              <table class="producer-list-table"><thead><tr><th>番号形式</th><th>業者名</th><th>状態</th><th>操作</th></tr></thead><tbody id="producerDListRows"></tbody></table>
+            </div>
           </div>
         </div>
       </details>
@@ -2233,6 +2243,7 @@
         active.blur();
       });
 
+      bindSupplierTabs($('fridge-supplier-tabs'));
       $('sharedProducerSection').addEventListener('toggle', () => {
         if ($('sharedProducerSection').open && state.tab === 'master') refreshProducerMaster().catch(error => showToast(error.message, true));
       });
@@ -4410,9 +4421,8 @@
       $('producerListSummary').textContent = query
         ? `表示 4桁 ${aProducers.length}/${aAll.length}件 / 7桁 ${dProducers.length}/${dAll.length}件`
         : `4桁 ${aAll.length}件 / 7桁 ${dAll.length}件`;
-      const emptyMessage = query ? '該当する生産者がありません。' : '登録されていません。';
-      $('producerAListRows').innerHTML = producerListRows(aProducers, 'A', emptyMessage);
-      $('producerDListRows').innerHTML = producerListRows(dProducers, 'D', emptyMessage);
+      $('producerAListRows').innerHTML = producerListRows(aProducers, 'A', query ? '該当する生産者がありません。' : undefined);
+      $('producerDListRows').innerHTML = producerListRows(dProducers, 'D', query ? '該当する業者がありません。' : undefined);
     }
 
     function producerListRows(producers, source, emptyMessage = '登録されていません。') {

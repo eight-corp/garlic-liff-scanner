@@ -6,10 +6,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>にんにく仕入管理</title>
-  <link rel="stylesheet" href="styles.css?v=shared-supplier-codes">
+  <link rel="stylesheet" href="styles.css?v=supplier-tabs">
   <script src="../shared/business-auth.js?v=20260928-session-persistence" defer></script>
   <script src="../shared/business-config.js" defer></script>
-  <script src="app.js?v=shared-supplier-codes" defer></script>
+  <link rel="stylesheet" href="../shared/supplier-tabs.css">
+  <script src="../shared/supplier-tabs.js" defer></script>
+  <script src="app.js?v=supplier-tabs" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -45,17 +47,28 @@
     </section>
 
     <section id="suppliers" class="panel" hidden>
+      <div class="supplier-tabs" id="purchase-supplier-tabs" role="tablist" aria-label="仕入先の区分">
+        <button type="button" id="purchase-farm-tab" role="tab" data-kind="農家" aria-controls="purchase-farms" aria-selected="true">生産者</button>
+        <button type="button" id="purchase-vendor-tab" role="tab" data-kind="業者" aria-controls="purchase-vendors" aria-selected="false" tabindex="-1">業者</button>
+      </div>
       <div class="bar">
-        <label>区分<select id="supplier-kind-filter" aria-label="区分"><option value="">すべて</option><option value="農家">生産者</option><option value="業者">業者</option></select></label>
-        <label class="search">生産者・業者を検索<input type="search" id="supplier-search" placeholder="生産者名・番号"></label>
+        <label class="search">生産者・業者を検索<input type="search" id="supplier-search" placeholder="名前・番号"></label>
         <button id="supplier-refresh" type="button">更新</button>
         <button id="supplier-create" class="primary" type="button" hidden>＋ 生産者を登録</button>
       </div>
       <p class="result" id="supplier-count"></p>
-      <div class="table-wrap"><table>
-        <thead><tr><th scope="col">番号</th><th scope="col">生産者・業者名</th><th scope="col">区分</th><th scope="col">状態</th></tr></thead>
-        <tbody id="supplier-rows"></tbody>
-      </table></div>
+      <div id="purchase-farms" role="tabpanel" aria-labelledby="purchase-farm-tab" tabindex="0">
+        <div class="table-wrap"><table>
+          <thead><tr><th scope="col">番号</th><th scope="col">生産者名</th><th scope="col">状態</th></tr></thead>
+          <tbody id="supplier-rows"></tbody>
+        </table></div>
+      </div>
+      <div id="purchase-vendors" role="tabpanel" aria-labelledby="purchase-vendor-tab" tabindex="0" hidden>
+        <div class="table-wrap"><table>
+          <thead><tr><th scope="col">番号</th><th scope="col">業者名</th><th scope="col">状態</th></tr></thead>
+          <tbody id="vendor-rows"></tbody>
+        </table></div>
+      </div>
     </section>
 
     <section id="masters" class="panel" hidden>
@@ -117,7 +130,6 @@
   <form id="supplier-form">
     <h2 id="supplier-title">生産者を登録</h2>
     <div class="form-grid">
-      <label id="supplier-form-kind" hidden>区分<select name="kind" aria-label="区分"><option value="農家">生産者</option><option value="業者">業者</option></select></label>
       <label><span id="supplier-code-label">番号の下3桁</span><input name="code" type="number" min="1" max="999" step="1" required></label>
       <label class="wide"><span id="supplier-name-label">生産者名</span><input name="name" maxlength="100" required></label>
       <label class="status-switch">
