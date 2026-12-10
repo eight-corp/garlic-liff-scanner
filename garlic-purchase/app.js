@@ -91,24 +91,25 @@ function renderSuppliers() {
     (matchesSupplier(s, query) || producerNo(year, s.code).includes(query)));
   $('supplier-count').textContent = suppliers.length + '件';
   $('supplier-rows').innerHTML = suppliers.map(supplier =>
-    '<tr><td>' + producerNo(year, supplier.code) + '</td><td>' + escapeHtml(supplier.name) +
-    '</td><td>' + (supplier.active ? '利用中' : '利用停止') + '</td><td>' +
-    (canEdit ? '<button type="button" data-supplier="' + escapeHtml(supplierKey(supplier.kind, supplier.code)) +
-      '">編集</button>' : '') + '</td></tr>'
-  ).join('') || '<tr><td colspan="4">該当する生産者がいません。</td></tr>';
+    editableListRow(supplier, supplier.code, producerNo(year, supplier.code), canEdit)
+  ).join('') || '<tr><td colspan="3">該当する生産者がいません。</td></tr>';
+}
+
+function editableListRow(item, key, number, editable) {
+  const name = escapeHtml(item.name);
+  const editAttrs = editable ? ' class="editable-row" tabindex="0" aria-label="' + name + 'を編集"' : '';
+  return '<tr data-row-key="' + key + '"' + editAttrs + '><td>' + escapeHtml(number) +
+    '</td><td>' + name + '</td><td><label class="status-switch">' +
+    '<input type="checkbox" role="switch" data-row-active aria-label="' + name + 'の有効・無効"' +
+    (item.active ? ' checked' : '') + (editable ? '' : ' disabled') + '>' +
+    '<span class="switch-track" aria-hidden="true"></span><span class="switch-on" aria-hidden="true">有効</span>' +
+    '<span class="switch-off" aria-hidden="true">無効</span></label></td></tr>';
 }
 
 function renderMasters() {
-  $('grade-rows').innerHTML = state.masters.map(grade => {
-    const name = escapeHtml(grade.name);
-    const editable = canManageMasters ? ' class="grade-editable" tabindex="0" aria-label="' + name + 'を編集"' : '';
-    return '<tr data-grade-order="' + grade.display_order + '"' + editable + '><td>' + grade.display_order +
-      '</td><td>' + name + '</td><td><label class="grade-switch">' +
-      '<input type="checkbox" role="switch" data-grade-active aria-label="' + name + 'の有効・無効"' +
-      (grade.active ? ' checked' : '') + (canManageMasters ? '' : ' disabled') + '>' +
-      '<span class="switch-track" aria-hidden="true"></span><span class="switch-on" aria-hidden="true">有効</span>' +
-      '<span class="switch-off" aria-hidden="true">無効</span></label></td></tr>';
-  }).join('') || '<tr><td colspan="3">登録がありません。</td></tr>';
+  $('grade-rows').innerHTML = state.masters.map(grade =>
+    editableListRow(grade, grade.display_order, grade.display_order, canManageMasters)
+  ).join('') || '<tr><td colspan="3">登録がありません。</td></tr>';
 }
 
 async function refreshSuppliers() {
@@ -240,9 +241,9 @@ function openSupplier(supplier) {
   form.querySelector('.form-status').textContent = '';
   $('supplier-title').textContent = supplier ? '生産者を編集' : '生産者を登録';
   form.elements.code.disabled = Boolean(supplier);
-  for (const field of ['code', 'name', 'active']) {
-    if (supplier) form.elements[field].value = String(supplier[field]);
-  }
+  form.elements.code.value = supplier?.code ?? '';
+  form.elements.name.value = supplier?.name ?? '';
+  form.elements.active.checked = supplier?.active ?? true;
   $('supplier-dialog').showModal();
 }
 
@@ -305,14 +306,18 @@ saveForm($('receipt-form'), async () => {
   return [result.harvest_year, 'カード №' + result.entry_no + 'を保存しました。'];
 });
 
-saveForm($('supplier-form'), async () => {
-  const form = $('supplier-form').elements;
-  await auth.rpc('save_shared_garlic_producer', {
-    p_code: Number(form.code.value), p_name: form.name.value.trim(),
-    p_active: form.active.value === 'true', p_create: !editingSupplier,
-    p_version: editingSupplier?.updated_at ?? null
+async function saveProducer(code, name, active, previous) {
+  const result = await auth.rpc('save_shared_garlic_producer', {
+    p_code: code, p_name: name, p_active: active,
+    p_create: !previous, p_version: previous?.updated_at ?? null
   });
   try { localStorage.setItem(producerChangeKey, String(Date.now())); } catch {}
+  return result.producer;
+}
+
+saveForm($('supplier-form'), async () => {
+  const form = $('supplier-form').elements;
+  await saveProducer(Number(form.code.value), form.name.value.trim(), form.active.checked, editingSupplier);
   return [activeYear, '生産者を保存しました。'];
 });
 
@@ -450,42 +455,60 @@ document.querySelector('[data-master-create]').addEventListener('click', () => {
   if (canManageMasters) openMaster();
 });
 
-function gradeForRow(row) {
-  return state.masters.find(grade => grade.display_order === Number(row.dataset.gradeOrder));
+function bindEditableRows(tbody, lookup, openEditor, updateStatus, label) {
+  function openRow(event) {
+    if (event.target.closest('.status-switch')) return;
+    const row = event.target.closest('.editable-row');
+    if (!row || row.querySelector('[data-row-active]').disabled) return;
+    if (event.type === 'keydown' && !['Enter', ' '].includes(event.key)) return;
+    const item = lookup(Number(row.dataset.rowKey));
+    if (!item) return;
+    event.preventDefault();
+    openEditor(item);
+  }
+
+  tbody.addEventListener('click', openRow);
+  tbody.addEventListener('keydown', openRow);
+  tbody.addEventListener('change', async event => {
+    const input = event.target;
+    const row = input.closest('.editable-row');
+    if (!row || !input.matches('[data-row-active]') || input.disabled) return;
+    const item = lookup(Number(row.dataset.rowKey));
+    if (!item) return;
+    const active = input.checked;
+    input.disabled = true;
+    try {
+      await updateStatus(item, active);
+      setStatus(label + (active ? 'を有効にしました。' : 'を無効にしました。'), true);
+    } catch (error) {
+      input.checked = item.active;
+      setStatus(error.message);
+    } finally {
+      input.disabled = false;
+    }
+  });
 }
 
-function editGradeRow(event) {
-  if (!canManageMasters || event.target.closest('.grade-switch')) return;
-  const row = event.target.closest('.grade-editable');
-  if (!row || row.querySelector('input').disabled) return;
-  if (event.type === 'keydown' && !['Enter', ' '].includes(event.key)) return;
-  const grade = gradeForRow(row);
-  if (!grade) return;
-  event.preventDefault();
-  openMaster(grade);
-}
-
-$('grade-rows').addEventListener('click', editGradeRow);
-$('grade-rows').addEventListener('keydown', editGradeRow);
-$('grade-rows').addEventListener('change', async event => {
-  const input = event.target;
-  if (!canManageMasters || !input.matches('[data-grade-active]')) return;
-  const grade = gradeForRow(input.closest('tr'));
-  if (!grade) return;
-  const active = input.checked;
-  input.disabled = true;
-  try {
+bindEditableRows($('grade-rows'), position => state.masters.find(item => item.display_order === position), openMaster,
+  async (grade, active) => {
     await saveGrade(grade.name, grade.name, active);
     const saved = state.masters.find(item => item.name === grade.name);
     if (saved) saved.active = active;
-    setStatus(active ? '規格を有効にしました。' : '規格を無効にしました。', true);
-  } catch (error) {
-    input.checked = grade.active;
-    setStatus(error.message);
-  } finally {
-    input.disabled = false;
-  }
-});
+  }, '規格');
+
+const findProducer = code => state.suppliers.find(item => item.kind === '農家' && item.code === code);
+bindEditableRows($('supplier-rows'), findProducer, openSupplier,
+  async (supplier, active) => {
+    const result = await saveProducer(supplier.code, supplier.name, active, supplier);
+    suppliersRequestNo++;
+    const saved = findProducer(supplier.code);
+    if (!saved) return;
+    saved.active = result.active;
+    saved.updated_at = result.updated_at;
+    const input = $('supplier-rows').querySelector('[data-row-key="' + supplier.code + '"] [data-row-active]');
+    if (input) input.checked = saved.active;
+  }, '生産者');
+
 $('receipt-create').addEventListener('click', () => { openReceipt(); refreshSuppliers(); });
 $('supplier-refresh').addEventListener('click', refreshSuppliers);
 window.addEventListener('storage', event => { if (event.key === producerChangeKey) refreshSuppliers(); });
@@ -503,11 +526,6 @@ $('receipt-rows').addEventListener('click', event => {
     showView('labels');
   }
 });
-$('supplier-rows').addEventListener('click', event => {
-  const key = event.target.dataset.supplier;
-  if (key && canEdit) openSupplier(state.suppliers.find(s => supplierKey(s.kind, s.code) === key));
-});
-
 async function start() {
   session = await auth.session();
   if (!session) return setStatus('業務メニューからログインしてください。');
