@@ -1,5 +1,5 @@
 import {summarizeDailyShipping} from './daily-shipping.js?v=20261210-kg-and-pieces';
-import {departments,statuses,workStatuses,eventNames,esc,number,remaining,remainingLoose,orderNumber,today,date,time,orderAmounts,matchesOrderChoice,packedQuantity,formatPackedQuantity,productNameKey,productTextKey} from './model.js?v=20261209-amend-confirmed';
+import {departments,statuses,workStatuses,eventNames,esc,number,remaining,remainingLoose,orderNumber,today,date,time,orderAmounts,matchesOrderChoice,packedQuantity,formatPackedQuantity,productNameKey,productTextKey} from './model.js?v=20261210-amend-header';
 
 const auth=window.BusinessAuth;
 auth.init(window.BusinessConfig.url,window.BusinessConfig.key);
@@ -406,17 +406,18 @@ function orderDateField(label,name,value,required=false,detail=false){
     :`<label class="order-date" data-order-date>${label}${input}</label>`;
 }
 function renderDraft(target='order-body'){const inline=target==='entry-body';if(!inline)orderHeading();const d=inline?state.entryDraft:state.draft,h=d.header;const available=clientProducts(h.client_id);unobserveProductPhotos($(target));const clients=state.boot.clients.filter(c=>c.active||c.id===h.client_id).map(c=>({...c,label:[c.name,c.store_name].filter(Boolean).join(' ')+(c.active?'':'（無効）')}));$(target).innerHTML=`<form id="${inline?'entry-form':'draft-form'}" novalidate>
-  ${d.amending?`<dl class="definition-grid">${definition('取引先名',state.detail.header.client_name)}${definition('納品先名',h.delivery_name)}${definition('出荷日',date(h.requested_ship_date))}${definition('着日',date(h.arrival_date))}</dl>
-    <p class="muted">出荷済み数量より少ない数量への変更、出荷履歴のある明細の削除はできません。</p>`:`<div class="form-grid"><div class="choice-field"><label>取引先名<select aria-label="取引先名" name="client_id" data-header="client_id" required>${options(clients,h.client_id)}</select></label>${pickerButton('clients')}</div>
+  <div class="form-grid">${d.amending?`<div class="read-field">取引先名<output>${esc(state.detail.header.client_name)}</output></div>`
+    :`<div class="choice-field"><label>取引先名<select aria-label="取引先名" name="client_id" data-header="client_id" required>${options(clients,h.client_id)}</select></label>${pickerButton('clients')}</div>`}
   ${orderDateField('出荷日','requested_ship_date',h.requested_ship_date,true)}
   ${deliverySelect(d,inline)}
   ${orderDateField('着日','arrival_date',h.arrival_date)}
-  <label class="full">備考<textarea name="notes" aria-label="備考" data-header="notes" maxlength="4000">${esc(h.notes)}</textarea></label></div>`}
+  <label class="full">備考<textarea name="notes" aria-label="備考" data-header="notes" maxlength="4000">${esc(h.notes)}</textarea></label></div>
+  ${d.amending?'<p class="muted">出荷済み数量より少ない数量への変更、出荷履歴のある明細の削除はできません。</p>':''}
   <div class="section-heading"><h3>注文明細</h3>${button('add-item','明細追加','plus')}</div>
   ${tableRegion('入力中の注文明細')}<table class="draft-table"><thead><tr><th>カテゴリ</th><th>品名</th><th>注文ケース数</th><th>バラ（個）</th><th class="numeric">入数（個）</th><th class="numeric">合計数量（個）</th><th></th></tr></thead><tbody>${d.items.map(item=>draftItemRow(item,d,available)).join('')}</tbody></table></div>
   <div class="draft-total"><span>明細数 <strong>${d.items.length}件</strong></span><span>合計数量 <output data-pack-total aria-label="全明細の合計数量">—</output></span></div>
   ${attachmentSection(d.attachments,!d.amending)}
-  <div class="dialog-actions">${inline?button('clear-entry','クリア','reset','secondary left'):button('close-order','取消','close','secondary left')}${d.amending?`<button class="primary" type="submit">${icon('save')}商品・数量の変更を保存</button>`:`<button class="secondary" type="submit" name="intent" value="draft">${icon('save')}注文入力を保存</button><button class="primary" type="submit" name="intent" value="submit">${icon('send')}事務確認を依頼</button>`}</div></form>`;
+  <div class="dialog-actions">${inline?button('clear-entry','クリア','reset','secondary left'):button('close-order','取消','close','secondary left')}${d.amending?`<button class="primary" type="submit">${icon('save')}注文の変更を保存</button>`:`<button class="secondary" type="submit" name="intent" value="draft">${icon('save')}注文入力を保存</button><button class="primary" type="submit" name="intent" value="submit">${icon('send')}事務確認を依頼</button>`}</div></form>`;
   refreshPackTotals(inline?'entry-form':'draft-form',d);
   observeProductPhotos($(target));
 }
@@ -1902,18 +1903,25 @@ document.addEventListener('submit',async event=>{
     if(ctx.inline)state.entrySaving=true;
     try{await busy(ctx.inline?$('entry-body'):$('order-dialog'),async()=>{
       const d=ctx.draft;
-      if(!d.amending&&(!d.header.client_id||!d.header.delivery_name.trim()||!d.header.requested_ship_date))throw new Error('取引先名・納品先名・出荷日を入力してください。');
+      if(!d.header.client_id||!d.header.requested_ship_date||(!d.amending&&!d.header.delivery_name.trim()))throw new Error('取引先名・納品先名・出荷日を入力してください。');
       if(!d.items.length||d.items.some(i=>!i.product_id))throw new Error('商品を選択してください。');
       const items=d.items.map(i=>({id:i.id,product_id:i.product_id,...orderAmounts(i.quantity,i.loose_quantity)}));
       let data;
-      if(d.amending)data=await rpc('orders_amend',{p_order_id:d.id,p_revision:d.revision,p_items:items});
-      else{
+      if(d.amending){
+        const {delivery_id,requested_ship_date,arrival_date,notes}=d.header;
+        const saved=state.detail.header;
+        const destinationChanged=['delivery_id','delivery_name','delivery_address','delivery_phone']
+          .some(key=>(d.header[key]||'')!==(saved[key]||''));
+        if(destinationChanged&&!d.header.delivery_name.trim())throw new Error('納品先名を選択してください。');
+        const header={requested_ship_date,arrival_date,notes,...(destinationChanged?{delivery_id}:{})};
+        data=await rpc('orders_amend',{p_order_id:d.id,p_revision:d.revision,p_items:items,p_header:header});
+      }else{
         const attachments=d.attachments.map(({id,name,data})=>data?{id,name,data}:{id});
         data=await rpc('orders_save',{p_order_id:d.id,p_revision:d.revision,p_header:{...d.header,attachments},p_items:items,p_submit:submit});
       }
       state.progressDrafts.clear();
       if(ctx.inline){state.entryDraft=null;state.entryDirty=false;if(state.view==='input')renderInput();}
-      await applyDetail(data,d.amending?'商品・数量の変更を保存しました。':submit?'事務確認を依頼しました。':'注文入力を保存しました。');
+      await applyDetail(data,d.amending?'注文の変更を保存しました。':submit?'事務確認を依頼しました。':'注文入力を保存しました。');
       if(ctx.inline&&!$('order-dialog').open)$('order-dialog').showModal();
     },ctx.error);}finally{if(ctx.inline)state.entrySaving=false;}
     return;

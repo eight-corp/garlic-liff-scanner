@@ -878,9 +878,44 @@ begin
   return public.orders_detail(p_worker_id,p_order_id);
 end; $$;
 
-create or replace function public.orders_amend(p_worker_id text,p_order_id uuid,p_revision integer,p_items jsonb)
+create or replace function orders_private.amended_order_header(r public.orders_orders,p_header jsonb)
+returns public.orders_orders language plpgsql set search_path=pg_catalog,public as $amend_header$
+declare v_header public.orders_orders:=r; v_destination jsonb; v_delivery_id uuid;
+begin
+  if p_header is null then return r; end if;
+  if jsonb_typeof(p_header)<>'object' then raise exception '注文の変更内容が不正です。'; end if;
+  if p_header?'delivery_id' then
+    v_delivery_id:=nullif(p_header->>'delivery_id','')::uuid;
+    if v_delivery_id=r.client_id then
+      perform 1 from public.orders_clients where id=r.client_id for share;
+      v_destination:=orders_private.client_destination(r.client_id);
+      insert into public.orders_client_deliveries(id,client_id,name,postal_code,address,phone,active,position)
+        values(v_delivery_id,r.client_id,v_destination->>'name',v_destination->>'postal_code',
+          v_destination->>'address',v_destination->>'phone',true,0) on conflict(id) do nothing;
+    else
+      select to_jsonb(d) into v_destination from public.orders_client_deliveries d
+      where d.id=v_delivery_id and d.client_id=r.client_id and d.active for share;
+    end if;
+    if v_destination is null then raise exception '取引先に登録された納品先を選択してください。'; end if;
+    v_header.delivery_id:=v_delivery_id;
+    v_header.delivery_name:=v_destination->>'name';
+    v_header.delivery_address:=concat_ws(' ',nullif(v_destination->>'postal_code',''),nullif(v_destination->>'address',''));
+    v_header.delivery_phone:=coalesce(v_destination->>'phone','');
+  end if;
+  if p_header?'requested_ship_date' then
+    v_header.requested_ship_date:=nullif(p_header->>'requested_ship_date','')::date;
+    if v_header.requested_ship_date is null then raise exception '出荷日を入力してください。'; end if;
+  end if;
+  if p_header?'arrival_date' then v_header.arrival_date:=nullif(p_header->>'arrival_date','')::date; end if;
+  if p_header?'notes' then v_header.notes:=left(coalesce(p_header->>'notes',''),4000); end if;
+  return v_header;
+end; $amend_header$;
+revoke all on function orders_private.amended_order_header(public.orders_orders,jsonb) from public,anon,authenticated;
+
+create or replace function public.orders_amend(p_worker_id text,p_order_id uuid,p_revision integer,p_items jsonb,p_header jsonb)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $amend$
-declare r public.orders_orders; i public.orders_items; p public.orders_products;
+declare r public.orders_orders; v_header public.orders_orders; v_header_changed boolean;
+  i public.orders_items; p public.orders_products;
   x jsonb; v_id uuid; v_product_id uuid; v_ids uuid[]:='{}'; v_quantity numeric; v_loose numeric;
   v_shipped numeric; v_shipped_loose numeric; v_position integer:=0; v_changes integer:=0;
   v_packing jsonb; v_before jsonb;
@@ -895,6 +930,8 @@ begin
   if jsonb_typeof(p_items) is distinct from 'array' or jsonb_array_length(p_items) not between 1 and 100 then
     raise exception '明細は1～100行で登録してください。';
   end if;
+  v_header:=orders_private.amended_order_header(r,p_header);
+  v_header_changed:=v_header is distinct from r;
   v_before:=coalesce((select jsonb_agg(to_jsonb(old) order by old.position) from public.orders_items old where old.order_id=r.id),'[]'::jsonb);
   for x in select value from jsonb_array_elements(p_items) loop
     v_id:=nullif(x->>'id','')::uuid;
@@ -933,40 +970,56 @@ begin
     end if;
     v_changes:=v_changes+1;
   end loop;
-  if v_changes=0 then raise exception '変更された商品・数量がありません。'; end if;
-  delete from public.orders_items where order_id=r.id and not(id=any(v_ids));
-  for x in select value from jsonb_array_elements(p_items) loop
-    v_position:=v_position+1;
-    v_id:=(x->>'id')::uuid;
-    v_product_id:=(x->>'product_id')::uuid;
-    v_quantity:=coalesce(nullif(x->>'quantity','')::numeric,0);
-    v_loose:=coalesce(nullif(x->>'loose_quantity','')::numeric,0);
-    select * into i from public.orders_items where id=v_id and order_id=r.id for update;
-    if found then
-      update public.orders_items set quantity=v_quantity,loose_quantity=v_loose,position=v_position,
-        work_status=case when work_status='ready' and (v_quantity>quantity or v_loose>loose_quantity) then 'working' else work_status end,
-        prepared_quantity=case when work_status='ready' and (v_quantity>quantity or v_loose>loose_quantity)
-          then quantity else least(prepared_quantity,v_quantity) end,
-        prepared_loose_quantity=case when work_status='ready' and (v_quantity>quantity or v_loose>loose_quantity)
-          then loose_quantity else least(prepared_loose_quantity,v_loose) end,
-        updated_by=p_worker_id,updated_at=clock_timestamp()
-        where id=v_id;
-    else
-      select * into p from public.orders_products where id=v_product_id;
-      select cp.packing into v_packing from public.orders_client_products cp
-        where cp.client_id=r.client_id and cp.product_id=v_product_id;
-      if p.pack_size is not null then
-        v_packing:=coalesce(v_packing,'{}'::jsonb)||jsonb_build_object('pack_size',p.pack_size);
+  if v_changes=0 and not v_header_changed then raise exception '変更された項目がありません。'; end if;
+  if v_changes>0 then
+    delete from public.orders_items where order_id=r.id and not(id=any(v_ids));
+    for x in select value from jsonb_array_elements(p_items) loop
+      v_position:=v_position+1;
+      v_id:=(x->>'id')::uuid;
+      v_product_id:=(x->>'product_id')::uuid;
+      v_quantity:=coalesce(nullif(x->>'quantity','')::numeric,0);
+      v_loose:=coalesce(nullif(x->>'loose_quantity','')::numeric,0);
+      select * into i from public.orders_items where id=v_id and order_id=r.id for update;
+      if found then
+        update public.orders_items set quantity=v_quantity,loose_quantity=v_loose,position=v_position,
+          work_status=case when work_status='ready' and (v_quantity>quantity or v_loose>loose_quantity) then 'working' else work_status end,
+          prepared_quantity=case when work_status='ready' and (v_quantity>quantity or v_loose>loose_quantity)
+            then quantity else least(prepared_quantity,v_quantity) end,
+          prepared_loose_quantity=case when work_status='ready' and (v_quantity>quantity or v_loose>loose_quantity)
+            then loose_quantity else least(prepared_loose_quantity,v_loose) end,
+          updated_by=p_worker_id,updated_at=clock_timestamp()
+          where id=v_id;
+      else
+        select * into p from public.orders_products where id=v_product_id;
+        select cp.packing into v_packing from public.orders_client_products cp
+          where cp.client_id=r.client_id and cp.product_id=v_product_id;
+        if p.pack_size is not null then
+          v_packing:=coalesce(v_packing,'{}'::jsonb)||jsonb_build_object('pack_size',p.pack_size);
+        end if;
+        v_packing:=coalesce(v_packing,'{"pack_size":null}'::jsonb);
+        insert into public.orders_items(id,order_id,product_id,product_code,product_name,specification,unit,
+          quantity,loose_quantity,position,updated_by,packing_snapshot)
+          values(v_id,r.id,p.id,p.code,p.name,p.specification,p.unit,v_quantity,v_loose,v_position,p_worker_id,v_packing);
       end if;
-      v_packing:=coalesce(v_packing,'{"pack_size":null}'::jsonb);
-      insert into public.orders_items(id,order_id,product_id,product_code,product_name,specification,unit,
-        quantity,loose_quantity,position,updated_by,packing_snapshot)
-        values(v_id,r.id,p.id,p.code,p.name,p.specification,p.unit,v_quantity,v_loose,v_position,p_worker_id,v_packing);
-    end if;
-  end loop;
-  perform orders_private.event(r.id,p_worker_id,'amended',jsonb_build_object('before',v_before,'after',p_items));
+    end loop;
+  end if;
+  if v_header_changed then
+    update public.orders_orders set delivery_id=v_header.delivery_id,delivery_name=v_header.delivery_name,
+      delivery_address=v_header.delivery_address,delivery_phone=v_header.delivery_phone,
+      requested_ship_date=v_header.requested_ship_date,arrival_date=v_header.arrival_date,notes=v_header.notes
+      where id=r.id;
+  end if;
+  perform orders_private.event(r.id,p_worker_id,'amended',jsonb_build_object('before',v_before,'after',p_items)
+    ||case when v_header_changed then jsonb_build_object('header_before',to_jsonb(r),'header_after',to_jsonb(v_header)) else '{}'::jsonb end);
   return public.orders_detail(p_worker_id,r.id);
 end; $amend$;
+revoke all on function public.orders_amend(text,uuid,integer,jsonb,jsonb) from public,anon,authenticated;
+grant execute on function public.orders_amend(text,uuid,integer,jsonb,jsonb) to anon,authenticated;
+
+create or replace function public.orders_amend(p_worker_id text,p_order_id uuid,p_revision integer,p_items jsonb)
+returns jsonb language sql security definer set search_path=pg_catalog,public as $amend_legacy$
+  select public.orders_amend(p_worker_id,p_order_id,p_revision,p_items,null::jsonb);
+$amend_legacy$;
 revoke all on function public.orders_amend(text,uuid,integer,jsonb) from public,anon,authenticated;
 grant execute on function public.orders_amend(text,uuid,integer,jsonb) to anon,authenticated;
 

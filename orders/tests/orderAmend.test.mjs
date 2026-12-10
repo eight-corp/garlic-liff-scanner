@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {database,seed} from './database.mjs';
+import {ordersAmendHeaderDeploymentSql} from './deployment.mjs';
 
 test('confirmed orders can add, reduce and remove unshipped lines without losing prepared or shipped quantities',async()=>{
   const {db,rpc}=await database();
   try{
+    await db.exec(ordersAmendHeaderDeploymentSql());
     const s=await seed(rpc,{linkBlack:true});
     const initial=await rpc('sales','orders_save',{p_order_id:s.orderId,p_revision:0,p_header:s.header,p_items:s.items,p_submit:true});
     await assert.rejects(rpc('sales','orders_amend',{p_order_id:s.orderId,p_revision:initial.header.revision,p_items:s.items}),/確定済み/);
@@ -31,6 +33,25 @@ test('confirmed orders can add, reduce and remove unshipped lines without losing
     const shipment={shipped_on:'2026-10-22',carrier_id:s.carrier.id,tracking_no:'A-001',notes:'',items:[{item_id:s.itemId,quantity:4}]};
     detail=await rpc('sales','orders_ship',{p_order_id:s.orderId,p_revision:detail.header.revision,p_shipment_id:crypto.randomUUID(),p_data:shipment});
     assert.equal(detail.header.progress,'partial');
+    const original=detail;
+    const updateHeader=p_header=>rpc('sales','orders_amend',{p_order_id:s.orderId,p_revision:detail.header.revision,
+      p_items:items(8),p_header});
+    const other=(await rpc('admin','orders_save_master',{p_kind:'clients',p_id:null,p_revision:0,
+      p_data:{name:'変更できない納品先'}})).clients.find(c=>c.id!==s.client.id);
+    await assert.rejects(updateHeader({delivery_id:other.id,notes:'保存しない'}),/取引先に登録された納品先/);
+    await assert.rejects(updateHeader({requested_ship_date:''}),/出荷日を入力/);
+    detail=await updateHeader({delivery_id:s.client.id,requested_ship_date:'2026-10-30',arrival_date:'2026-11-01',notes:'午後着',
+      delivery_name:'偽の名称'});
+    assert.deepEqual([detail.header.delivery_id,detail.header.delivery_name,detail.header.requested_ship_date,detail.header.arrival_date,detail.header.notes],
+      [s.client.id,s.client.name,'2026-10-30','2026-11-01','午後着']);
+    assert.deepEqual(detail.items,original.items);
+    assert.deepEqual(detail.shipments,original.shipments);
+    const change=detail.events.find(event=>event.kind==='amended').detail;
+    assert.equal(change.header_before.delivery_id,s.delivery.id);
+    assert.equal(change.header_after.delivery_id,s.client.id);
+    detail=await updateHeader({arrival_date:'',notes:''});
+    assert.equal(detail.header.arrival_date,null);
+    assert.equal(detail.header.notes,'');
     await assert.rejects(amend('sales',detail.header.revision,items(3)),/出荷済み数量/);
     await assert.rejects(amend('sales',detail.header.revision,[{id:blackId,product_id:s.black.id,quantity:2}]),/出荷履歴/);
     detail=await amend('sales',detail.header.revision,items(5,false));

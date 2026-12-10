@@ -1309,14 +1309,20 @@ try {
         const amendedForm=amendedDialog.locator('#draft-form');
         assert.equal(await amendedForm.locator('[data-product]').first().isDisabled(),true);
         assert.equal(await amendedForm.locator('[name="client_id"]').count(),0);
+        await amendedForm.getByLabel('納品先名',{exact:true}).selectOption(s.client.id);
+        await amendedForm.getByLabel('出荷日',{exact:true}).fill('2099-09-24');
+        await amendedForm.getByLabel('着日',{exact:true}).fill('2099-09-26');
+        await amendedForm.getByLabel('備考',{exact:true}).fill('午前着でお願いします。');
         await amendedForm.getByLabel('注文ケース数',{exact:true}).first().fill('8');
         await amendedForm.getByRole('button',{name:'明細追加',exact:true}).click();
         await amendedForm.getByLabel('品名',{exact:true}).last().selectOption(s.product.id);
         await amendedForm.getByLabel('注文ケース数',{exact:true}).last().fill('2');
-        await amendedForm.getByRole('button',{name:'商品・数量の変更を保存',exact:true}).click();
-        await amendedDialog.getByRole('status').filter({hasText:'商品・数量の変更を保存しました。'}).waitFor();
+        await amendedForm.getByRole('button',{name:'注文の変更を保存',exact:true}).click();
+        await amendedDialog.getByRole('status').filter({hasText:'注文の変更を保存しました。'}).waitFor();
         amended=await rpc('sales','orders_detail',{p_order_id:amendedOrderId});
         assert.equal(amended.header.progress,'partly_ready');
+        assert.deepEqual([amended.header.delivery_id,amended.header.requested_ship_date,amended.header.arrival_date,amended.header.notes],
+          [s.client.id,'2099-09-24','2099-09-26','午前着でお願いします。']);
         assert.equal(amended.items.length,2);
         assert.equal(Number(amended.items[0].ready_case_quantity),8);
         assert.equal(Number(amended.items[1].ready_case_quantity),0);
