@@ -275,12 +275,18 @@ try {
       await lineProgress.getByRole('button',{name:'閉じる',exact:true}).click();
       assert.equal(await saveLines.isDisabled(),true);
       await lineRow.getByText('10 ケース',{exact:true}).click();
+      await lineProgress.getByLabel('進捗',{exact:true}).selectOption('ready');
+      await lineProgress.getByRole('button',{name:'反映',exact:true}).click();
+      await lineProgress.waitFor({state:'hidden'});
+      await lineRow.getByRole('button',{name:'乾燥にんにくの進捗を変更',exact:true}).click();
       await lineProgress.getByLabel('進捗',{exact:true}).selectOption('working');
+      assert.equal(await lineProgress.getByLabel('準備済みケース数',{exact:true}).inputValue(),'0');
       assert.equal(await lineProgress.getByLabel('準備済みバラ個数',{exact:true}).isVisible(),true);
       await lineProgress.getByLabel('準備済みケース数',{exact:true}).fill('8');
       assert.equal(await lineProgress.getByLabel('出荷ケース数',{exact:true}).count(),0);
       await lineProgress.getByLabel('準備済みバラ個数',{exact:true}).fill('2');
       await lineProgress.getByRole('button',{name:'反映',exact:true}).click();
+      await lineProgress.waitFor({state:'hidden'});
       await order.getByRole('status').filter({hasText:'準備済み数量を反映しました。'}).waitFor();
       assert.deepEqual((await lineRow.locator('[data-line-quantity] strong').allTextContents()).map(text=>text.trim()),
         ['2 ケース / 1 個','8 ケース / 2 個','0 ケース']);
@@ -361,6 +367,23 @@ try {
       assert.equal(await lineProgress.getByLabel('準備済みケース数',{exact:true}).isVisible(),false);
       await lineProgress.getByRole('button',{name:'反映',exact:true}).click();
       await order.getByRole('status').filter({hasText:'準備済み数量を反映しました。'}).waitFor();
+      const editProgress=lineRow.getByRole('button',{name:'乾燥にんにくの進捗を変更',exact:true});
+      await editProgress.click();
+      await lineProgress.getByLabel('進捗',{exact:true}).selectOption('working');
+      assert.equal(await lineProgress.getByLabel('準備済みケース数',{exact:true}).inputValue(),'0');
+      assert.equal(await lineProgress.getByLabel('準備済みバラ個数',{exact:true}).inputValue(),'0');
+      await lineProgress.getByLabel('進捗',{exact:true}).selectOption('ready');
+      await lineProgress.getByRole('button',{name:'準備を差し戻す',exact:true}).click();
+      assert.equal(await lineProgress.getByLabel('進捗',{exact:true}).inputValue(),'working');
+      await lineProgress.getByRole('button',{name:'反映',exact:true}).click();
+      await lineProgress.waitFor({state:'hidden'});
+      assert.deepEqual(await lineRow.locator('[data-line-quantity] strong').allTextContents(),
+        ['6 ケース / 2 個','0 ケース','4 ケース / 1 個']);
+      assert.equal(await shipButton.count(),0);
+      await editProgress.click();
+      await lineProgress.getByLabel('進捗',{exact:true}).selectOption('ready');
+      await lineProgress.getByRole('button',{name:'反映',exact:true}).click();
+      await lineProgress.waitFor({state:'hidden'});
       await shipButton.click();
       assert.equal(await shipQuantity.inputValue(),'');
       assert.equal(await shipLoose.inputValue(),'');

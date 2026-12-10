@@ -623,17 +623,20 @@ function openLineProgress(id,focusShipment=false){
   const choices=Object.entries(workStatuses).map(([id,name])=>({id,name}));
   const draft=state.progressDrafts.get(id);
   const status=draft?.status??item.work_status;
+  // A completed preparation uses the remaining order quantity, not the manual working amounts.
+  const workingCases=status==='ready'?0:(draft?.prepared_cases??readyCases(item));
+  const workingLoose=status==='ready'?0:(draft?.prepared_loose??readyLoose(item));
   actionDialog('進捗を変更',`${heading}<form id="line-progress-form" data-id="${esc(id)}">
     <label>進捗<select name="status" aria-label="進捗" autofocus>${choices.map(choice=>
       `<option value="${choice.id}" ${choice.id===status?'selected':''}>${choice.name}</option>`).join('')}</select></label>
     <div data-prepared-fields ${status==='working'?'':'hidden'}>
       <div class="form-grid">
-        ${field('準備済みケース数','prepared_cases',draft?.prepared_cases??readyCases(item),'text','inputmode="decimal"')}
-        ${field('準備済みバラ個数','prepared_loose',draft?.prepared_loose??readyLoose(item),'text','inputmode="numeric"')}
+        ${field('準備済みケース数','prepared_cases',workingCases,'text','inputmode="decimal"')}
+        ${field('準備済みバラ個数','prepared_loose',workingLoose,'text','inputmode="numeric"')}
       </div>
       <p class="muted">未出荷の残数 ${caseAndLoose(remaining(item),remainingLoose(item))}</p>
     </div>
-    <div class="dialog-actions">${button('close-action','閉じる','close')}<button type="submit" class="primary">反映</button></div>
+    <div class="dialog-actions">${canShipItem(item)?button('reopen-line-preparation','準備を差し戻す','reset','secondary left'):''}${button('close-action','閉じる','close')}<button type="submit" class="primary">反映</button></div>
   </form>
   ${historySection}`);
   updateLineShipment(item,$('line-progress-form'));
@@ -1576,6 +1579,17 @@ document.addEventListener('click',async event=>{
     return;
   }
   if(action==='edit-line-progress'){openLineProgress(control.dataset.id,control.hasAttribute('data-focus-shipment'));return;}
+  if(action==='reopen-line-preparation'){
+    const form=control.form,item=editableProgressItem(form.dataset.id);
+    if(!item)return;
+    form.elements.status.value='working';
+    form.elements.prepared_cases.value='0';
+    form.elements.prepared_loose.value='0';
+    state.actionDirty=true;
+    updateLineShipment(item,form);
+    form.elements.prepared_cases.focus();
+    return;
+  }
   if(action==='save-line-progress'){await saveLineProgress();return;}
   if(state.dirty&&['void-shipment','cancel-order'].includes(action)){
     showError($('action-dialog').open?'action-error':'order-error',new Error('先に「明細を保存」を押してください。'));
