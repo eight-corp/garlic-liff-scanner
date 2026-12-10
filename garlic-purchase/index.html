@@ -6,10 +6,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>にんにく仕入管理</title>
-  <link rel="stylesheet" href="styles.css?v=multiple-marks">
+  <link rel="stylesheet" href="styles.css?v=grade-row-switch">
   <script src="../shared/business-auth.js?v=20260928-session-persistence" defer></script>
   <script src="../shared/business-config.js" defer></script>
-  <script src="app.js?v=multiple-marks" defer></script>
+  <script src="app.js?v=grade-row-switch" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -25,7 +25,7 @@
     <nav aria-label="仕入管理メニュー">
       <button type="button" data-view="receipts" aria-pressed="true">仕入一覧</button>
       <button type="button" data-view="suppliers" aria-pressed="false">生産者一覧</button>
-      <button type="button" data-view="masters" aria-pressed="false">マスター</button>
+      <button type="button" data-view="masters" aria-pressed="false">規格一覧</button>
       <button type="button" data-view="labels" aria-pressed="false">カード印刷 <span id="label-count"></span></button>
     </nav>
     <section id="receipts" class="panel">
@@ -61,7 +61,7 @@
     <section id="masters" class="panel" hidden>
       <div class="bar master-bar"><h2>規格一覧</h2><button type="button" data-master-create hidden>＋ 追加</button></div>
       <div class="table-wrap"><table>
-        <thead><tr><th scope="col">表示順</th><th scope="col">規格名</th><th scope="col">状態</th><th scope="col">操作</th></tr></thead>
+        <thead><tr><th scope="col">表示順</th><th scope="col">規格名</th><th scope="col">状態</th></tr></thead>
         <tbody id="grade-rows"></tbody>
       </table></div>
     </section>
@@ -124,7 +124,12 @@
     <div class="form-grid">
       <label class="wide">規格名<textarea name="name" rows="2" maxlength="100" required></textarea></label>
       <label>表示順（1が先頭）<input name="position" type="number" min="1" step="1" required></label>
-      <label>状態<select name="active"><option value="true">利用中</option><option value="false">利用停止</option></select></label>
+      <label class="grade-switch">
+        <input type="checkbox" role="switch" name="active" aria-label="規格の有効・無効" checked>
+        <span class="switch-track" aria-hidden="true"></span>
+        <span class="switch-on" aria-hidden="true">有効</span>
+        <span class="switch-off" aria-hidden="true">無効</span>
+      </label>
     </div>
     <p class="form-status" role="status"></p>
     <div class="actions"><button type="button" data-close>閉じる</button><button class="primary" type="submit">保存</button></div>

@@ -99,11 +99,16 @@ function renderSuppliers() {
 }
 
 function renderMasters() {
-  $('grade-rows').innerHTML = state.masters.map(item =>
-    '<tr><td>' + item.display_order + '</td><td>' + escapeHtml(item.name) + '</td><td>' + (item.active ? '利用中' : '利用停止') + '</td><td>' +
-    (canManageMasters ? '<button type="button" data-master-edit="' + item.display_order + '">編集</button>' : '') +
-    '</td></tr>'
-  ).join('') || '<tr><td colspan="4">登録がありません。</td></tr>';
+  $('grade-rows').innerHTML = state.masters.map(grade => {
+    const name = escapeHtml(grade.name);
+    const editable = canManageMasters ? ' class="grade-editable" tabindex="0" aria-label="' + name + 'を編集"' : '';
+    return '<tr data-grade-order="' + grade.display_order + '"' + editable + '><td>' + grade.display_order +
+      '</td><td>' + name + '</td><td><label class="grade-switch">' +
+      '<input type="checkbox" role="switch" data-grade-active aria-label="' + name + 'の有効・無効"' +
+      (grade.active ? ' checked' : '') + (canManageMasters ? '' : ' disabled') + '>' +
+      '<span class="switch-track" aria-hidden="true"></span><span class="switch-on" aria-hidden="true">有効</span>' +
+      '<span class="switch-off" aria-hidden="true">無効</span></label></td></tr>';
+  }).join('') || '<tr><td colspan="3">登録がありません。</td></tr>';
 }
 
 async function refreshSuppliers() {
@@ -185,7 +190,7 @@ function fillGradeSelect(saved) {
   const choices = state.masters.filter(item => item.active)
     .map(item => new Option(item.name, item.name));
   if (saved && !choices.some(option => option.value === saved)) choices.unshift(new Option(saved, saved));
-  select.replaceChildren(new Option(choices.length ? '選択してください' : 'マスターに項目を登録してください', ''), ...choices);
+  select.replaceChildren(new Option(choices.length ? '選択してください' : '規格一覧に規格を登録してください', ''), ...choices);
   select.value = saved || '';
 }
 
@@ -249,10 +254,8 @@ function openMaster(item) {
   $('master-title').textContent = item ? '規格を編集' : '規格を追加';
   form.elements.position.max = state.masters.length + (item ? 0 : 1);
   form.elements.position.value = item?.display_order ?? form.elements.position.max;
-  if (item) {
-    form.elements.name.value = item.name;
-    form.elements.active.value = String(item.active);
-  }
+  form.elements.name.value = item?.name ?? '';
+  form.elements.active.checked = item?.active ?? true;
   $('master-dialog').showModal();
 }
 
@@ -313,13 +316,16 @@ saveForm($('supplier-form'), async () => {
   return [activeYear, '生産者を保存しました。'];
 });
 
+function saveGrade(previous, name, active, position = null) {
+  return auth.rpc('garlic_purchase_save_grade', {
+    p_previous: previous, p_name: name, p_active: active, p_position: position
+  });
+}
+
 saveForm($('master-form'), async () => {
   const form = $('master-form').elements;
-  await auth.rpc('garlic_purchase_save_grade', {
-    p_previous: editingMaster, p_name: form.name.value,
-    p_active: form.active.value === 'true', p_position: form.position.valueAsNumber
-  });
-  return [activeYear, 'マスターを保存しました。'];
+  await saveGrade(editingMaster, form.name.value, form.active.checked, form.position.valueAsNumber);
+  return [activeYear, '規格を保存しました。'];
 });
 
 function receiptMarks(receipt) {
@@ -440,11 +446,44 @@ $('pick-search').addEventListener('input', () => fillSupplierPicker($('receipt-f
 $('receipt-form').elements.harvest_year.addEventListener('input', () =>
   fillSupplierPicker($('receipt-form').elements.supplier.value));
 $('receipt-form').elements.supplier.addEventListener('change', renderNumberPreview);
-$('masters').addEventListener('click', event => {
-  if (!canManageMasters) return;
-  if (event.target.hasAttribute('data-master-create')) openMaster();
-  if (event.target.hasAttribute('data-master-edit')) {
-    openMaster(state.masters.find(item => item.display_order === Number(event.target.dataset.masterEdit)));
+document.querySelector('[data-master-create]').addEventListener('click', () => {
+  if (canManageMasters) openMaster();
+});
+
+function gradeForRow(row) {
+  return state.masters.find(grade => grade.display_order === Number(row.dataset.gradeOrder));
+}
+
+function editGradeRow(event) {
+  if (!canManageMasters || event.target.closest('.grade-switch')) return;
+  const row = event.target.closest('.grade-editable');
+  if (!row || row.querySelector('input').disabled) return;
+  if (event.type === 'keydown' && !['Enter', ' '].includes(event.key)) return;
+  const grade = gradeForRow(row);
+  if (!grade) return;
+  event.preventDefault();
+  openMaster(grade);
+}
+
+$('grade-rows').addEventListener('click', editGradeRow);
+$('grade-rows').addEventListener('keydown', editGradeRow);
+$('grade-rows').addEventListener('change', async event => {
+  const input = event.target;
+  if (!canManageMasters || !input.matches('[data-grade-active]')) return;
+  const grade = gradeForRow(input.closest('tr'));
+  if (!grade) return;
+  const active = input.checked;
+  input.disabled = true;
+  try {
+    await saveGrade(grade.name, grade.name, active);
+    const saved = state.masters.find(item => item.name === grade.name);
+    if (saved) saved.active = active;
+    setStatus(active ? '規格を有効にしました。' : '規格を無効にしました。', true);
+  } catch (error) {
+    input.checked = grade.active;
+    setStatus(error.message);
+  } finally {
+    input.disabled = false;
   }
 });
 $('receipt-create').addEventListener('click', () => { openReceipt(); refreshSuppliers(); });
