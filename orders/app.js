@@ -1413,7 +1413,7 @@ function masterDialog(id,kind=state.master){
       }
       const selected=new Set(record.product_ids||[]);
       const products=state.boot.products.filter(p=>selected.has(p.id)&&!p.archived_at).sort(compareProductNames);
-      fields+=`<label class="full">備考<textarea name="notes" maxlength="2000">${esc(record.notes??'')}</textarea></label>
+      fields+=`<label class="full">備考<textarea name="notes" aria-label="備考" maxlength="2000">${esc(record.notes??'')}</textarea></label>
         <section class="delivery-editor full" aria-label="納品先一覧"><div class="section-heading"><h3>納品先</h3>${button('add-delivery','納品先を追加','plus')}</div>${tableRegion('納品先名の表','client-delivery-table')}<table><thead><tr><th scope="col">納品先名</th><th scope="col">操作</th></tr></thead>
         <tbody id="delivery-rows"><tr id="client-delivery">${clientDeliveryFields(record)}</tr>${(record.deliveries||[]).filter(d=>!d.is_client&&d.id!==record.id&&d.active).map(deliveryRow).join('')}</tbody></table></div></section>
         <fieldset class="product-choices full"><legend>取扱商品</legend>
