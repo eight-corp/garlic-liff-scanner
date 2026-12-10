@@ -497,9 +497,9 @@ function renderOrderLine(item,product,canWork,cancelled){
   const noteDisplay=editable?`<input type="text" data-progress-note="${esc(item.id)}" value="${esc(note)}"
     aria-label="${esc(item.product_name)}の備考" maxlength="2000">`:`<span class="note">${esc(note)}</span>`;
   const name=`<strong>${esc(item.product_name)}</strong><small>${esc([item.product_code,item.specification].filter(Boolean).join(' / '))}</small>`;
-  return `<tr${canWork?` data-progress-line="${esc(item.id)}"`:''}><td class="progress-cell"><div class="line-progress-actions">${progress}${shipping}</div></td>
-    <td class="detail-product">${lineProductWithPhotos(product,name)}</td>
-    <td class="numeric item-quantities">${item.effective_pack_size==null?'未設定':number(item.effective_pack_size)+' 個'}</td>
+  return `<tr${canWork?` data-progress-line="${esc(item.id)}"`:''}><td class="progress-cell"><span class="detail-line-label" aria-hidden="true">進捗</span><div class="line-progress-actions">${progress}${shipping}</div></td>
+    <td class="detail-product"><span class="detail-line-label" aria-hidden="true">商品・規格</span>${lineProductWithPhotos(product,name)}</td>
+    <td class="numeric item-quantities"><span class="detail-line-label" aria-hidden="true">入数</span><span>${item.effective_pack_size==null?'未設定':number(item.effective_pack_size)+' 個'}</span></td>
     <td class="numeric item-quantities">${detailQuantity('注文ケース数',number(item.quantity)+' ケース')}</td>
     <td class="numeric item-quantities">${detailQuantity('バラ数',number(item.loose_quantity)+' 個')}</td>
     <td class="numeric item-quantities">${detailQuantity('合計数量',shipmentTotal(item.quantity,item.effective_pack_size,item.loose_quantity))}</td>

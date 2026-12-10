@@ -1016,8 +1016,18 @@ try {
           &&parseFloat(getComputedStyle(cells[5].querySelector('strong')).fontSize)>parseFloat(getComputedStyle(cells[3]).fontSize);
       }),true);
       assert.equal(await detailLines.first().locator('td').first().getAttribute('class'),'progress-cell');
-      assert.deepEqual(await detailLines.evaluateAll(lines=>lines.map(row=>[row.cells[2].textContent,row.cells[5].querySelector('strong').textContent])),[['12 個','12 個'],['未設定','—']]);
+      assert.deepEqual(await detailLines.evaluateAll(lines=>lines.map(row=>[row.cells[2].lastElementChild.textContent,row.cells[5].querySelector('strong').textContent])),[['12 個','12 個'],['未設定','—']]);
       assert.equal(await officeOrder.locator('.detail-quantity-summary').count(),0);
+      const lineLabels=await detailLines.evaluateAll(lines=>lines.map(row=>[...row.cells].slice(0,3).map(cell=>{
+        const label=cell.querySelector('.detail-line-label');
+        assertLabelAboveValue(label);
+        return label.textContent;
+        function assertLabelAboveValue(label){
+          if(label.getBoundingClientRect().bottom>label.nextElementSibling.getBoundingClientRect().top)
+            throw new Error('The line label overlaps its value');
+        }
+      })));
+      assert.deepEqual(lineLabels,[['進捗','商品・規格','入数'],['進捗','商品・規格','入数']]);
       await officeOrder.getByRole('button',{name:'注文を閉じる',exact:true}).click();
       const statusFilter=office.getByRole('button',{name:'状態を絞り込む',exact:true});
       await statusFilter.click();
