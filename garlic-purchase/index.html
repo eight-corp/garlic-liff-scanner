@@ -6,10 +6,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>にんにく仕入管理</title>
-  <link rel="stylesheet" href="styles.css?v=receipt-live-preview">
+  <link rel="stylesheet" href="styles.css?v=shared-supplier-codes">
   <script src="../shared/business-auth.js?v=20260928-session-persistence" defer></script>
   <script src="../shared/business-config.js" defer></script>
-  <script src="app.js?v=receipt-live-preview" defer></script>
+  <script src="app.js?v=shared-supplier-codes" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -46,14 +46,14 @@
 
     <section id="suppliers" class="panel" hidden>
       <div class="bar">
-        <label>表示する産年<select id="producer-year"></select></label>
-        <label class="search">生産者を検索<input type="search" id="supplier-search" placeholder="生産者名・番号"></label>
+        <label>区分<select id="supplier-kind-filter" aria-label="区分"><option value="">すべて</option><option value="農家">生産者</option><option value="業者">業者</option></select></label>
+        <label class="search">生産者・業者を検索<input type="search" id="supplier-search" placeholder="生産者名・番号"></label>
         <button id="supplier-refresh" type="button">更新</button>
         <button id="supplier-create" class="primary" type="button" hidden>＋ 生産者を登録</button>
       </div>
       <p class="result" id="supplier-count"></p>
       <div class="table-wrap"><table>
-        <thead><tr><th scope="col">生産者番号</th><th scope="col">生産者名</th><th scope="col">状態</th></tr></thead>
+        <thead><tr><th scope="col">番号</th><th scope="col">生産者・業者名</th><th scope="col">区分</th><th scope="col">状態</th></tr></thead>
         <tbody id="supplier-rows"></tbody>
       </table></div>
     </section>
@@ -86,7 +86,7 @@
       <label>産年（令和）<input name="harvest_year" type="number" min="1" max="99" step="1" placeholder="例 8" required></label>
       <label>仕入日<input name="receipt_date" type="date" min="2019-05-01" max="2117-12-31" required></label>
       <div class="receipt-selector">
-        <label>生産者<input type="search" id="pick-search" aria-label="生産者の絞り込み" placeholder="名前または番号で絞り込み"><select name="supplier" aria-label="生産者" required></select></label>
+        <label>仕入先<input type="search" id="pick-search" aria-label="仕入先の絞り込み" placeholder="名前または番号で絞り込み"><select name="supplier" aria-label="仕入先" required></select></label>
         <p class="result" id="number-preview" aria-live="polite"></p>
       </div>
       <div class="receipt-selector">
@@ -117,10 +117,11 @@
   <form id="supplier-form">
     <h2 id="supplier-title">生産者を登録</h2>
     <div class="form-grid">
-      <label>番号の下3桁<input name="code" type="number" min="1" max="999" step="1" required></label>
-      <label class="wide">生産者名<input name="name" maxlength="100" required></label>
+      <label id="supplier-form-kind" hidden>区分<select name="kind" aria-label="区分"><option value="農家">生産者</option><option value="業者">業者</option></select></label>
+      <label><span id="supplier-code-label">番号の下3桁</span><input name="code" type="number" min="1" max="999" step="1" required></label>
+      <label class="wide"><span id="supplier-name-label">生産者名</span><input name="name" maxlength="100" required></label>
       <label class="status-switch">
-        <input type="checkbox" role="switch" name="active" aria-label="生産者の有効・無効" checked>
+        <input type="checkbox" role="switch" name="active" aria-label="仕入先の有効・無効" checked>
         <span class="switch-track" aria-hidden="true"></span>
         <span class="switch-on" aria-hidden="true">有効</span>
         <span class="switch-off" aria-hidden="true">無効</span>
