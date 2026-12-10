@@ -145,9 +145,10 @@ async function refreshSuppliers() {
     renderMasters();
     if ($('receipt-dialog').open) {
       const form = $('receipt-form');
-      fillSupplierPicker(form.elements.supplier.value);
+      supplierPicker.refresh();
+      gradePicker.refresh();
       fillHandlerSelect(form.elements.handler_worker_id.value);
-      fillGradeSelect(form.elements.grade.value);
+      renderNumberPreview();
       renderReceiptPreview();
     }
   } catch (error) {
@@ -178,27 +179,126 @@ async function load(year, useLatest = false) {
   renderQueue();
 }
 
-function fillSupplierPicker(key) {
-  const form = $('receipt-form').elements;
-  const query = normalize($('pick-search').value);
-  const year = selectedHarvestYear();
-  const date = form.receipt_date.value;
-  const initialKey = editingReceipt && supplierKey(editingReceipt.supplier_kind, editingReceipt.supplier_code);
-  const available = state.suppliers.filter(supplier => {
-    const id = supplierKey(supplier.kind, supplier.code);
-    return id === key || id === initialKey || (supplier.active &&
-      (matchesSupplier(supplier, query) || supplierNumber(supplier, year, date).toLowerCase().includes(query)));
+function bindReceiptPicker(input, field, choices) {
+  const list = $(input.getAttribute('aria-controls'));
+  let results = [];
+  let active = -1;
+
+  function highlight(index, scroll = false) {
+    if (active >= 0) list.children[active]?.setAttribute('aria-selected', 'false');
+    active = index;
+    const option = index >= 0 ? list.children[index] : null;
+    if (option) {
+      option.setAttribute('aria-selected', 'true');
+      input.setAttribute('aria-activedescendant', option.id);
+      if (scroll) option.scrollIntoView({block: 'nearest'});
+    } else {
+      input.removeAttribute('aria-activedescendant');
+    }
+  }
+
+  function close() {
+    list.hidden = true;
+    input.setAttribute('aria-expanded', 'false');
+    highlight(-1);
+  }
+
+  function render() {
+    results = choices(field.value ? '' : normalize(input.value));
+    highlight(-1);
+    const options = results.map(({label}, index) => {
+      const option = document.createElement('div');
+      option.id = list.id + '-' + index;
+      option.dataset.index = index;
+      option.setAttribute('role', 'option');
+      option.setAttribute('aria-selected', 'false');
+      option.textContent = label;
+      return option;
+    });
+    if (!options.length) {
+      const empty = document.createElement('div');
+      empty.className = 'receipt-no-match';
+      empty.textContent = '該当なし';
+      options.push(empty);
+    }
+    list.replaceChildren(...options);
+    list.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+  }
+
+  function set(choice) {
+    field.value = choice?.value ?? '';
+    input.value = choice?.label ?? '';
+    input.setCustomValidity('');
+    close();
+  }
+
+  function invalidate() {
+    field.value = '';
+    input.setCustomValidity(input.value ? '候補から選択してください。' : '');
+  }
+
+  function select(choice) {
+    set(choice);
+    input.dispatchEvent(new Event('change', {bubbles: true}));
+  }
+
+  input.addEventListener('focus', render);
+  input.addEventListener('click', () => { if (list.hidden) render(); });
+  input.addEventListener('blur', close);
+  input.addEventListener('input', () => { invalidate(); render(); });
+  input.addEventListener('keydown', event => {
+    if (event.isComposing) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (list.hidden) render();
+      if (!results.length) return;
+      const first = event.key === 'ArrowDown' ? 0 : results.length - 1;
+      const next = active + (event.key === 'ArrowDown' ? 1 : -1);
+      highlight(active < 0 ? first : Math.max(0, Math.min(results.length - 1, next)), true);
+    } else if (!list.hidden && event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    } else if (!list.hidden && event.key === 'Enter') {
+      const choice = results[active] ?? (results.length === 1 ? results[0] : null);
+      if (choice || !field.value) event.preventDefault();
+      if (choice) select(choice);
+    }
   });
-  const groups = supplierKinds.map(kind => {
-    const group = document.createElement('optgroup');
-    group.label = kind === '農家' ? '生産者（4桁）' : '業者（7桁）';
-    group.append(...available.filter(supplier => supplier.kind === kind).map(supplier =>
-      new Option(supplierNumber(supplier, year, date) + '　' + supplier.name, supplierKey(kind, supplier.code))));
-    return group;
-  }).filter(group => group.children.length);
-  form.supplier.replaceChildren(new Option('選択してください', ''), ...groups);
-  form.supplier.value = available.some(item => supplierKey(item.kind, item.code) === key) ? key : '';
-  renderNumberPreview();
+  list.addEventListener('pointerdown', event => {
+    if (event.target.closest('[role="option"]')) event.preventDefault();
+  });
+  list.addEventListener('click', event => {
+    const option = event.target.closest('[role="option"]');
+    if (option) select(results[Number(option.dataset.index)]);
+  });
+
+  const find = value => choices('').find(choice => choice.value === value);
+  return {
+    setValue(value) { set(find(value)); },
+    refresh() {
+      if (field.value) {
+        const choice = find(field.value);
+        if (choice) input.value = choice.label;
+        else invalidate();
+      }
+      if (!list.hidden) render();
+    }
+  };
+}
+
+function supplierChoices(query) {
+  const form = $('receipt-form').elements;
+  const year = selectedHarvestYear();
+  const initialKey = editingReceipt && supplierKey(editingReceipt.supplier_kind, editingReceipt.supplier_code);
+  return supplierKinds.flatMap(kind => state.suppliers.filter(supplier => supplier.kind === kind).flatMap(supplier => {
+    const value = supplierKey(kind, supplier.code);
+    const number = supplierNumber(supplier, year, form.receipt_date.value);
+    if ((!supplier.active && value !== initialKey) ||
+        (!matchesSupplier(supplier, query) && !normalize(number).includes(query))) return [];
+    return [{value, label: number + '　' + supplier.name}];
+  }));
 }
 
 function selectedHarvestYear() {
@@ -214,19 +314,10 @@ function renderNumberPreview() {
     supplierNumber({kind, code}, year, form.receipt_date.value) : '';
 }
 
-function fillGradeSelect(selected) {
-  const select = $('receipt-form').elements.grade;
-  const query = normalize($('grade-search').value);
-  const available = state.masters.filter(item => item.active);
-  const choices = available.filter(item => item.name === selected || normalize(item.name).includes(query))
-    .map(item => new Option(item.name, item.name));
-  if (editingReceipt?.grade && selected === editingReceipt.grade && !choices.some(option => option.value === selected)) {
-    choices.unshift(new Option(selected, selected));
-  }
-  const prompt = choices.length ? '選択してください' :
-    (available.length ? '該当する規格がありません' : '規格一覧に規格を登録してください');
-  select.replaceChildren(new Option(prompt, ''), ...choices);
-  select.value = choices.some(option => option.value === selected) ? selected : '';
+function gradeChoices(query) {
+  const names = state.masters.filter(item => item.active).map(item => item.name);
+  if (editingReceipt?.grade && !names.includes(editingReceipt.grade)) names.unshift(editingReceipt.grade);
+  return names.filter(name => normalize(name).includes(query)).map(name => ({value: name, label: name}));
 }
 
 function fillHandlerSelect(selected) {
@@ -254,7 +345,7 @@ function openReceipt(receipt) {
   const marks = receiptMarks(receipt);
   for (const option of form.querySelectorAll('[name="marks"]')) option.checked = marks.includes(option.value);
   form.querySelector('.form-status').textContent = '';
-  $('receipt-title').textContent = receipt ? 'カード №' + receipt.entry_no : 'カードを登録';
+  $('receipt-title').textContent = receipt ? 'No. ' + receipt.entry_no : 'カードを登録';
   for (const field of ['price_low', 'price_high', 'brix', 'return_containers']) {
     form.elements[field].value = receipt?.[field] ?? '';
   }
@@ -263,9 +354,10 @@ function openReceipt(receipt) {
   form.elements.harvest_year.readOnly = Boolean(receipt);
   form.elements.harvest_year.value = (receipt?.harvest_year ?? Number(today.slice(0, 4))) - 2018;
   form.elements.receipt_date.value = receipt?.receipt_date ?? today;
-  fillGradeSelect(receipt?.grade);
+  gradePicker.setValue(receipt?.grade);
   fillHandlerSelect(receipt ? '' : session.workerId);
-  fillSupplierPicker(receipt ? supplierKey(receipt.supplier_kind, receipt.supplier_code) : '');
+  supplierPicker.setValue(receipt ? supplierKey(receipt.supplier_kind, receipt.supplier_code) : '');
+  renderNumberPreview();
   $('receipt-dialog').showModal();
   renderReceiptPreview();
 }
@@ -609,13 +701,19 @@ $('previous').addEventListener('click', () => { page--; renderReceipts(); });
 $('next').addEventListener('click', () => { page++; renderReceipts(); });
 $('supplier-search').addEventListener('input', renderSuppliers);
 bindSupplierTabs($('purchase-supplier-tabs'), renderSuppliers);
-for (const control of [$('pick-search'), $('receipt-form').elements.harvest_year, $('receipt-form').elements.receipt_date]) {
-  control.addEventListener('input', () => fillSupplierPicker($('receipt-form').elements.supplier.value));
+const receiptForm = $('receipt-form');
+const supplierPicker = bindReceiptPicker($('receipt-supplier-input'), receiptForm.elements.supplier, supplierChoices);
+const gradePicker = bindReceiptPicker($('receipt-grade-input'), receiptForm.elements.grade, gradeChoices);
+for (const control of [receiptForm.elements.harvest_year, receiptForm.elements.receipt_date]) {
+  control.addEventListener('input', () => {
+    supplierPicker.refresh();
+    renderNumberPreview();
+  });
 }
-$('grade-search').addEventListener('input', () => fillGradeSelect($('receipt-form').elements.grade.value));
-$('receipt-form').addEventListener('input', renderReceiptPreview);
-$('receipt-form').addEventListener('change', renderReceiptPreview);
-$('receipt-form').elements.supplier.addEventListener('change', renderNumberPreview);
+$('receipt-supplier-input').addEventListener('input', renderNumberPreview);
+$('receipt-supplier-input').addEventListener('change', renderNumberPreview);
+receiptForm.addEventListener('input', renderReceiptPreview);
+receiptForm.addEventListener('change', renderReceiptPreview);
 document.querySelector('[data-master-create]').addEventListener('click', () => {
   if (canManageMasters) openMaster();
 });

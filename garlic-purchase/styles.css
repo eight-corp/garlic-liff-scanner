@@ -82,7 +82,39 @@ dialog::backdrop { background: #10291878; }
   font-size: 1rem;
 }
 #receipt-form .mark-options label:has(input:checked) { background: #e7f0e9; border-color: var(--accent); }
-.receipt-selector { grid-column: 1 / -1; min-width: 0; }
+.receipt-selector { grid-column: 1 / -1; min-width: 0; position: relative; }
+.receipt-selector > label { margin-bottom: 4px; }
+.receipt-selector > [role="combobox"] { width: 100%; }
+.receipt-options {
+  position: absolute;
+  z-index: 1;
+  top: calc(1.2em + 50px);
+  inset-inline: 0;
+  display: grid;
+  gap: 4px;
+  max-height: min(44vh, 280px);
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 8px 18px rgba(15, 23, 42, .12);
+}
+.receipt-options [role="option"] {
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid #d7ded9;
+  border-radius: 8px;
+  background: #f8fbf9;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.receipt-options [role="option"]:hover, .receipt-options [aria-selected="true"] {
+  border-color: var(--accent);
+  background: #e7f0e9;
+}
+.receipt-no-match { padding: 8px 10px; color: #52665a; }
 @media (min-width: 651px) {
   #receipt-dialog { width: min(680px, 94vw); }
   .receipt-selector { grid-column: auto; }

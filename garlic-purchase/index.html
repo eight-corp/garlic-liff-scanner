@@ -6,12 +6,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>にんにく仕入管理</title>
-  <link rel="stylesheet" href="styles.css?v=price-display">
+  <link rel="stylesheet" href="styles.css?v=receipt-picker">
   <script src="../shared/business-auth.js?v=20260928-session-persistence" defer></script>
   <script src="../shared/business-config.js" defer></script>
   <link rel="stylesheet" href="../shared/supplier-tabs.css">
   <script src="../shared/supplier-tabs.js" defer></script>
-  <script src="app.js?v=receipt-print-details" defer></script>
+  <script src="app.js?v=receipt-picker" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -104,11 +104,19 @@
       <label>産年（令和）<input name="harvest_year" type="number" min="1" max="99" step="1" placeholder="例 8" required></label>
       <label>仕入日<input name="receipt_date" type="date" min="2019-05-01" max="2117-12-31" required></label>
       <div class="receipt-selector">
-        <label>仕入先<input type="search" id="pick-search" aria-label="仕入先の絞り込み" placeholder="名前または番号で絞り込み"><select name="supplier" aria-label="仕入先" required></select></label>
+        <label for="receipt-supplier-input">仕入先</label>
+        <input id="receipt-supplier-input" role="combobox" aria-autocomplete="list" aria-controls="receipt-supplier-options"
+          aria-expanded="false" autocomplete="off" placeholder="名前または番号で検索" required>
+        <input type="hidden" name="supplier">
+        <div id="receipt-supplier-options" class="receipt-options" role="listbox" aria-label="仕入先の候補" hidden></div>
         <p class="result" id="number-preview" aria-live="polite"></p>
       </div>
       <div class="receipt-selector">
-        <label>規格<input type="search" id="grade-search" aria-label="規格の絞り込み" placeholder="規格名で絞り込み"><select name="grade" aria-label="規格" required></select></label>
+        <label for="receipt-grade-input">規格</label>
+        <input id="receipt-grade-input" role="combobox" aria-autocomplete="list" aria-controls="receipt-grade-options"
+          aria-expanded="false" autocomplete="off" placeholder="規格名で検索" required>
+        <input type="hidden" name="grade">
+        <div id="receipt-grade-options" class="receipt-options" role="listbox" aria-label="規格の候補" hidden></div>
       </div>
       <label data-price-field>価格（下）<input name="price_low" type="number" min="0" max="999999999" step="any"></label>
       <label data-price-field>価格（上）<input name="price_high" type="number" min="0" max="999999999" step="any"></label>
