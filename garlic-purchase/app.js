@@ -2,6 +2,7 @@
 'use strict';
 
 const appId = 'garlic_purchase';
+const producerChangeKey = 'garlic.producers.changed';
 const auth = window.BusinessAuth;
 auth.init(window.BusinessConfig.url, window.BusinessConfig.key);
 
@@ -37,6 +38,7 @@ let editingMaster;
 let activeYear = currentYear;
 let page = 0;
 let requestNo = 0;
+let suppliersRequestNo = 0;
 let editingReceipt;
 let editingSupplier;
 let receiptId;
@@ -105,6 +107,20 @@ function renderMasters() {
   }
 }
 
+async function refreshSuppliers() {
+  if (!session || $('workspace').hidden) return;
+  const request = ++suppliersRequestNo;
+  try {
+    const data = await auth.rpc('garlic_purchase_list', {p_year: null});
+    if (request !== suppliersRequestNo) return;
+    state.suppliers = data.suppliers;
+    renderSuppliers();
+    if ($('receipt-dialog').open) fillSupplierPicker($('receipt-form').elements.supplier.value);
+  } catch (error) {
+    if (request === suppliersRequestNo) setStatus(error.message);
+  }
+}
+
 async function load(year, useLatest = false) {
   const request = ++requestNo;
   const data = await auth.rpc('garlic_purchase_list', {p_year: year});
@@ -112,6 +128,7 @@ async function load(year, useLatest = false) {
   if (useLatest && !data.receipts.length && data.years.length && data.years[0] !== year) {
     return load(data.years[0]);
   }
+  suppliersRequestNo++;
   state = data;
   activeYear = year;
   page = 0;
@@ -261,10 +278,12 @@ saveForm($('receipt-form'), async () => {
 
 saveForm($('supplier-form'), async () => {
   const form = $('supplier-form').elements;
-  await auth.rpc('garlic_purchase_save_supplier', {
-    p_kind: '農家', p_code: Number(form.code.value), p_name: form.name.value.trim(),
-    p_contact: editingSupplier?.contact ?? '', p_active: form.active.value === 'true', p_create: !editingSupplier
+  await auth.rpc('save_shared_garlic_producer', {
+    p_code: Number(form.code.value), p_name: form.name.value.trim(),
+    p_active: form.active.value === 'true', p_create: !editingSupplier,
+    p_version: editingSupplier?.updated_at ?? null
   });
+  try { localStorage.setItem(producerChangeKey, String(Date.now())); } catch {}
   return [activeYear, '生産者を保存しました。'];
 });
 
@@ -357,7 +376,10 @@ $('print-button').addEventListener('click', () => {
 window.addEventListener('afterprint', () => $('print-output').replaceChildren());
 
 for (const button of document.querySelectorAll('[data-view]')) {
-  button.addEventListener('click', () => showView(button.dataset.view));
+  button.addEventListener('click', () => {
+    showView(button.dataset.view);
+    if (button.dataset.view === 'suppliers') refreshSuppliers();
+  });
 }
 for (const dialog of document.querySelectorAll('dialog')) {
   dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
@@ -391,7 +413,12 @@ $('masters').addEventListener('click', event => {
   if (masterCreate) openMaster(masterCreate);
   if (masterKind) openMaster(masterKind, state.masters.find(item => item.kind === masterKind && item.name === masterName));
 });
-$('receipt-create').addEventListener('click', () => openReceipt());
+$('receipt-create').addEventListener('click', () => { openReceipt(); refreshSuppliers(); });
+$('supplier-refresh').addEventListener('click', refreshSuppliers);
+window.addEventListener('storage', event => { if (event.key === producerChangeKey) refreshSuppliers(); });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && (!$('suppliers').hidden || $('receipt-dialog').open)) refreshSuppliers();
+});
 $('supplier-create').addEventListener('click', () => openSupplier());
 $('receipt-rows').addEventListener('click', event => {
   const {editId, printId} = event.target.dataset;

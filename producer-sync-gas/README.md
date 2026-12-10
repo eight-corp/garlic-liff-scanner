@@ -1,6 +1,6 @@
 # 生産者マスタ同期 Apps Script
 
-Google Drive上のExcelファイルを定期確認し、更新されている場合だけ生産者マスタをSupabaseへ反映します。
+Google Drive上のExcelファイルを定期確認し、更新されている場合だけD/E列の業者マスタをSupabaseへ反映します。A/B列の生産者マスタは冷蔵庫管理と仕入管理の画面で共通管理します。
 
 ## 初期設定
 
@@ -21,7 +21,6 @@ Google Drive上のExcelファイルを定期確認し、更新されている場
 
 ## 読み取り列
 
-- A列/B列: `producer_source = 'A'`, `producer_no = 3桁`
 - D列/E列: `producer_source = 'D'`, `producer_no = 2桁`
 
 一時変換したGoogleスプレッドシートは同期後にゴミ箱へ移動します。

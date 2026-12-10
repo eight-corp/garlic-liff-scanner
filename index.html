@@ -1549,6 +1549,21 @@
     </form>
   </div>
 
+  <dialog id="sharedProducerDialog" aria-labelledby="sharedProducerTitle">
+    <form id="sharedProducerForm">
+      <h2 id="sharedProducerTitle"></h2>
+      <div class="form-grid">
+        <label>番号の下3桁<input name="code" type="number" min="1" max="999" step="1" required></label>
+        <label>生産者名<input name="name" maxlength="100" required></label>
+        <label>状態<select name="active"><option value="true">利用中</option><option value="false">利用停止</option></select></label>
+      </div>
+      <p id="sharedProducerStatus" role="status"></p>
+      <div class="action-row">
+        <button type="button" id="closeSharedProducerBtn" class="secondary">閉じる</button>
+        <button type="submit" id="saveSharedProducerBtn">保存</button>
+      </div>
+    </form>
+  </dialog>
   <div id="palletConfirmModal" class="app-modal hidden" role="dialog" aria-modal="true" aria-labelledby="registerTitle">
     <div class="app-modal-card">
       <h2 id="registerTitle">パレット登録</h2>
@@ -1881,16 +1896,20 @@
       <div id="searchResults"></div>
     </section>
     <section id="masterPanel" class="panel hidden" data-panel="master">
-      <details class="master-section">
+      <details class="master-section" id="sharedProducerSection">
         <summary>生産者一覧</summary>
         <div class="master-body">
           <div id="producerListSummary" class="producer-list-summary"></div>
           <label class="producer-list-filter">生産者名で検索
             <input id="producerListSearch" type="search" autocomplete="off" placeholder="名前を入力">
           </label>
-          <h3>4桁 生産者（A列）</h3>
+          <div class="action-row">
+            <button type="button" id="addSharedProducerBtn" hidden>生産者を登録</button>
+            <button type="button" id="refreshSharedProducerBtn" class="secondary">生産者一覧を更新</button>
+          </div>
+          <h3>4桁 生産者（仕入管理と共通）</h3>
           <div class="table-wrap producer-list-wrap">
-            <table class="producer-list-table"><thead><tr><th>番号形式</th><th>生産者名</th></tr></thead><tbody id="producerAListRows"></tbody></table>
+            <table class="producer-list-table"><thead><tr><th>番号形式</th><th>生産者名</th><th>状態</th><th>操作</th></tr></thead><tbody id="producerAListRows"></tbody></table>
           </div>
           <h3>7桁 生産者（D列）</h3>
           <div class="table-wrap producer-list-wrap">
@@ -1952,7 +1971,7 @@
         </div>
       </details>
       <details class="master-section">
-        <summary>生産者マスタ</summary>
+        <summary>業者マスタ（Excel同期）</summary>
         <div class="master-body">
           <div class="form-grid">
             <label>ExcelファイルID/URL
@@ -1995,6 +2014,9 @@
     const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {global:{fetch:BusinessAuth.authorizedFetch}});
     let commonMode = false;
     let commonSession = null;
+    let editingSharedProducer = null;
+    let producerReadVersion = 0;
+    const producerChangeKey = 'garlic.producers.changed';
     const commonApp = 'garlic_fridge';
     function commonAllows(level) { return BusinessAuth.allows(commonSession, commonApp, level); }
     function applyCommonRole() {
@@ -2226,6 +2248,35 @@
         active.blur();
       });
 
+      $('sharedProducerSection').addEventListener('toggle', () => {
+        if ($('sharedProducerSection').open && state.tab === 'master') refreshProducerMaster().catch(error => showToast(error.message, true));
+      });
+      $('refreshSharedProducerBtn').addEventListener('click', () =>
+        withBusy('refreshSharedProducerBtn', '更新中…', async () => {
+          try { await refreshProducerMaster(); showToast('生産者一覧を更新しました。'); }
+          catch (error) { showToast(error.message, true); }
+        }));
+      $('addSharedProducerBtn').addEventListener('click', () => openSharedProducer());
+      $('producerAListRows').addEventListener('click', event => {
+        const button = event.target.closest('[data-edit-shared-producer]');
+        if (!button) return;
+        const producer = masterProducers().find(p => p.producerSource === 'A' && p.producerNo === button.dataset.editSharedProducer);
+        if (producer) openSharedProducer(producer);
+      });
+      $('closeSharedProducerBtn').addEventListener('click', () => $('sharedProducerDialog').close());
+      $('sharedProducerDialog').addEventListener('cancel', event => { if (state.busy) event.preventDefault(); });
+      $('sharedProducerForm').addEventListener('submit', event => {
+        event.preventDefault();
+        withBusy('saveSharedProducerBtn', '保存中…', saveSharedProducer);
+      });
+      window.addEventListener('storage', event => {
+        if (event.key === producerChangeKey) refreshProducerMaster().catch(error => showToast(error.message, true));
+      });
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && state.tab === 'master' && $('sharedProducerSection').open) {
+          refreshProducerMaster().catch(error => showToast(error.message, true));
+        }
+      });
       $('producerListSearch').addEventListener('input', () => {
         state.producerListQuery = $('producerListSearch').value.trim();
         renderProducerList();
@@ -2477,6 +2528,9 @@
     function setTab(tab) {
       if (commonMode && commonSession && ((tab==='master'&&!commonAllows('admin')) || (['inbound','outbound','move','register'].includes(tab)&&!commonAllows('operator'))))tab='search';
       state.tab = tab;
+      if (tab === 'master' && $('sharedProducerSection').open) {
+        refreshProducerMaster().catch(error => showToast(error.message, true));
+      }
       document.querySelectorAll('[data-tab]').forEach(btn => btn.classList.toggle('active', btn.dataset.tab === tab));
       document.querySelectorAll('[data-panel]').forEach(panel => panel.classList.toggle('hidden', panel.dataset.panel !== tab));
     }
@@ -4278,12 +4332,60 @@
       renderMasterGrid();
     }
 
+    async function refreshProducerMaster() {
+      if (!state.data || (commonMode && !commonAllows('viewer'))) return;
+      const request = ++producerReadVersion;
+      const rows = await selectAll('producers', query => query.order('producer_no', { ascending: true }));
+      if (request !== producerReadVersion || !state.data || (commonMode && !commonAllows('viewer'))) return;
+      state.data.master.producers = rows.map(mapProducer);
+      renderProducerList();
+      renderProducerOptions();
+      renderRegisterTable();
+      renderSearch();
+    }
+
+    function openSharedProducer(producer = null) {
+      if (!commonAllows('admin')) return;
+      const form = $('sharedProducerForm');
+      editingSharedProducer = producer;
+      form.reset();
+      form.elements.code.value = producer?.producerBaseNumber ?? '';
+      form.elements.code.disabled = Boolean(producer);
+      form.elements.name.value = producer?.producerName ?? '';
+      form.elements.active.value = String(producer?.active ?? true);
+      $('sharedProducerStatus').textContent = '';
+      $('sharedProducerTitle').textContent = producer ? '生産者を編集' : '生産者を登録';
+      $('sharedProducerDialog').showModal();
+    }
+
+    async function saveSharedProducer() {
+      if (!commonAllows('admin')) return;
+      const form = $('sharedProducerForm');
+      const status = $('sharedProducerStatus');
+      status.textContent = '';
+      try {
+        await BusinessAuth.rpc('save_shared_garlic_producer', {
+          p_code: Number(form.elements.code.value), p_name: form.elements.name.value.trim(),
+          p_active: form.elements.active.value === 'true', p_create: !editingSharedProducer,
+          p_version: editingSharedProducer?.updatedAt ?? null
+        });
+      } catch (error) {
+        status.textContent = error.message;
+        return;
+      }
+      $('sharedProducerDialog').close();
+      try { localStorage.setItem(producerChangeKey, String(Date.now())); } catch {}
+      try { await refreshProducerMaster(); showToast('生産者を保存しました。'); }
+      catch { showToast('保存しました。一覧の更新に失敗しました。', true); }
+    }
+
     function renderProducerList() {
-      const producers = activeProducers();
+      const producers = masterProducers();
+      $('addSharedProducerBtn').hidden = !commonAllows('admin');
       const query = cleanText(state.producerListQuery).toLowerCase();
       const aAll = producers.filter(p => p.producerSource !== 'D');
       const dAll = producers.filter(p => p.producerSource === 'D');
-      const matchesQuery = producer => !query || cleanText(producer.producerName).toLowerCase().includes(query);
+      const matchesQuery = producer => !query || producerSearchText(producer).toLowerCase().includes(query);
       const aProducers = aAll.filter(matchesQuery);
       const dProducers = dAll.filter(matchesQuery);
       $('producerListSearch').value = state.producerListQuery;
@@ -4297,13 +4399,15 @@
 
     function producerListRows(producers, source, emptyMessage = '登録されていません。') {
       if (!producers.length) {
-        return `<tr><td colspan="2" class="muted">${esc(emptyMessage)}</td></tr>`;
+        return `<tr><td colspan="${source === 'A' ? 4 : 2}" class="muted">${esc(emptyMessage)}</td></tr>`;
       }
       return producers.map(producer => {
         const p = enrichProducer({ ...producer, producerSource: source });
         return `<tr>
           <td>${esc(producerListCode(p))}</td>
           <td>${esc(p.producerName || '(名称なし)')}</td>
+          ${source === 'A' ? `<td>${p.active === false ? '利用停止' : '利用中'}</td><td>${commonAllows('admin')
+            ? `<button type="button" class="secondary" data-edit-shared-producer="${esc(p.producerNo)}">編集</button>` : ''}</td>` : ''}
         </tr>`;
       }).join('');
     }
@@ -4461,7 +4565,6 @@
       $('producerSyncIntervalHours').value = Math.max(1, Number(sync.syncIntervalHours || 1));
       $('producerSyncWebAppUrl').value = sync.syncWebAppUrl || '';
       const countText = [
-        sync.aCount ? `A列 ${sync.aCount}件${sync.aMaxNo ? ` 最大${padNumber(sync.aMaxNo, 3)}番` : ''}` : '',
         sync.dCount ? `D列 ${sync.dCount}件${sync.dMaxNo ? ` 最大${padNumber(sync.dMaxNo, 2)}番` : ''}` : ''
       ]
         .filter(Boolean)
@@ -4814,7 +4917,9 @@
       return {
         producerNo: row.producer_no,
         producerName: row.producer_name || '',
-        producerSource: row.producer_source || row.source_column || ''
+        producerSource: row.producer_source || row.source_column || '',
+        active: row.active !== false,
+        updatedAt: row.updated_at
       };
     }
 
@@ -4928,6 +5033,9 @@
     function activeCoolers() { return state.data ? state.data.master.coolers.filter(c => c.active) : []; }
     function activeStandards() { return state.data ? state.data.master.standards.filter(s => s.active) : []; }
     function activeProducers() {
+      return masterProducers().filter(p => p.active !== false);
+    }
+    function masterProducers() {
       const producers = state.data && state.data.master.producers ? state.data.master.producers : [];
       return producers
         .map(enrichProducer)
@@ -4962,7 +5070,7 @@
 
     function findProducerByParsedInfo(info, target = '') {
       if (!info || !info.source || !info.baseNumber) return null;
-      const candidates = activeProducers()
+      const candidates = masterProducers()
         .filter(p => p.producerSource === info.source && p.producerBaseNumber === info.baseNumber)
         .sort((a, b) => producerMatchRank(a, info) - producerMatchRank(b, info) || compareProducer(a, b));
       if (!candidates.length) return null;

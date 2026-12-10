@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="styles.css?v=harvest">
   <script src="../shared/business-auth.js?v=20260928-session-persistence" defer></script>
   <script src="../shared/business-config.js" defer></script>
-  <script src="app.js?v=harvest" defer></script>
+  <script src="app.js?v=shared-producers" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -48,6 +48,7 @@
       <div class="bar">
         <label>表示する産年<select id="producer-year"></select></label>
         <label class="search">生産者を検索<input type="search" id="supplier-search" placeholder="生産者名・番号"></label>
+        <button id="supplier-refresh" type="button">更新</button>
         <button id="supplier-create" class="primary" type="button" hidden>＋ 生産者を登録</button>
       </div>
       <p class="result" id="supplier-count"></p>

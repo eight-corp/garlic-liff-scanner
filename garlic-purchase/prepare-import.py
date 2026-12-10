@@ -81,15 +81,19 @@ def make_sql(suppliers, receipts):
     # Row-by-row field comparisons include both blanks and zero. Any conflict cancels the entire import.
     return f"""begin;
 set local search_path = pg_catalog, garlic_purchase_private;
-lock table suppliers, receipts, masters in share row exclusive mode;
+lock table public.producers, receipts, suppliers, masters in share row exclusive mode;
 
 create temp table import_suppliers on commit drop as
 select * from jsonb_populate_recordset(null::suppliers, {sql_payload(suppliers)});
 create temp table import_receipts on commit drop as
 select * from jsonb_populate_recordset(null::receipts, {sql_payload(receipts)});
 
+insert into public.producers (producer_source, producer_no, producer_name, active)
+select 'A', lpad(code::text, 3, '0'), name, active from import_suppliers where kind = '農家'
+on conflict (producer_source, producer_no) do nothing;
+
 insert into suppliers (kind, code, name, contact, active)
-select kind, code, name, contact, active from import_suppliers
+select kind, code, name, contact, active from import_suppliers where kind = '業者'
 on conflict (kind, code) do nothing;
 
 insert into masters (kind, name)
@@ -108,12 +112,12 @@ do $check$
 begin
   if exists (
     select 1 from import_suppliers i left join suppliers s using (kind, code)
-    where (i.kind, i.code, i.name, i.contact, i.active) is distinct from (s.kind, s.code, s.name, s.contact, s.active)
+    where i.kind = '業者' and (i.kind, i.code, i.name, i.contact, i.active) is distinct from (s.kind, s.code, s.name, s.contact, s.active)
   ) then raise exception '既存の仕入先と内容が異なるため取り込みを中断しました。'; end if;
   if exists (
     select 1 from import_receipts i left join receipts r on r.harvest_year = i.harvest_year and r.entry_no = i.entry_no
-    where (to_jsonb(i) - array['id','management_no','updated_at','updated_by'])
-          is distinct from (to_jsonb(r) - array['id','management_no','updated_at','updated_by'])
+    where (to_jsonb(i) - array['id','management_no','updated_at','updated_by','shared_producer_source','shared_producer_no','legacy_supplier_kind'])
+          is distinct from (to_jsonb(r) - array['id','management_no','updated_at','updated_by','shared_producer_source','shared_producer_no','legacy_supplier_kind'])
   ) then raise exception '既存の仕入明細と内容が異なるため取り込みを中断しました。'; end if;
 end $check$;
 commit;

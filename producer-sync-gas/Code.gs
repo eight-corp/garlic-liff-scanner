@@ -98,7 +98,7 @@ function syncProducerMaster_(options) {
     const sheet = spreadsheet.getSheetByName(sheetName);
     if (!sheet) throw new Error('指定されたシートが見つかりません: ' + sheetName);
 
-    const rows = readProducerRows_(sheet, fileUpdatedIso);
+    const rows = readProducerRows_(sheet, fileUpdatedIso).filter(row => row.producer_source === 'D');
     replaceProducers_(rows);
     const aCount = rows.filter(row => row.producer_source === 'A').length;
     const dCount = rows.filter(row => row.producer_source === 'D').length;
@@ -245,8 +245,7 @@ function upsertProducers_(rows) {
 }
 
 function replaceProducers_(rows) {
-  if (!rows.length) throw new Error('Excelから生産者データを読み取れませんでした。シート名とA/B/D/E列を確認してください。');
-  deleteProducersBySource_('A');
+  if (!rows.length) throw new Error('Excelから業者データを読み取れませんでした。シート名とD/E列を確認してください。');
   deleteProducersBySource_('D');
   upsertProducers_(rows);
 }
