@@ -11,6 +11,7 @@
 [hidden] { display: none !important; }
 body { margin: 0; }
 .shell { max-width: 1920px; padding: 0 28px; margin: auto; }
+body:has(#workspace:not([hidden]) > #receipts:not([hidden])) .shell { max-width: none; }
 .site-header { border-bottom: 1px solid var(--border); background: white; }
 .site-header .shell { min-height: 56px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 a { color: var(--accent); }
@@ -34,15 +35,15 @@ label input, label select, label textarea { min-width: 0; width: 100%; font-weig
 .receipt-workspace { display: grid; gap: 20px; align-items: start; }
 .receipt-workspace > .panel { min-width: 0; }
 .receipt-list th, .receipt-list td { padding-inline: clamp(6px, .6vw, 12px); }
+.receipt-list :is(th, td):not(:last-child) { white-space: normal; }
 #receipt-rows td:is(:nth-child(3), :nth-child(5), :nth-last-child(2)) {
-  white-space: normal;
   overflow-wrap: anywhere;
 }
 .print-toolbar { justify-content: space-between; align-items: center; }
 #labels { scroll-margin-top: 16px; }
 .print-jump { align-self: center; white-space: nowrap; }
 @media (min-width: 1120px) {
-  .receipt-workspace { grid-template-columns: minmax(0, 1.65fr) minmax(360px, 1fr); }
+  .receipt-workspace { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .receipt-print { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow: auto; }
   .print-jump { display: none; }
 }
