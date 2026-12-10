@@ -66,7 +66,7 @@ function showView(view) {
     button.setAttribute('aria-pressed', String(selected));
     $(button.dataset.view).hidden = !selected;
   }
-  if (view === 'labels') fitCardText($('label-preview'));
+  if (view === 'receipts') fitCardText($('label-preview'));
 }
 
 function renderReceipts() {
@@ -606,18 +606,27 @@ function sheets(limit = Infinity) {
   return pages.join('');
 }
 
+const labelPreview = $('label-preview');
+function scalePrintPreview() {
+  const sheet = labelPreview.firstElementChild;
+  if (!sheet || !labelPreview.clientWidth) return;
+  const width = parseFloat(getComputedStyle(sheet).width);
+  labelPreview.style.setProperty('--preview-scale', String(labelPreview.clientWidth / width));
+}
+new ResizeObserver(scalePrintPreview).observe(labelPreview);
+
 function updatePrintPreview() {
   const count = [...queue.values()].reduce((sum, item) => sum + printCount(item), 0);
   $('print-button').disabled = count === 0 || count > 1200;
-  $('print-count').textContent = count === 0 ? '選択された明細はありません。' : count > 1200 ?
+  $('print-count').textContent = count === 0 ? '「印刷に追加」でカードを選びます。' : count > 1200 ?
     '一度に印刷できる枚数は1,200枚です。枚数を減らしてください。' :
     count + '枚 / A4 ' + Math.ceil(count / 12) + 'ページ' + (count > 12 ? '（先頭ページを表示）' : '');
-  $('label-preview').innerHTML = sheets(1);
-  fitCardText($('label-preview'));
+  labelPreview.innerHTML = sheets(1);
+  scalePrintPreview();
+  fitCardText(labelPreview);
 }
 
 function renderQueue() {
-  $('label-count').textContent = queue.size ? '(' + queue.size + ')' : '';
   $('label-queue').innerHTML = [...queue.values()].map(item => {
     const {receipt: r, marks = receiptMarks(r)} = item;
     return '<div class="queue-item" data-id="' + escapeHtml(r.id) + '"><strong>' + yearLabel(r.harvest_year) +
@@ -799,7 +808,6 @@ receiptRows.addEventListener('click', event => {
   if (!receipt) return;
   if (!queue.has(id)) queue.set(id, {receipt});
   renderQueue();
-  showView('labels');
 });
 async function start() {
   session = await auth.session();

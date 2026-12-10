@@ -6,12 +6,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>にんにく仕入管理</title>
-  <link rel="stylesheet" href="styles.css?v=receipt-picker">
+  <link rel="stylesheet" href="styles.css?v=receipt-workspace">
   <script src="../shared/business-auth.js?v=20260928-session-persistence" defer></script>
   <script src="../shared/business-config.js" defer></script>
   <link rel="stylesheet" href="../shared/supplier-tabs.css">
   <script src="../shared/supplier-tabs.js" defer></script>
-  <script src="app.js?v=receipt-picker" defer></script>
+  <script src="app.js?v=receipt-workspace" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -30,26 +30,37 @@
   <p id="status" role="status" aria-live="polite">ログインを確認しています。</p>
   <div id="workspace" hidden>
     <nav aria-label="仕入管理メニュー">
-      <button type="button" data-view="receipts" aria-pressed="true">仕入一覧</button>
+      <button type="button" data-view="receipts" aria-pressed="true">仕入一覧・カード印刷</button>
       <button type="button" data-view="suppliers" aria-pressed="false">生産者一覧</button>
       <button type="button" data-view="masters" aria-pressed="false">規格一覧</button>
-      <button type="button" data-view="labels" aria-pressed="false">カード印刷 <span id="label-count"></span></button>
     </nav>
-    <section id="receipts" class="panel">
-      <div class="bar">
-        <label>産年<select id="year"></select></label>
-        <label class="search">カードを検索<input type="search" id="receipt-search" placeholder="№・生産者・生産者番号・規格"></label>
-        <button id="receipt-create" class="primary" type="button" hidden>＋ カードを登録</button>
-      </div>
-      <p class="result" id="receipt-count"></p>
-      <div class="table-wrap"><table>
-        <thead><tr><th scope="col">№</th><th scope="col">仕入日</th><th scope="col">生産者</th><th scope="col">生産者番号</th><th scope="col">規格</th><th scope="col" data-price-field>仕入価格</th><th scope="col">糖度</th><th scope="col">担当</th><th scope="col">操作</th></tr></thead>
-        <tbody id="receipt-rows"></tbody>
-      </table></div>
-      <div class="pager">
-        <button type="button" id="previous">前へ</button><span id="page"></span><button type="button" id="next">次へ</button>
-      </div>
-    </section>
+    <div id="receipts" class="receipt-workspace">
+      <section class="panel receipt-list" aria-label="仕入一覧">
+        <div class="bar">
+          <label>産年<select id="year"></select></label>
+          <label class="search">カードを検索<input type="search" id="receipt-search" placeholder="№・生産者・生産者番号・規格"></label>
+          <button id="receipt-create" class="primary" type="button" hidden>＋ カードを登録</button>
+          <a class="print-jump" href="#labels">カード印刷へ ↓</a>
+        </div>
+        <p class="result" id="receipt-count"></p>
+        <div class="table-wrap"><table>
+          <thead><tr><th scope="col">№</th><th scope="col">仕入日</th><th scope="col">生産者</th><th scope="col">生産者番号</th><th scope="col">規格</th><th scope="col" data-price-field>仕入価格</th><th scope="col">糖度</th><th scope="col">担当</th><th scope="col">操作</th></tr></thead>
+          <tbody id="receipt-rows"></tbody>
+        </table></div>
+        <div class="pager">
+          <button type="button" id="previous">前へ</button><span id="page"></span><button type="button" id="next">次へ</button>
+        </div>
+      </section>
+      <section id="labels" class="panel receipt-print" aria-labelledby="print-title" tabindex="-1">
+        <div class="bar print-toolbar">
+          <h2 id="print-title">カード印刷</h2>
+          <button id="print-button" class="primary" type="button" disabled>印刷 / PDF保存</button>
+        </div>
+        <div id="label-queue"></div>
+        <p id="print-count" class="result" aria-live="polite"></p>
+        <div id="label-preview"></div>
+      </section>
+    </div>
 
     <section id="suppliers" class="panel" hidden>
       <div class="supplier-tabs" id="purchase-supplier-tabs" role="tablist" aria-label="仕入先の区分">
@@ -82,16 +93,6 @@
         <thead><tr><th scope="col">表示順</th><th scope="col">規格名</th><th scope="col">状態</th></tr></thead>
         <tbody id="grade-rows"></tbody>
       </table></div>
-    </section>
-
-    <section id="labels" class="panel" hidden>
-      <div class="bar">
-        <div class="search"><h2>コンテナカード</h2><p class="result">仕入一覧の「印刷に追加」でカードを選びます。A4横に最大12枚を配置します。</p></div>
-        <button id="print-button" class="primary" type="button" disabled>印刷 / PDF保存</button>
-      </div>
-      <div id="label-queue"></div>
-      <p id="print-count" class="result" aria-live="polite"></p>
-      <div class="preview" id="label-preview"></div>
     </section>
   </div>
 </main>
