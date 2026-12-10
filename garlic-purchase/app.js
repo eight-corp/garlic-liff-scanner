@@ -564,9 +564,9 @@ function cardGrid(rowCount, rowTop) {
   const vertical = 'M94.14 29.28V' + rowTop(1) + ' M121.88 ' + rowTop(3) + 'V' + rowTop(4);
   return cardOutline + '<path d="' + horizontal + ' ' + vertical + '" stroke-width=".14"/>';
 }
-const sheetGuides = '<svg class="sheet-guides" viewBox="0 0 841.68 595.2" aria-hidden="true">' +
-  '<path d="M213.32 17.34V564.06 M420.95 17.34V564.06 M628.60 17.34V564.06 ' +
-  'M19.14 198.68H822.78 M19.14 393.01H822.78" fill="none" stroke="#000" stroke-width=".14"/></svg>';
+const sheetGuides = '<svg class="sheet-guides" viewBox="0 0 4 3" preserveAspectRatio="none" aria-hidden="true">' +
+  '<path d="M1 0V3 M2 0V3 M3 0V3 M0 1H4 M0 2H4" fill="none" stroke="#000" ' +
+  'stroke-width=".16pt" stroke-dasharray=".75pt 2.25pt" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>';
 function cardText(value, x, y, size, {width, anchor = 'middle', bold = false, proportional = false, centered = false} = {}) {
   const text = String(value ?? '').replace(/\s+/g, ' ').trim();
   if (!text) return '';
