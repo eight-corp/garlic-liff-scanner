@@ -266,7 +266,7 @@ try {
       await order.getByLabel('出荷日',{exact:true}).fill(databaseDay);
       await order.getByLabel('着日',{exact:true}).fill('');
       assert.equal(await saveLines.isDisabled(),true);
-      await lineRow.getByText('10 ケース',{exact:true}).click();
+      await lineRow.locator('[data-line-quantity="ordered"]').click();
       const lineProgress=sales.getByRole('dialog',{name:'進捗を変更',exact:true});
       assert.equal(await lineProgress.locator('#shipment-form').count(),0);
       await lineProgress.getByLabel('進捗',{exact:true}).selectOption('ready');
@@ -279,7 +279,7 @@ try {
       }),true);
       await lineProgress.getByRole('button',{name:'閉じる',exact:true}).click();
       assert.equal(await saveLines.isDisabled(),true);
-      await lineRow.getByText('10 ケース',{exact:true}).click();
+      await lineRow.locator('[data-line-quantity="ordered"]').click();
       await lineProgress.getByLabel('進捗',{exact:true}).selectOption('ready');
       await lineProgress.getByRole('button',{name:'反映',exact:true}).click();
       await lineProgress.waitFor({state:'hidden'});
@@ -294,7 +294,7 @@ try {
       await lineProgress.waitFor({state:'hidden'});
       await order.getByRole('status').filter({hasText:'準備済み数量を反映しました。'}).waitFor();
       assert.deepEqual((await lineRow.locator('[data-line-quantity] strong').allTextContents()).map(text=>text.trim()),
-        ['2 ケース / 1 個','8 ケース / 2 個','0 ケース']);
+        ['123 個','25 個','98 個','0 個']);
       assert.equal((await rpc('sales','orders_detail',{p_order_id:(await rpc('sales','orders_list')).rows[0].id})).items[0].work_status,'working');
       const note=order.getByLabel('乾燥にんにくの備考',{exact:true});
       assert.equal(await lineRow.locator('td').last().locator('input[data-progress-note]').count(),1);
@@ -321,7 +321,7 @@ try {
           size('.detail-table .detail-note input')-size('.detail-table th')===4;
       }),true);
       assert.deepEqual((await lineRow.locator('[data-line-quantity] strong').allTextContents()).map(text=>text.trim()),
-        ['2 ケース / 1 個','8 ケース / 2 個','0 ケース']);
+        ['123 個','25 個','98 個','0 個']);
       const shipButton=lineRow.getByRole('button',{name:'乾燥にんにくの出荷登録',exact:true});
       await shipButton.click();
       const shippingDialog=sales.getByRole('dialog',{name:'出荷登録',exact:true});
@@ -363,13 +363,15 @@ try {
       await progressRow.locator('.progress-status-badges .partly_ready').waitFor({state:'attached'});
       assert.deepEqual(await progressRow.locator('.progress-status-badges .badge').allTextContents(),['一部出荷','一部出荷準備完了']);
       assert.deepEqual(await lineRow.locator('.progress-status-badges .badge').allTextContents(),['一部出荷','一部出荷準備完了']);
+      assert.deepEqual(await lineRow.locator('.progress-quantity-breakdown').allTextContents(),
+        ['10 ケース / バラ 3 個','2 ケース / バラ 1 個','4 ケース / バラ 1 個','4 ケース / バラ 1 個']);
       assert.deepEqual((await lineRow.locator('[data-line-quantity] strong').allTextContents()).map(text=>text.trim()),
-        ['2 ケース / 1 個','4 ケース / 1 個','4 ケース / 1 個']);
+        ['123 個','25 個','49 個','49 個']);
       await office.clock.fastForward(60_001);
       await office.getByText('他の担当者が更新しました',{exact:true}).waitFor({timeout:12000});
       assert.equal(await officeOrder.getByLabel('乾燥にんにくの備考',{exact:true}).inputValue(),'未保存の現場メモ');
       if(artifacts)await sales.screenshot({path:path.join(artifacts,`orders-partial-${width}.png`)});
-      await lineRow.getByText('10 ケース',{exact:true}).click();
+      await lineRow.locator('[data-line-quantity="ordered"]').click();
       await lineProgress.getByLabel('進捗',{exact:true}).selectOption('ready');
       assert.equal(await lineProgress.getByLabel('準備済みケース数',{exact:true}).inputValue(),'6');
       assert.equal(await lineProgress.getByLabel('準備済みバラ個数',{exact:true}).inputValue(),'2');
@@ -385,7 +387,7 @@ try {
       await lineProgress.getByRole('button',{name:'反映',exact:true}).click();
       await lineProgress.waitFor({state:'hidden'});
       assert.deepEqual(await lineRow.locator('[data-line-quantity] strong').allTextContents(),
-        ['6 ケース / 2 個','0 ケース','4 ケース / 1 個']);
+        ['123 個','74 個','0 個','49 個']);
       assert.equal(await shipButton.count(),0);
       await editProgress.click();
       await lineProgress.getByLabel('進捗',{exact:true}).selectOption('ready');
@@ -405,7 +407,7 @@ try {
       assert.deepEqual(await progressRow.locator('.progress-quantity-total').allTextContents(),['123 個','0 個']);
       assert.equal(await progressRow.locator('.progress-quantity-breakdown').last().textContent(),'0 ケース / バラ 0 個');
       assert.deepEqual((await lineRow.locator('[data-line-quantity] strong').allTextContents()).map(text=>text.trim()),
-        ['0 ケース','0 ケース','10 ケース / 3 個']);
+        ['123 個','0 個','0 個','123 個']);
       assert.equal(await shipButton.count(),0);
       await order.getByLabel('出荷日',{exact:true}).fill(databaseDay);
       await order.getByLabel('着日',{exact:true}).fill('');
@@ -932,7 +934,7 @@ try {
       await order.getByRole('button',{name:'注文入力を保存',exact:true}).click();
       await order.getByRole('status').filter({hasText:'注文入力を保存しました。'}).waitFor();
       await order.getByText('2100/01/03',{exact:true}).waitFor();
-      assert.equal(await order.locator('.detail-table tbody td').nth(3).locator('strong').innerText(),'2 ケース');
+      assert.match(await order.locator('[data-line-quantity="ordered"] .progress-quantity-breakdown').innerText(),/^2 ケース \/ バラ /);
       await order.getByRole('button',{name:'注文を閉じる',exact:true}).click();
       assert.equal(await entry.getByLabel('注文ケース数',{exact:true}).inputValue(),'1');
       assert.equal(await entry.getByLabel('取引先名',{exact:true}).inputValue(),'');
@@ -1047,15 +1049,20 @@ try {
       assert.equal(await detailThumbnails.last().evaluate(photo=>photo.getBoundingClientRect().right<=photo.closest('.order-line-product').querySelector('.order-line-name').getBoundingClientRect().left),true);
       assert.deepEqual(await officeOrder.locator('.detail-table th').allTextContents(),['進捗','商品・規格','入数']);
       assert.deepEqual(await detailLines.first().locator('.detail-quantity-pair span').allTextContents(),
-        ['注文ケース数','バラ数','合計数量','準備が必要な数量','出荷できる数量','出荷済み数量']);
+        ['合計注文数','残りの準備数','出荷できる数量','出荷済み数量']);
       assert.equal(await officeOrder.locator('.detail-table').evaluate(table=>{
         const cells=table.tBodies[0].rows[0].cells;
         return cells[3].getBoundingClientRect().top>cells[0].getBoundingClientRect().top
-          &&[...cells].slice(3,9).every(cell=>cell.querySelector('.detail-quantity-pair span').getBoundingClientRect().bottom<=cell.querySelector('strong').getBoundingClientRect().top)
-          &&parseFloat(getComputedStyle(cells[5].querySelector('strong')).fontSize)>parseFloat(getComputedStyle(cells[3]).fontSize);
+          &&[...cells].slice(3,7).every(cell=>{
+            const label=cell.querySelector('.detail-quantity-label'),total=cell.querySelector('.progress-quantity-total');
+            const breakdown=cell.querySelector('.progress-quantity-breakdown');
+            return label.getBoundingClientRect().bottom<=total.getBoundingClientRect().top
+              &&total.getBoundingClientRect().bottom<=breakdown.getBoundingClientRect().top;
+          })
+          &&parseFloat(getComputedStyle(cells[3].querySelector('strong')).fontSize)>parseFloat(getComputedStyle(cells[3]).fontSize);
       }),true);
       assert.equal(await detailLines.first().locator('td').first().getAttribute('class'),'progress-cell');
-      assert.deepEqual(await detailLines.evaluateAll(lines=>lines.map(row=>[row.cells[2].lastElementChild.textContent,row.cells[5].querySelector('strong').textContent])),[['12 個','12 個'],['未設定','—']]);
+      assert.deepEqual(await detailLines.evaluateAll(lines=>lines.map(row=>[row.cells[2].lastElementChild.textContent,row.querySelector('[data-line-quantity="ordered"] strong').textContent])),[['12 個','12 個'],['未設定','個数未設定']]);
       assert.equal(await officeOrder.locator('.detail-quantity-summary').count(),0);
       const lineLabels=await detailLines.evaluateAll(lines=>lines.map(row=>[...row.cells].slice(0,3).map(cell=>{
         const label=cell.querySelector('.detail-line-label');

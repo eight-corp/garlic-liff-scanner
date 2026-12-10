@@ -242,26 +242,21 @@ img[data-rotation="270"] { rotate: 270deg; }
 .detail-table tr[data-progress-line] { cursor: pointer; }
 .detail-table tr[data-progress-line]:hover { background: #f0f6fa; }
 .detail-table .detail-note input { cursor: text; }
-.detail-table { min-width: 980px; width: 100%; }
+.detail-table { min-width: 780px; width: 100%; }
 .detail-table tbody { display: block; }
 .detail-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.detail-table tr { display: grid; grid-template-columns: repeat(6,minmax(125px,1fr)) minmax(180px,1.4fr); }
+.detail-table tr { display: grid; grid-template-columns: repeat(4,minmax(136px,1fr)) minmax(180px,1.4fr); }
 .detail-table :is(th,td) { min-width: 0; }
-.detail-table :is(th,td):nth-child(2) { grid-column: 2 / span 5; }
-.detail-table :is(th,td):nth-child(3) { grid-column: 7; }
+.detail-table :is(th,td):nth-child(2) { grid-column: 2 / span 3; }
+.detail-table :is(th,td):nth-child(3) { grid-column: 5; }
 .detail-table tbody td:nth-child(n+4) { grid-row: 2; border-top: 1px solid var(--line); }
-.detail-table tbody td:nth-child(4) { grid-column: 1; }
-.detail-table tbody td:nth-child(5) { grid-column: 2; }
-.detail-table tbody td:nth-child(6) { grid-column: 3; }
-.detail-table tbody td:nth-child(7) { grid-column: 4; }
-.detail-table tbody td:nth-child(8) { grid-column: 5; }
-.detail-table tbody td:nth-child(9) { grid-column: 6; }
-.detail-table tbody td:nth-child(10) { grid-column: 7; }
 .detail-quantity-pair { display: flex; align-items: flex-end; flex-direction: column; gap: 4px; }
-.detail-quantity-pair span,.detail-quantity-label,.detail-line-label { font-size: 14px; font-weight: 600; color: var(--muted); white-space: nowrap; }
-.detail-quantity-pair strong { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.detail-quantity-label,.detail-line-label { font-size: 14px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.detail-quantity-pair .progress-quantity-total { font-size: 22px; line-height: 1.2; }
+.detail-table .detail-quantity-pair .progress-quantity-breakdown { font-size: 13px; margin-top: 0; }
+.detail-quantity-pair :is(.progress-quantity-total,.progress-quantity-breakdown) { white-space: normal; overflow-wrap: anywhere; }
 .detail-line-label, .detail-table .detail-note .detail-quantity-label { display: block; margin-bottom: 4px; }
-.detail-table tbody td:nth-child(n+4):nth-child(-n+9) .meter { margin-top: 8px; }
+.detail-table [data-line-quantity="shipped"] .meter { margin-top: 8px; }
 .detail-table tbody tr { border-bottom: 2px solid var(--line); }
 .detail-table .detail-note { min-width: 0; max-width: none; }
 .order-detail-actions > .badge { font-size: 22px; font-weight: 750; padding: 6px 12px; border: 1px solid currentColor; border-radius: 5px; }

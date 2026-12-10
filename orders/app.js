@@ -88,10 +88,10 @@ function filterForm(){const f=state.filters.search;return `<form id="filter-form
   <label class="check"><input type="checkbox" name="open" ${f.open?'checked':''}>未完了のみ</label>
   <div class="row filter-actions"><button class="primary" type="submit">${icon('search')}検索</button><button type="button" class="icon-button" data-action="clear-filters" title="絞り込みをクリア" aria-label="絞り込みをクリア">${icon('reset')}</button></div>
   </form>`;}
-function progressListQuantity(total,cases,loose){
+function progressQuantityDisplay(total,cases,loose){
   if(total==null)return '—';
   const amount=total==='未設定'?'個数未設定':esc(total)+' 個';
-  return `<span class="progress-quantity-total">${amount}</span>
+  return `<strong class="progress-quantity-total">${amount}</strong>
     ${cases==null?'':`<small class="progress-quantity-breakdown">${number(cases)} ケース / バラ ${number(loose)} 個</small>`}`;
 }
 function listRows(columns,progress){
@@ -102,8 +102,8 @@ function listRows(columns,progress){
       client_name:`<button type="button" class="order-link" data-action="open-order" data-id="${o.id}" aria-label="${esc(o.client_name)}の注文を開く">${esc(o.client_name)}</button>`,
       delivery_name:esc(o.delivery_name),requested_ship_date:date(o.requested_ship_date),progress:progress?progressBadges(o.line_statuses??[o.line_progress??o.progress]):badge(o.progress),
       product_name:progress?lineProductWithPhotos(products.get(o.product_id),esc(o.product_name??'—')):'',
-      packed_quantity:progressListQuantity(o.packed_quantity,o.ordered_cases,o.ordered_loose),
-      unprepared_quantity:progressListQuantity(o.unprepared_quantity,o.unprepared_cases,o.unprepared_loose),
+      packed_quantity:progressQuantityDisplay(o.packed_quantity,o.ordered_cases,o.ordered_loose),
+      unprepared_quantity:progressQuantityDisplay(o.unprepared_quantity,o.unprepared_cases,o.unprepared_loose),
       work_note:`<div class="progress-line-note">${esc(o.work_note??'')}</div>`,
       shipment_progress:`${o.shipped_item_count} / ${o.item_count}`,creator_name:esc(o.creator_name),
       updated_at:time(o.updated_at,progress?'Asia/Tokyo':undefined)
@@ -489,7 +489,15 @@ function shippedPercent(item){
   const shipped=Number(item.shipped_quantity)*pack+Number(item.shipped_loose_quantity??0);
   return total>0?Math.min(100,shipped/total*100):0;
 }
-const detailQuantity=(label,value)=>`<div class="detail-quantity-pair"><span>${label}</span><strong>${value}</strong></div>`;
+function detailQuantity(label,quantities,packSize){
+  let amount='—';
+  if(quantities){
+    const [cases,loose]=quantities;
+    const total=cases||loose?packedQuantity(cases,packSize,loose):0n;
+    amount=progressQuantityDisplay(total===null?'未設定':formatPackedQuantity(total),cases,loose);
+  }
+  return `<div class="detail-quantity-pair"><span class="detail-quantity-label">${label}</span>${amount}</div>`;
+}
 function detailQuantities(item){
   const cases=readyCases(item),loose=readyLoose(item);
   return {
@@ -515,12 +523,10 @@ function renderOrderLine(item,product,canWork,cancelled){
   return `<tr${canWork?` data-progress-line="${esc(item.id)}"`:''}><td class="progress-cell"><span class="detail-line-label" aria-hidden="true">進捗</span><div class="line-progress-actions">${progress}${shipping}</div></td>
     <td class="detail-product"><span class="detail-line-label" aria-hidden="true">商品・規格</span>${lineProductWithPhotos(product,name)}</td>
     <td class="numeric item-quantities"><span class="detail-line-label" aria-hidden="true">入数</span><span>${item.effective_pack_size==null?'未設定':number(item.effective_pack_size)+' 個'}</span></td>
-    <td class="numeric item-quantities">${detailQuantity('注文ケース数',number(item.quantity)+' ケース')}</td>
-    <td class="numeric item-quantities">${detailQuantity('バラ数',number(item.loose_quantity)+' 個')}</td>
-    <td class="numeric item-quantities">${detailQuantity('合計数量',shipmentTotal(item.quantity,item.effective_pack_size,item.loose_quantity))}</td>
-    <td class="numeric item-quantities" data-line-quantity="unprepared">${detailQuantity('準備が必要な数量',cancelled?'—':caseAndLoose(...quantities.unprepared))}</td>
-    <td class="numeric item-quantities" data-line-quantity="ready">${detailQuantity('出荷できる数量',cancelled?'—':caseAndLoose(...quantities.ready))}</td>
-    <td class="numeric item-quantities" data-line-quantity="shipped">${detailQuantity('出荷済み数量',caseAndLoose(...quantities.shipped))}
+    <td class="numeric item-quantities" data-line-quantity="ordered">${detailQuantity('合計注文数',quantities.ordered,item.effective_pack_size)}</td>
+    <td class="numeric item-quantities" data-line-quantity="unprepared">${detailQuantity('残りの準備数',cancelled?null:quantities.unprepared,item.effective_pack_size)}</td>
+    <td class="numeric item-quantities" data-line-quantity="ready">${detailQuantity('出荷できる数量',cancelled?null:quantities.ready,item.effective_pack_size)}</td>
+    <td class="numeric item-quantities" data-line-quantity="shipped">${detailQuantity('出荷済み数量',quantities.shipped,item.effective_pack_size)}
       <div class="meter"><span style="width:${shippedPercent(item)}%"></span></div></td>
     <td class="detail-note"><span class="detail-quantity-label">備考</span>${noteDisplay}</td>
   </tr>`;
