@@ -37,7 +37,7 @@ label input, label select, label textarea { min-width: 0; width: 100%; font-weig
 .receipt-list th, .receipt-list td { padding-inline: clamp(6px, .6vw, 12px); }
 .receipt-list :is(th, td):not(:last-child) { white-space: normal; }
 .receipt-list .receipt-card-count { text-align: right; }
-#receipt-rows td:is(:nth-child(3), :nth-child(5), :nth-last-child(2)) {
+#receipt-rows td:is(:nth-child(3), :nth-child(5), .receipt-return, :nth-last-child(2)) {
   overflow-wrap: anywhere;
 }
 .print-toolbar { justify-content: space-between; align-items: center; }

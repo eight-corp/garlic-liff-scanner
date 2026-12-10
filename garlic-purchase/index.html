@@ -6,12 +6,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>にんにく仕入管理</title>
-  <link rel="stylesheet" href="styles.css?v=card-copy-layout">
+  <link rel="stylesheet" href="styles.css?v=card-return-row">
   <script src="../shared/business-auth.js?v=20260928-session-persistence" defer></script>
   <script src="../shared/business-config.js" defer></script>
   <link rel="stylesheet" href="../shared/supplier-tabs.css">
   <script src="../shared/supplier-tabs.js" defer></script>
-  <script src="app.js?v=card-copy-layout" defer></script>
+  <script src="app.js?v=card-return-row" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -44,7 +44,7 @@
         </div>
         <p class="result" id="receipt-count"></p>
         <div class="table-wrap"><table>
-          <thead><tr><th scope="col">№</th><th scope="col">仕入日</th><th scope="col">生産者</th><th scope="col">生産者番号</th><th scope="col">規格</th><th scope="col" class="receipt-card-count">枚数</th><th scope="col" data-price-field>仕入価格</th><th scope="col">糖度</th><th scope="col">担当</th><th scope="col">操作</th></tr></thead>
+          <thead><tr><th scope="col">№</th><th scope="col">仕入日</th><th scope="col">生産者</th><th scope="col">生産者番号</th><th scope="col">規格</th><th scope="col" class="receipt-card-count">枚数</th><th scope="col" data-price-field>仕入価格</th><th scope="col">糖度</th><th scope="col">返却</th><th scope="col">担当</th><th scope="col">操作</th></tr></thead>
           <tbody id="receipt-rows"></tbody>
         </table></div>
         <div class="pager">
@@ -141,7 +141,7 @@
       <label>糖度<input name="brix" type="number" min="0" max="100" step="any"></label>
       <label>担当者<select name="handler_worker_id" required></select></label>
       <label>必要枚数<input name="required_cards" type="number" min="1" max="1200" step="1" value="1" required></label>
-      <label class="wide">返却コンテナ<input name="return_containers" maxlength="32" placeholder="例 40個、パレット2枚"></label>
+      <label class="wide">返却<input name="return_containers" maxlength="32" placeholder="例 40個、パレット2枚"></label>
       <fieldset class="mark-options wide">
         <legend>○を付ける</legend>
         <label><input type="checkbox" name="marks" value="白">白</label>

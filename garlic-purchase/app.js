@@ -34,6 +34,7 @@ function supplierNumber(supplier, year, date) {
 }
 const supplierKey = (kind, code) => kind + ':' + code;
 const managementNo = receipt => receipt.management_no;
+const receiptReturn = receipt => String(receipt.return_containers ?? '').trim();
 const formatPrice = (receipt, symbol, separator) => [receipt.price_low, receipt.price_high]
   .filter(value => value != null).map(value => symbol + number(value)).join(separator);
 
@@ -89,9 +90,10 @@ function renderReceipts() {
     const price = showPrice ? '<td>' + (formatPrice(r, '¥', ' ～ ') || '—') + '</td>' : '';
     return '<tr data-row-key="' + id + '"' + editAttrs + '><td>' + r.entry_no + '</td><td>' + dateLabel(r.receipt_date) + '</td><td>' +
       escapeHtml(r.supplier_name) + '</td><td>' + managementNo(r) + '</td><td>' + escapeHtml(r.grade) +
-      '</td><td class="receipt-card-count">' + number(r.required_cards ?? 1) + '</td>' + price + '<td>' + number(r.brix) + '</td><td>' + escapeHtml(r.handler) +
+      '</td><td class="receipt-card-count">' + number(r.required_cards ?? 1) + '</td>' + price + '<td>' + number(r.brix) +
+      '</td><td class="receipt-return">' + escapeHtml(receiptReturn(r)) + '</td><td>' + escapeHtml(r.handler) +
       '</td><td><button type="button" data-print-id="' + id + '">印刷に追加</button></td></tr>';
-  }).join('') || '<tr><td colspan="' + (showPrice ? 10 : 9) + '">該当するカードがありません。</td></tr>';
+  }).join('') || '<tr><td colspan="' + (showPrice ? 11 : 10) + '">該当するカードがありません。</td></tr>';
 }
 
 function matchesSupplier(supplier, query) {
@@ -527,10 +529,14 @@ function cardText(value, x, y, size, {width, anchor = 'middle', bold = false, pr
 
 function labelCard(r, index) {
   const position = index == null ? '' : ' style="' + cardPosition(index) + '"';
-  const labels = ['仕入先', '仕入日', '規格', '糖度', ...(showPrice ? ['仕入価格'] : []), '返却コンテナ'];
+  const returnValue = receiptReturn(r);
+  const labels = ['仕入先', '仕入日', '規格', '糖度', ...(showPrice ? ['仕入価格'] : []), ...(returnValue ? ['返却'] : [])];
   const rowHeight = cardBodyHeight / labels.length;
-  const rowScale = labels.length === 5 ? 1 : 5 / labels.length;
-  const rowY = (row, offset = 0) => (cardBodyTop + row * rowHeight + offset * rowScale).toFixed(2);
+  const standardRowHeight = cardBodyHeight / 5;
+  const rowScale = Math.min(1, rowHeight / standardRowHeight);
+  const rowPadding = (rowHeight - standardRowHeight * rowScale) / 2;
+  const rowTop = row => cardBodyTop + row * rowHeight;
+  const rowY = (row, offset) => (rowTop(row) + rowPadding + offset * rowScale).toFixed(2);
   const rowText = (row, value, x, offset, size, options) =>
     cardText(value, x, rowY(row, offset), Number((size * rowScale).toFixed(2)), options);
   const headings = labels.map((label, row) => rowText(row, label, 28.68, 17.4, 12, {width: 50})).join('');
@@ -546,7 +552,7 @@ function labelCard(r, index) {
 
   return '<article class="card-label"' + position + '>' +
     '<svg viewBox="-1 -1 183 179" role="img" aria-label="コンテナカード">' +
-    '<g stroke="#000" fill="none">' + cardGrid(labels.length, rowY) + '</g>' +
+    '<g stroke="#000" fill="none">' + cardGrid(labels.length, row => rowTop(row).toFixed(2)) + '</g>' +
     cardText(cardCompany, 3.12, 23.64, 15.48, {width: 87, anchor: 'start'}) +
     cardText(managementNo(r), 137.40, cardBodyTop / 2, 24.12, {width: 80, bold: true, centered: true}) +
     headings +
@@ -559,7 +565,7 @@ function labelCard(r, index) {
     '<text class="card-mark-text" x="125.42" y="' + rowY(3, 16.14) + '" font-size="' +
     (8.64 * rowScale).toFixed(2) + '" letter-spacing=".12">白・黒・むき</text>' + circles +
     (showPrice ? rowText(4, formatPrice(r, '￥', '～'), 119.04, 19.62, 20.64, {width: 118.08}) : '') +
-    rowText(labels.length - 1, r.return_containers, 119.04, 17.85, 14, {width: 118.08}) +
+    (returnValue ? rowText(labels.length - 1, returnValue, 119.04, 17.85, 14, {width: 118.08}) : '') +
     cardText('担当: ' + (r.handler ?? ''), 179.90, 168.38, 10.32, {width: 179, anchor: 'end'}) + '</svg></article>';
 }
 
