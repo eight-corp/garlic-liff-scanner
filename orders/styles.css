@@ -147,7 +147,7 @@ img[data-rotation="270"] { rotate: 270deg; }
 .category-order-actions button { flex: none; }
 .master-table.products td:last-child { white-space: nowrap; }
 .badge.missing-conversion { background: #fff0cf; color: #865c12; }
-.master-product-name { display: flex; align-items: center; gap: 8px; }
+.master-product-name { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .master-product-name .master-name { text-align: left; overflow-wrap: anywhere; }
 .product-photo-edition { flex: none; }
 .master-list-photos,.master-edit-photos { display: flex; flex-wrap: wrap; gap: 6px; }
