@@ -16,7 +16,8 @@ async function loadLoginUsers(){
  const lists=await Promise.all(scopes.map(appId=>auth.users(appId).then(users=>({appId,users}))));
  loginUsers=new Map();
  for(const {appId,users} of lists)for(const user of users)if(!loginUsers.has(user.workerId))loginUsers.set(user.workerId,{...user,appId});
- $('loginUser').innerHTML=[...loginUsers.values()].map(user=>`<option value="${esc(user.workerId)}">${esc(user.workerName)}</option>`).join('');
+ const sortedUsers=[...loginUsers.values()].sort((a,b)=>a.displayOrder-b.displayOrder||a.workerId.localeCompare(b.workerId,'en'));
+ $('loginUser').innerHTML=sortedUsers.map(user=>`<option value="${esc(user.workerId)}">${esc(user.workerName)}</option>`).join('');
  if(!loginUsers.size)throw new Error('ログイン可能なユーザーが設定されていません。');
  const remembered=lastUser();if(loginUsers.has(remembered))$('loginUser').value=remembered;
 }
