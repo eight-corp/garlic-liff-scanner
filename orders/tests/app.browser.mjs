@@ -883,8 +883,8 @@ try {
       const destinations=clientRow.locator('td').nth(2).locator('details');
       const products=clientRow.locator('td').nth(3).locator('details');
       assert.equal(await clientRow.locator('details[open]').count(),0);
-      assert.equal(await destinations.locator('summary').innerText(),'3件');
-      assert.equal(await products.locator('summary').innerText(),'2件');
+      assert.equal(await destinations.locator('summary').innerText(),'テスト取引先 本店 他2件');
+      assert.equal(await products.locator('summary').innerText(),`${await products.locator('li').first().textContent()} 他1件`);
       await destinations.locator('summary').click();
       await destinations.locator('li').last().waitFor();
       assert.deepEqual(await destinations.locator('li').allTextContents(),['テスト取引先 本店','テスト納品先','東倉庫']);

@@ -1212,10 +1212,11 @@ function updateMasterRows(){
   updateColumnIndicators();
 }
 function clientListDisclosure(names,label){
-  if(names.length<2)return esc(names[0]??'');
-  const count=number(names.length)+'件';
+  const first=names[0]??'';
+  if(names.length<2)return esc(first);
+  const summary=`${first} 他${number(names.length-1)}件`;
   return `<details class="client-list-disclosure">
-    <summary aria-label="${label} ${count}">${count}</summary>
+    <summary aria-label="${esc(label+' '+summary)}">${esc(summary)}</summary>
     <ul>${names.map(name=>`<li>${esc(name)}</li>`).join('')}</ul>
   </details>`;
 }
