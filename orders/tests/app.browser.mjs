@@ -753,6 +753,10 @@ try {
       assert.equal(await master.getByLabel('郵便番号',{exact:true}).count(),0);
       await master.getByLabel('取引先名',{exact:true}).fill('テスト取引先 本店');
       await master.getByLabel('備考',{exact:true}).fill('午前中に連絡\n受付は東口');
+      const deliveryEditor=master.locator('.delivery-editor');
+      const deliverySummary=deliveryEditor.locator('summary');
+      assert.equal(await deliveryEditor.getByLabel('納品先名',{exact:true}).isVisible(),false);
+      await deliverySummary.press('Enter');
       assert.equal(await master.getByLabel('取引先の納品先名',{exact:true}).innerText(),'テスト取引先 本店');
       assert.equal(await master.locator('#client-delivery button').count(),0);
       const destinationsTable=master.getByRole('region',{name:'納品先名の表'}).getByRole('table');
@@ -865,6 +869,7 @@ try {
         assert.equal(await otherCard.getByLabel('納品書',{exact:true}).inputValue(),'別の取引先専用');
       }
       if(artifacts)await admin.screenshot({path:path.join(artifacts,`orders-client-edit-${width}.png`)});
+      await deliverySummary.click();
       await master.getByRole('button',{name:'保存',exact:true}).click();
       await admin.locator('.master-table').getByRole('button',{name:'テスト取引先 本店を編集',exact:true}).waitFor();
       const savedPacking=(await rpc('admin','orders_bootstrap')).clients.find(c=>c.id===s.client.id).product_packing[s.product.id];
@@ -883,19 +888,25 @@ try {
       await destinations.locator('summary').click();
       await destinations.locator('li').last().waitFor();
       assert.deepEqual(await destinations.locator('li').allTextContents(),['テスト取引先 本店','テスト納品先','東倉庫']);
-      assert.equal(await products.locator('li').first().isVisible(),false);
-      await products.locator('summary').press('Enter');
       await products.locator('li').last().waitFor();
       assert.deepEqual((await products.locator('li').allTextContents()).sort(),['乾燥にんにく','黒にんにく']);
-      await destinations.locator('summary').click();
+      await products.locator('summary').press('Enter');
       assert.equal(await destinations.locator('li').first().isVisible(),false);
-      assert.equal(await products.locator('li').first().isVisible(),true);
+      assert.equal(await products.locator('li').first().isVisible(),false);
+      await products.locator('summary').click();
+      await destinations.locator('li').last().waitFor();
       await products.locator('li').first().click();
       assert.equal(await master.isVisible(),false);
       assert.equal(await clientRow.locator('td.note').innerText(),'午前中に連絡\n受付は東口');
       await admin.getByRole('button',{name:'テスト取引先 本店を編集',exact:true}).click();
       assert.equal(await master.locator('[data-delivery]').count(),2);
-      assert.equal(await master.locator('[data-delivery]').last().getByLabel('納品先名',{exact:true}).inputValue(),'東倉庫');
+      await deliveryEditor.waitFor();
+      const savedDestination=master.locator('[data-delivery]').last().getByLabel('納品先名',{exact:true});
+      assert.equal(await savedDestination.isVisible(),false);
+      await deliverySummary.click();
+      assert.equal(await savedDestination.inputValue(),'東倉庫');
+      await savedDestination.fill('東倉庫（変更後）');
+      await deliverySummary.click();
       assert.equal(await master.getByLabel('備考',{exact:true}).inputValue(),'午前中に連絡\n受付は東口');
       assert.equal(await master.locator('#client-product-list [data-client-product]').count(),2);
       await master.getByRole('button',{name:'黒にんにくの紐付けを削除',exact:true}).click();
@@ -931,7 +942,7 @@ try {
       assert.equal(await clientTable.getByRole('button',{name:/を絞り込む$/}).count(),6);
       await clientTable.getByRole('button',{name:'納品先名を絞り込む',exact:true}).click();
       await productMenu.getByRole('checkbox',{name:'すべて',exact:true}).uncheck();
-      await productMenu.getByRole('checkbox',{name:'東倉庫',exact:true}).check();
+      await productMenu.getByRole('checkbox',{name:'東倉庫（変更後）',exact:true}).check();
       assert.deepEqual(await visibleClients.locator('td:nth-child(2)').allTextContents(),['テスト取引先 本店']);
       await admin.keyboard.press('Escape');
       await productMenu.waitFor({state:'hidden'});

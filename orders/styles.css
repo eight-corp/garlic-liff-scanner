@@ -65,12 +65,15 @@ thead th,thead th.numeric{text-align:center}
 .progress-line-note { min-width: 9rem; max-width: 20rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .master-table.products { min-width: 840px; }
 .master-table.clients { min-width: 600px; }
+.master-table.clients tr:has(.client-list-disclosure[open]) > td { vertical-align: top; }
 .client-list-cell { overflow-wrap: anywhere; }
 .client-list-disclosure { cursor: auto; }
-.client-list-disclosure summary { width: max-content; color: var(--green); cursor: pointer; }
+.client-list-disclosure > summary,.delivery-editor > summary { width: max-content; color: var(--green); cursor: pointer; }
 .client-list-disclosure ul { list-style: none; margin: 4px 0 0; padding: 0; }
 .client-list-disclosure li { padding-block: 3px; }
 .client-list-disclosure li + li { border-top: 1px solid var(--line); }
+.delivery-editor > summary { font-weight: 600; }
+.delivery-editor-actions { margin-block: 8px; }
 .client-delivery-table :is(th,td) { padding: 5px 8px; }
 .client-delivery-table :is(th,td):last-child { width: 1%; text-align: center; white-space: nowrap; }
 .client-delivery-table output { overflow-wrap: anywhere; }
