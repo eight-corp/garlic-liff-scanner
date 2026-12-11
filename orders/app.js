@@ -553,7 +553,7 @@ function shipmentEntry(shipment,lineId=''){
     <p>${shipmentProducts(shipment)}</p>
     <p>伝票番号：${esc(shipment.tracking_no||'—')}　${esc(shipment.worker_name||'')}</p>
     ${shipment.notes?`<p class="note">${esc(shipment.notes)}</p>`:''}
-    ${disabled?`<p>取消理由：${esc(shipment.void_reason)}</p>`:''}
+    ${disabled&&shipment.void_reason?`<p>取消理由：${esc(shipment.void_reason)}</p>`:''}
   </div>`;
 }
 function renderDetail(){state.draft=null;orderHeading();const {header:h,items,shipments,events}=state.detail;const canWork=capabilities().canOperate&&h.status==='confirmed';const shipped=shipments.some(s=>!s.voided_at);const products=new Map(state.boot.products.map(product=>[product.id,product]));unobserveProductPhotos($('order-body'));$('order-body').innerHTML=`
@@ -686,7 +686,18 @@ function clientCarrier(items=state.detail.items){
   const [id]=choices;
   return choices.size===1&&state.boot.carriers.some(carrier=>carrier.id===id&&carrier.active)?id:'';
 }
-function decisionDialog(action){const title={approve:'注文を確定',return:'注文を差戻し',cancel:'注文を取消'}[action];actionDialog(title,`<form id="decision-form" data-decision="${action}" novalidate><p>${orderNumber(state.detail.header.order_no)}　${esc(state.detail.header.client_name)}</p>${action==='approve'?`<div class="approval-carrier">${carrierSelect(clientCarrier())}${button('toggle-new-carrier','配送業者を追加','plus','secondary','aria-expanded="false" aria-controls="new-carrier"')}</div><div id="new-carrier" hidden>${field('新しい配送業者名','new_carrier_name','','text','disabled maxlength="160"')}</div>`:`<label>理由<textarea name="reason" maxlength="2000" required></textarea></label>`}<div class="dialog-actions">${button('close-action','戻る','left')}<button class="${action==='cancel'?'danger':'primary'}" type="submit">${icon(action==='approve'?'approve':'send')}${title}</button></div></form>`);}
+function decisionDialog(action){
+  const title={approve:'注文を確定',return:'注文を差戻し',cancel:'注文を取消'}[action];
+  const fields=action==='approve'
+    ?`<div class="approval-carrier">${carrierSelect(clientCarrier())}${button('toggle-new-carrier','配送業者を追加','plus','secondary','aria-expanded="false" aria-controls="new-carrier"')}</div>
+      <div id="new-carrier" hidden>${field('新しい配送業者名','new_carrier_name','','text','disabled maxlength="160"')}</div>`
+    :`<label>${action==='cancel'?'取消理由（任意）':'理由'}<textarea name="reason" maxlength="2000"${action==='return'?' required':''}></textarea></label>`;
+  actionDialog(title,`<form id="decision-form" data-decision="${action}" novalidate>
+    <p>${orderNumber(state.detail.header.order_no)}　${esc(state.detail.header.client_name)}</p>
+    ${fields}
+    <div class="dialog-actions">${button('close-action','戻る','left')}<button class="${action==='cancel'?'danger':'primary'}" type="submit">${icon(action==='approve'?'approve':'send')}${title}</button></div>
+  </form>`);
+}
 function shipmentTotal(value,packSize,loose){
   const total=packedQuantity(value,packSize,loose);
   return total===null?'—':formatPackedQuantity(total)+' 個';
@@ -747,7 +758,7 @@ function voidDialog(id,lineId){
   actionDialog('出荷記録を取消',`<form id="void-form" data-shipment="${esc(id)}" novalidate>
     <p>${date(shipment.shipped_on)}　${shipmentProducts(shipment)}</p>
     ${shipment.items.length>1?'<p>この出荷記録に含まれる全商品の出荷を取り消します。</p>':''}
-    <label>取消理由<textarea name="reason" maxlength="2000" required></textarea></label>
+    <label>取消理由（任意）<textarea name="reason" maxlength="2000"></textarea></label>
     <div class="dialog-actions">${lineId?button('back-line-progress','戻る','left', 'secondary',`data-id="${esc(lineId)}"`):button('close-action','戻る','left')}
     <button class="danger" type="submit">${icon('reset')}出荷取消</button></div></form>`);
 }

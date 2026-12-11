@@ -339,6 +339,16 @@ notify pgrst,'reload schema';
 commit;`;
 }
 
+export function optionalCancellationReasonDeploymentSql(){
+  const schema=readSchema();
+  return `begin;
+set local lock_timeout='5s';
+${schemaSection(schema,'create or replace function orders_private.decide','create or replace function public.orders_decide')}
+${schemaSection(schema,'create or replace function public.orders_void_shipment','create or replace function orders_private.save_master')}
+notify pgrst,'reload schema';
+commit;`;
+}
+
 export function productPhotoSwapDeploymentSql(){
   return `begin;
 set local lock_timeout='5s';
@@ -356,6 +366,6 @@ commit;`;
 }
 
 if(process.argv[2]){
-  const generate={productPhotoSwap:productPhotoSwapDeploymentSql,shipmentCorrection:shipmentCorrectionDeploymentSql,dualProgress:dualProgressDeploymentSql,trackingNumber:trackingNumberDeploymentSql,clientNotes:clientNotesDeploymentSql,amendHeader:ordersAmendHeaderDeploymentSql,progressCompact:progressCompactDeploymentSql,progressTabs:progressTabsDeploymentSql,progressRollover:progressRolloverDeploymentSql,statusLabels:orderStatusLabelsDeploymentSql,categoryOrder:categoryOrderDeploymentSql,saveAndShip:saveAndShipDeploymentSql,lineStatus:lineStatusDeploymentSql,progressDates:progressDatesDeploymentSql,batchProgress:batchProgressDeploymentSql,progressQuantities:progressQuantitiesDeploymentSql,shipmentReadiness:shipmentReadinessDeploymentSql,dailyShippingStatus:()=>dailyShippingDeploymentSql({reportOnly:true}),dailyShipping:dailyShippingDeploymentSql,packingMethods:packingMethodsDeploymentSql,categoryMaster:categoryMasterDeploymentSql,office:officeDeploymentSql,progress:progressFiltersDeploymentSql,categories:lineCategoriesDeploymentSql,sorting:progressSortingDeploymentSql,shippedTotal:shippedTotalDeploymentSql,inputTabs:()=>deploymentSql({orderSaveOnly:true}),productCategory:()=>deploymentSql({orderSaveOnly:true,includeProductMaster:true}),orderWorkflow:()=>deploymentSql({orderWorkflow:true}),caseCounts:()=>deploymentSql({caseCounts:true}),photoRotation:()=>deploymentSql({photoRotation:true})}[process.argv[3]]||deploymentSql;
+  const generate={optionalCancellationReason:optionalCancellationReasonDeploymentSql,productPhotoSwap:productPhotoSwapDeploymentSql,shipmentCorrection:shipmentCorrectionDeploymentSql,dualProgress:dualProgressDeploymentSql,trackingNumber:trackingNumberDeploymentSql,clientNotes:clientNotesDeploymentSql,amendHeader:ordersAmendHeaderDeploymentSql,progressCompact:progressCompactDeploymentSql,progressTabs:progressTabsDeploymentSql,progressRollover:progressRolloverDeploymentSql,statusLabels:orderStatusLabelsDeploymentSql,categoryOrder:categoryOrderDeploymentSql,saveAndShip:saveAndShipDeploymentSql,lineStatus:lineStatusDeploymentSql,progressDates:progressDatesDeploymentSql,batchProgress:batchProgressDeploymentSql,progressQuantities:progressQuantitiesDeploymentSql,shipmentReadiness:shipmentReadinessDeploymentSql,dailyShippingStatus:()=>dailyShippingDeploymentSql({reportOnly:true}),dailyShipping:dailyShippingDeploymentSql,packingMethods:packingMethodsDeploymentSql,categoryMaster:categoryMasterDeploymentSql,office:officeDeploymentSql,progress:progressFiltersDeploymentSql,categories:lineCategoriesDeploymentSql,sorting:progressSortingDeploymentSql,shippedTotal:shippedTotalDeploymentSql,inputTabs:()=>deploymentSql({orderSaveOnly:true}),productCategory:()=>deploymentSql({orderSaveOnly:true,includeProductMaster:true}),orderWorkflow:()=>deploymentSql({orderWorkflow:true}),caseCounts:()=>deploymentSql({caseCounts:true}),photoRotation:()=>deploymentSql({photoRotation:true})}[process.argv[3]]||deploymentSql;
   fs.writeFileSync(process.argv[2],generate());
 }

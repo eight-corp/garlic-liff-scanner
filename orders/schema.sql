@@ -1067,7 +1067,7 @@ begin
   if not orders_private.can_approve() then raise exception '注文承認の権限がありません。' using errcode='42501'; end if;
   if p_action is null or p_action not in ('approve','return','cancel') then raise exception '操作が不正です。'; end if;
   if p_action in ('approve','return') and r.status<>'pending' then raise exception '事務確認待ちの注文だけ操作できます。'; end if;
-  if p_action in ('return','cancel') and nullif(btrim(p_reason),'') is null then raise exception '理由を入力してください。'; end if;
+  if p_action='return' and nullif(btrim(p_reason),'') is null then raise exception '理由を入力してください。'; end if;
   if p_action='cancel' then
     if r.status='cancelled' or exists(select 1 from public.orders_shipments where order_id=p_order_id and voided_at is null) then raise exception '出荷記録がある注文は取消できません。先に出荷記録を取消してください。'; end if;
   end if;
@@ -1337,13 +1337,13 @@ grant execute on function public.orders_correct_shipment_quantity(text,uuid,inte
 
 create or replace function public.orders_void_shipment(p_worker_id text,p_order_id uuid,p_revision integer,p_shipment_id uuid,p_reason text)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
+declare v_reason text:=btrim(coalesce(p_reason,''));
 begin
   perform orders_private.lock_order(p_worker_id,p_order_id,p_revision);
   if not orders_private.can_approve() then raise exception '注文承認の権限がありません。' using errcode='42501'; end if;
-  if nullif(btrim(p_reason),'') is null then raise exception '出荷取消の理由を入力してください。'; end if;
-  update public.orders_shipments set voided_at=now(),voided_by=p_worker_id,void_reason=btrim(p_reason) where id=p_shipment_id and order_id=p_order_id and voided_at is null;
+  update public.orders_shipments set voided_at=now(),voided_by=p_worker_id,void_reason=v_reason where id=p_shipment_id and order_id=p_order_id and voided_at is null;
   if not found then raise exception '取消できる出荷記録が見つかりません。'; end if;
-  perform orders_private.event(p_order_id,p_worker_id,'shipment_voided',jsonb_build_object('shipment_id',p_shipment_id,'reason',p_reason));
+  perform orders_private.event(p_order_id,p_worker_id,'shipment_voided',jsonb_build_object('shipment_id',p_shipment_id,'reason',v_reason));
   return public.orders_detail(p_worker_id,p_order_id);
 end; $$;
 

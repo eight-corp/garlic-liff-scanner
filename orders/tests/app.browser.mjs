@@ -1224,7 +1224,7 @@ try {
       const pendingRows=office.locator(`tr[data-order="${officeRecords[0].id}"]`);
       await pendingRows.first().locator('[data-action=open-order]').click();
       await officeOrder.getByRole('button',{name:'注文取消',exact:true}).click();
-      await approval.getByLabel('理由',{exact:true}).fill('取り消しテスト');
+      assert.equal(await approval.getByLabel('取消理由（任意）',{exact:true}).inputValue(),'');
       await approval.getByRole('button',{name:'注文を取消',exact:true}).click();
       await officeOrder.waitFor({state:'hidden'});
       await pendingRows.first().waitFor({state:'hidden'});
@@ -1375,7 +1375,7 @@ try {
         const reversal=office.getByRole('dialog',{name:'出荷記録を取消',exact:true});
         await reversal.getByRole('button',{name:'戻る',exact:true}).click();
         await correctedProgress.getByRole('button',{name:'出荷取消',exact:true}).click();
-        await reversal.getByLabel('取消理由',{exact:true}).fill('出荷を差し戻す');
+        assert.equal(await reversal.getByLabel('取消理由（任意）',{exact:true}).inputValue(),'');
         await reversal.getByRole('button',{name:'出荷取消',exact:true}).click();
         await officeOrder.getByRole('status').filter({hasText:'出荷記録を取消しました。'}).waitFor();
         const restored=await rpc('office','orders_detail',{p_order_id:detail.header.id});
@@ -1383,7 +1383,7 @@ try {
         assert.equal(restoredItem.line_progress,'ready');
         assert.equal(restoredItem.ready_case_quantity,1);
         assert.equal(restoredItem.shipped_quantity,0);
-        assert.equal(restored.shipments.find(record=>record.id===activeShipment.id).void_reason,'出荷を差し戻す');
+        assert.equal(restored.shipments.find(record=>record.id===activeShipment.id).void_reason,'');
         await assertDeviceLayouts(sales,admin,testClient,testProduct);
 
         await admin.getByRole('button',{name:'進捗一覧',exact:true}).click();

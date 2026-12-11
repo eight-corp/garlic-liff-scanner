@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import fs from 'node:fs'
 import {database,seed} from './database.mjs'
-import {deploymentSql,progressQuantitiesDeploymentSql} from './deployment.mjs'
+import {deploymentSql,optionalCancellationReasonDeploymentSql,progressQuantitiesDeploymentSql} from './deployment.mjs'
 
 test('loose pieces are saved, shipped separately and restored by shipment cancellation',async()=>{
   const {db,rpc}=await database()
@@ -66,6 +66,7 @@ test('arrival date survives older edits and cancelled orders can be found and pe
     let detail=await save(s.header)
     assert.equal(detail.header.arrival_date,null)
     await db.exec(deploymentSql({orderWorkflow:true}))
+    await db.exec(optionalCancellationReasonDeploymentSql())
     detail=await save({...s.header,arrival_date:'2026-10-27'},detail.header.revision)
     detail=await save({...s.header,notes:'旧画面で更新'},detail.header.revision)
     assert.equal(detail.header.arrival_date,'2026-10-27')
@@ -81,8 +82,11 @@ test('arrival date survives older edits and cancelled orders can be found and pe
     detail=await rpc('sales','orders_ship',{...args(),p_shipment_id:shipmentId,p_data:{
       shipped_on:'2026-10-25',items:[{item_id:s.itemId,quantity:1}]
     }})
-    detail=await rpc('office','orders_void_shipment',{...args(),p_shipment_id:shipmentId,p_reason:'出荷取消'})
-    detail=await rpc('office','orders_decide',{...args(),p_action:'cancel',p_reason:'注文取消'})
+    detail=await rpc('office','orders_void_shipment',{...args(),p_shipment_id:shipmentId,p_reason:null})
+    assert.ok(detail.shipments.find(shipment=>shipment.id===shipmentId).voided_at)
+    assert.equal(detail.shipments.find(shipment=>shipment.id===shipmentId).void_reason,'')
+    detail=await rpc('office','orders_decide',{...args(),p_action:'cancel'})
+    assert.equal(detail.events.find(event=>event.kind==='cancelled').detail.reason,'')
     const filters=p_filters=>rpc('viewer','orders_list',{p_filters})
     assert.equal((await filters({hide_cancelled:true,detail_rows:true})).total,0)
     assert.deepEqual((await filters({hide_cancelled:true,facet:'product_name'})).values,[])
@@ -137,6 +141,7 @@ test('orders follow approval, progress and partial shipment rules without changi
       await assert.rejects(rpc('sales','orders_progress',{p_order_id:s.orderId,p_revision:detail.header.revision,p_item_id:s.itemId,p_status:'working',p_note:''}),/確定済み/)
       detail=await save('sales',{p_submit:true})
       await assert.rejects(decision('sales','approve'),/承認/)
+      await assert.rejects(decision('office','return',''),/理由を入力/)
       await assert.rejects(decision('admin','approve'),/承認/)
       await assert.rejects(decision('office','return'),/理由/)
       detail=await decision('office','return','数量を確認')
