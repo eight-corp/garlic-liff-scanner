@@ -1,18 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {database,seed} from './database.mjs';
-import {clientNotesDeploymentSql,deploymentSql,packingMethodsDeploymentSql} from './deployment.mjs';
+import {clientNotesDeploymentSql,deploymentSql,packingMethodsDeploymentSql,productPhotoSwapDeploymentSql} from './deployment.mjs';
 
-test('photo rotation is admin-only, preserves image bytes and resets on replacement',async()=>{
+test('product photo rotation and swaps preserve image bytes and require admin access',async()=>{
   const {db,rpc}=await database();
   try{
     const s=await seed(rpc);
     const image='/9j/AA==';
     const save=(product,fields)=>rpc('admin','orders_save_master',{p_kind:'products',p_id:product.id,
       p_revision:product.revision,p_data:{...product,...fields}});
+    await assert.rejects(save(s.product,{swap_photos:true}),/商品写真が2枚/);
     let boot=await save(s.product,{photo_data:image,photo_data_2:'/9j/AQ=='});
     let product=boot.products.find(p=>p.id===s.product.id);
     await db.exec(deploymentSql({photoRotation:true}));
+    await db.exec(productPhotoSwapDeploymentSql());
     const rotate=(actor,rotation,revision=product.revision)=>rpc(actor,'orders_rotate_product_photo',{
       p_product_id:product.id,p_revision:revision,p_rotation:rotation
     });
@@ -31,9 +33,18 @@ test('photo rotation is admin-only, preserves image bytes and resets on replacem
       p_product_id:product.id,p_revision:product.revision,p_rotation:270,p_slot:2
     });
     product.revision=second.revision;
-    const replacement=await save(product,{photo_data:'/9j/AQ=='});
+    await assert.rejects(rpc('sales','orders_save_master',{p_kind:'products',p_id:product.id,
+      p_revision:product.revision,p_data:{...product,swap_photos:true}}),/権限/);
+    const swapped=(await save(product,{swap_photos:true})).products.find(p=>p.id===product.id);
+    assert.equal(swapped.revision,product.revision+1);
+    assert.equal(swapped.photo_rotation,270);
+    assert.equal(swapped.photo_rotation_2,90);
+    assert.equal(await rpc('viewer','orders_product_photo',{p_product_id:product.id}),'/9j/AQ==');
+    assert.equal(await rpc('viewer','orders_product_photo_two',{p_product_id:product.id}),image);
+    await assert.rejects(save(product,{swap_photos:true}),/更新/);
+    const replacement=await save(swapped,{photo_data:image});
     assert.equal(replacement.products.find(p=>p.id===product.id).photo_rotation,0);
-    assert.equal(replacement.products.find(p=>p.id===product.id).photo_rotation_2,270);
+    assert.equal(replacement.products.find(p=>p.id===product.id).photo_rotation_2,90);
   }finally{await db.close();}
 });
 

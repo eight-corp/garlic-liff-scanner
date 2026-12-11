@@ -1562,7 +1562,13 @@ begin
   if p_kind='products' and p_data->>'photo_data_2' is not null then
     v_photo_2:=orders_private.decode_product_photo(p_data->>'photo_data_2');
   end if;
-  v_warnings:=orders_private.save_master(p_worker_id,p_kind,v_id,p_revision,p_data-array['photo_data','photo_data_2']);
+  v_warnings:=orders_private.save_master(p_worker_id,p_kind,v_id,p_revision,p_data-array['photo_data','photo_data_2','swap_photos']);
+  if p_kind='products' and p_data->'swap_photos'='true'::jsonb then
+    update public.orders_product_photos set image_data=image_data_2,image_data_2=image_data,
+      rotation=rotation_2,rotation_2=rotation
+      where product_id=v_id and image_data is not null and image_data_2 is not null;
+    if not found then raise exception '商品写真が2枚ある場合に入れ替えできます。'; end if;
+  end if;
   if v_photo is not null or v_photo_2 is not null then
     insert into public.orders_product_photos as stored(product_id,image_data,image_data_2) values(v_id,v_photo,v_photo_2)
     on conflict(product_id) do update set

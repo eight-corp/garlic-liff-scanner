@@ -735,20 +735,30 @@ try {
       await master.waitFor({state:'hidden'});
       assert.equal(await productRow.locator('td').nth(5).innerText(),'3ケース（バンド）');
       assert.equal(await productRow.locator('td').nth(6).innerText(),'');
-      const jpeg=await admin.evaluate(()=>{
+      const [jpeg,secondJpeg]=await admin.evaluate(()=>{
         const canvas=document.createElement('canvas');canvas.width=64;canvas.height=48;
-        const ctx=canvas.getContext('2d');ctx.fillStyle='#246747';ctx.fillRect(0,0,64,48);
-        return canvas.toDataURL('image/jpeg').split(',')[1];
+        const ctx=canvas.getContext('2d');
+        return ['#246747','#906837'].map(color=>{
+          ctx.fillStyle=color;ctx.fillRect(0,0,64,48);
+          return canvas.toDataURL('image/jpeg').split(',')[1];
+        });
       });
       const linkedProduct=(await rpc('admin','orders_bootstrap')).products.find(p=>p.id===s.product.id);
       await rpc('admin','orders_save_master',{p_kind:'products',p_id:linkedProduct.id,p_revision:linkedProduct.revision,
-        p_data:{...linkedProduct,photo_data:jpeg,photo_data_2:jpeg}});
+        p_data:{...linkedProduct,photo_data:jpeg,photo_data_2:secondJpeg}});
       const refreshed=admin.waitForResponse(response=>response.url().endsWith('/rpc/orders_bootstrap'));
       await admin.getByRole('button',{name:'再読み込み',exact:true}).click();
       await (await refreshed).finished();
       const twoPhotoRow=admin.locator('.master-table').locator('tr').filter({has:admin.getByRole('button',{name:'乾燥にんにくを編集',exact:true})});
       const listThumbnails=twoPhotoRow.locator('.master-list-photo');
       assert.equal(await listThumbnails.count(),2);
+      const originalDigests=await listThumbnails.evaluateAll(photos=>photos.map(photo=>photo.dataset.photoDigest));
+      assert.notEqual(originalDigests[0],originalDigests[1]);
+      await twoPhotoRow.getByRole('button',{name:'乾燥にんにくを編集',exact:true}).click();
+      await master.getByRole('checkbox',{name:'保存時に写真1と写真2を入れ替える',exact:true}).check();
+      await master.getByRole('button',{name:'保存',exact:true}).click();
+      await master.waitFor({state:'hidden'});
+      assert.deepEqual(await listThumbnails.evaluateAll(photos=>photos.map(photo=>photo.dataset.photoDigest)),[originalDigests[1],originalDigests[0]]);
       await listThumbnails.last().scrollIntoViewIfNeeded();
       await listThumbnails.last().locator('img').waitFor();
       await listThumbnails.last().click();

@@ -1448,7 +1448,8 @@ function masterDialog(id,kind=state.master){
   const record=state.boot[kind].find(r=>r.id===id)||{id:'',revision:0,code:'',name:'',active:true,department:'dry',specification:'',pack_size:null,case_pack_size:null,store_name:'',contact_name:'',phone:'',postal_code:'',address:'',default_carrier_id:'',product_ids:[],deliveries:[]};
   let fields,deleteButton='';
   if(kind==='products'){
-    const photos=productPhotoThumbnails(record,productPhotoSlots(record),'master-edit-photo');
+    const photoSlots=productPhotoSlots(record);
+    const photos=productPhotoThumbnails(record,photoSlots,'master-edit-photo');
     const conversion=`<fieldset class="full dispatch-conversion"><legend>出荷集計の換算</legend>
       <p class="muted">入数やバラで数える1個あたりの換算値です。空欄のときは商品名・規格・荷姿から判定します。</p>
       <div class="form-grid">
@@ -1456,6 +1457,7 @@ function masterDialog(id,kind=state.master){
         ${field('集計用玉数（玉／個）','dispatch_bulbs_per_unit',record.dispatch_bulbs_per_unit??'','text','inputmode="numeric" maxlength="6"')}
       </div></fieldset>`;
     fields=productFields(record)+conversion+`${photos?`<div class="full master-edit-photos" role="group" aria-label="登録済みの商品写真">${photos}</div>`:''}
+      ${photoSlots.length===2?'<label class="full check"><input type="checkbox" name="swap_photos">保存時に写真1と写真2を入れ替える</label>':''}
       <label class="full">${record.has_photo?'商品写真を差し替え':'商品写真を追加'}<input type="file" name="photo" accept="image/*"></label>
       <label class="full">${record.has_photo_2?'商品写真2を差し替え':'商品写真2を追加'}<input type="file" name="photo_2" accept="image/*"></label>`;
     if(id&&!clientProductReturn){
@@ -2115,9 +2117,10 @@ document.addEventListener('submit',async event=>{
   if(form.id==='master-form'){
     const {kind,id,revision}=form.dataset;
     const values=new FormData(form);
-    const {photo,photo_2:photoTwo,...data}=Object.fromEntries(values);
+    const {photo,photo_2:photoTwo,swap_photos:swapPhotos,...data}=Object.fromEntries(values);
     data.active=form.elements.active.checked;
     if(kind==='products'){
+      if(swapPhotos)data.swap_photos=true;
       for(const key of ['dispatch_grams_per_unit','dispatch_bulbs_per_unit'])data[key]=data[key].normalize('NFKC').trim();
       data.pack_size=data.pack_size.normalize('NFKC').trim();
       data.parcel_case_limit=data.parcel_case_limit.normalize('NFKC').trim();
