@@ -73,7 +73,7 @@ thead th,thead th.numeric{text-align:center}
 .client-list-disclosure ul { list-style: none; margin: 4px 0 0; padding: 0; }
 .client-list-disclosure li { padding-block: 3px; }
 .client-list-disclosure li + li { border-top: 1px solid var(--line); }
-.delivery-editor > summary { width: max-content; font-weight: 600; }
+.delivery-editor > summary { width: fit-content; font-weight: 600; overflow-wrap: anywhere; }
 .delivery-editor-actions { margin-block: 8px; }
 .client-delivery-table :is(th,td) { padding: 5px 8px; }
 .client-delivery-table :is(th,td):last-child { width: 1%; text-align: center; white-space: nowrap; }

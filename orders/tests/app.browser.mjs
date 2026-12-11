@@ -763,6 +763,7 @@ try {
       await master.getByLabel('備考',{exact:true}).fill('午前中に連絡\n受付は東口');
       const deliveryEditor=master.locator('.delivery-editor');
       const deliverySummary=deliveryEditor.locator('summary');
+      assert.equal(await deliverySummary.innerText(),'納品先 テスト取引先 本店 他1件');
       assert.equal(await deliveryEditor.getByLabel('納品先名',{exact:true}).isVisible(),false);
       await deliverySummary.press('Enter');
       assert.equal(await master.getByLabel('取引先の納品先名',{exact:true}).innerText(),'テスト取引先 本店');
@@ -773,10 +774,13 @@ try {
       await master.getByRole('button',{name:'納品先を追加',exact:true}).click();
       const extraDelivery=master.locator('[data-delivery]').last();
       await extraDelivery.getByLabel('納品先名',{exact:true}).fill('東倉庫');
+      assert.equal(await deliverySummary.innerText(),'納品先 テスト取引先 本店 他2件');
       const extraDeliveryId=await extraDelivery.getAttribute('data-delivery');
       await master.getByRole('button',{name:'納品先を追加',exact:true}).click();
+      assert.equal(await deliverySummary.innerText(),'納品先 テスト取引先 本店 他3件');
       await master.locator('[data-delivery]').last().getByRole('button',{name:'納品先を削除',exact:true}).click();
       assert.equal(await master.locator('[data-delivery]').count(),2);
+      assert.equal(await deliverySummary.innerText(),'納品先 テスト取引先 本店 他2件');
       const packingChoice=master.locator(`[data-client-product="${s.product.id}"]`);
       assert.equal(await master.locator('#client-product-list [data-client-product]').count(),1);
       assert.equal(await master.locator('#client-product-picker').isVisible(),false);

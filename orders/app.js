@@ -1186,10 +1186,12 @@ function updateMasterRows(){
   empty.textContent=table.tBodies[0].rows.length||state.masterQuery?`条件に一致する${kind==='products'?'商品':'取引先'}がありません`:'登録がありません';
   updateColumnIndicators();
 }
+function clientListSummary(first,remaining){
+  return remaining>0?`${first} 他${number(remaining)}件`:first;
+}
 function clientListDisclosure(names,label){
-  const first=names[0]??'';
-  if(names.length<2)return esc(first);
-  const summary=`${first} 他${number(names.length-1)}件`;
+  if(names.length<2)return esc(names[0]??'');
+  const summary=clientListSummary(names[0],names.length-1);
   return `<details class="client-list-disclosure">
     <summary aria-label="${esc(label+' '+summary)}">${esc(summary)}</summary>
     <ul>${names.map(name=>`<li>${esc(name)}</li>`).join('')}</ul>
@@ -1430,6 +1432,10 @@ function deliveryRow(delivery={id:crypto.randomUUID(),name:''}){
 function clientDeliveryFields(record){
   return `<td><output aria-label="取引先の納品先名">${esc(record.name)}</output></td><td>—</td>`;
 }
+function updateDeliverySummary(){
+  const first=$('client-delivery').querySelector('output').textContent.trim();
+  $('delivery-summary').textContent=clientListSummary(first||'未入力',$('delivery-rows').rows.length-1);
+}
 function updateJanWarning(form){
   if(form?.dataset.kind!=='products')return;
   const code=form.elements.code.value.trim();
@@ -1471,7 +1477,7 @@ function masterDialog(id,kind=state.master){
       const selected=new Set(record.product_ids||[]);
       const products=state.boot.products.filter(p=>selected.has(p.id)&&!p.archived_at).sort(compareProductNames);
       fields+=`<label class="full">備考<textarea name="notes" aria-label="備考" maxlength="2000">${esc(record.notes??'')}</textarea></label>
-        <details class="delivery-editor full"><summary>納品先</summary>
+        <details class="delivery-editor full"><summary>納品先 <span id="delivery-summary"></span></summary>
         <div class="row delivery-editor-actions">${button('add-delivery','納品先を追加','plus')}</div>
         ${tableRegion('納品先名の表','client-delivery-table')}<table><thead><tr><th scope="col">納品先名</th><th scope="col">操作</th></tr></thead>
         <tbody id="delivery-rows"><tr id="client-delivery">${clientDeliveryFields(record)}</tr>${(record.deliveries||[]).filter(d=>!d.is_client&&d.id!==record.id&&d.active).map(deliveryRow).join('')}</tbody></table></div></details>
@@ -1485,6 +1491,7 @@ function masterDialog(id,kind=state.master){
   }
   actionDialog(masterNames[kind]+'・'+(id?'編集':'追加'),`<form id="master-form" data-kind="${kind}" data-id="${record.id}" data-revision="${record.revision}" novalidate>${clientProductReturn?'<p class="muted shared-product-note">変更は、この商品を使うすべての取引先に反映されます。</p>':''}<div class="form-grid">${fields}<label class="check"><input name="active" type="checkbox" ${record.active?'checked':''}>有効</label></div><div class="dialog-actions">${deleteButton}${button('close-action',clientProductReturn?'取引先に戻る':'取消',clientProductReturn?'left':'close')}<button class="primary" type="submit">${icon('save')}保存</button></div></form>`);
   updateJanWarning($('master-form'));
+  if(kind==='clients')updateDeliverySummary();
   if(kind!=='carriers')observeProductPhotos($('action-body'));
 }
 
@@ -1792,8 +1799,20 @@ document.addEventListener('click',async event=>{
     },'action-error');
     return;
   }
-  if(action==='add-delivery'){if(document.querySelectorAll('[data-delivery]').length>=100){showError('action-error',new Error('納品先は100件までです。'));return;}$('delivery-rows').insertAdjacentHTML('beforeend',deliveryRow());state.actionDirty=true;return;}
-  if(action==='remove-delivery'){control.closest('[data-delivery]').remove();state.actionDirty=true;return;}
+  if(action==='add-delivery'){
+    const rows=$('delivery-rows');
+    if(rows.rows.length-1>=100){showError('action-error',new Error('納品先は100件までです。'));return;}
+    rows.insertAdjacentHTML('beforeend',deliveryRow());
+    updateDeliverySummary();
+    state.actionDirty=true;
+    return;
+  }
+  if(action==='remove-delivery'){
+    control.closest('[data-delivery]').remove();
+    updateDeliverySummary();
+    state.actionDirty=true;
+    return;
+  }
   if(action==='import-products'){showProductImport();return;}
   if(action==='import-clients'&&capabilities().canMaster){showClientImport();return;}
   if(action==='import-product-photo'&&productImport){showProductImage(importPhotoUrl(control.dataset.photo),'取込候補の商品写真');return;}
@@ -1886,7 +1905,8 @@ document.addEventListener('input',event=>{
   if(masterForm?.id==='master-form'&&event.target.name==='measure_unit_id')event.target.dataset.manual='1';
   if(masterForm?.dataset.kind==='products'&&event.target.name==='code')updateJanWarning(masterForm);
   if(masterForm?.id==='master-form'&&masterForm.dataset.kind==='clients'&&event.target.name==='name'){
-    $('client-delivery').innerHTML=clientDeliveryFields(Object.fromEntries(new FormData(masterForm)));
+    $('client-delivery').querySelector('output').textContent=event.target.value;
+    updateDeliverySummary();
   }
   if(event.target.id==='client-product-query'){renderClientProductPicker();return;}
   if(event.target.closest('#action-dialog'))state.actionDirty=true;
