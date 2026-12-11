@@ -273,7 +273,7 @@ img[data-rotation="270"] { rotate: 270deg; }
 .order-detail-controls:not(:empty) { margin-top: 8px; }
 #shipment-quantity-form p { margin-bottom: 8px; }
 .order-detail-actions > .badge { font-size: 22px; font-weight: 750; padding: 6px 12px; border: 1px solid currentColor; border-radius: 5px; }
-.detail-table .line-progress-actions .badge {
+.detail-table .progress-cell .badge {
   max-width: 100%; padding: 5px 8px; border: 1px solid currentColor; border-radius: 5px;
   font-size: 19px; font-weight: 750; text-align: center; white-space: normal; overflow-wrap: anywhere;
 }
@@ -292,8 +292,6 @@ img[data-rotation="270"] { rotate: 270deg; }
 }
 .line-progress-product { margin-bottom: 10px; font-weight: 700; }
 .line-shipment { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 12px; }
-.line-progress-actions { display: grid; justify-items: start; gap: 6px; }
-.line-progress-actions .secondary { font-size: 14px; min-height: 30px; padding: 4px 7px; }
 .line-shipment h3 { color: var(--green); }
 .line-shipment form > p { margin-block: 10px; }
 .detail-save-actions { justify-content: flex-end; margin-top: 10px; }
