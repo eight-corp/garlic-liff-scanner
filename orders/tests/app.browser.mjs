@@ -864,9 +864,23 @@ try {
       assert.equal(savedPacking.handling_notes,'土日納品不可');
       assert.deepEqual(await admin.locator('.master-table thead th').allTextContents(),['コード','取引先名','納品先名','取扱商品','備考','有効']);
       const clientRow=admin.locator('.master-table tbody tr').filter({hasText:'本店'});
-      assert.deepEqual(await clientRow.locator('.client-delivery-names li').allTextContents(),['テスト取引先 本店','テスト納品先','東倉庫']);
-      assert.match(await clientRow.locator('td').nth(3).innerText(),/乾燥にんにく/);
-      assert.match(await clientRow.locator('td').nth(3).innerText(),/黒にんにく/);
+      const destinations=clientRow.locator('td').nth(2).locator('details');
+      const products=clientRow.locator('td').nth(3).locator('details');
+      assert.equal(await clientRow.locator('details[open]').count(),0);
+      assert.equal(await destinations.locator('summary').innerText(),'3件');
+      assert.equal(await products.locator('summary').innerText(),'2件');
+      await destinations.locator('summary').click();
+      await destinations.locator('li').last().waitFor();
+      assert.deepEqual(await destinations.locator('li').allTextContents(),['テスト取引先 本店','テスト納品先','東倉庫']);
+      assert.equal(await products.locator('li').first().isVisible(),false);
+      await products.locator('summary').press('Enter');
+      await products.locator('li').last().waitFor();
+      assert.deepEqual((await products.locator('li').allTextContents()).sort(),['乾燥にんにく','黒にんにく']);
+      await destinations.locator('summary').click();
+      assert.equal(await destinations.locator('li').first().isVisible(),false);
+      assert.equal(await products.locator('li').first().isVisible(),true);
+      await products.locator('li').first().click();
+      assert.equal(await master.isVisible(),false);
       assert.equal(await clientRow.locator('td.note').innerText(),'午前中に連絡\n受付は東口');
       await admin.getByRole('button',{name:'テスト取引先 本店を編集',exact:true}).click();
       assert.equal(await master.locator('[data-delivery]').count(),2);
@@ -877,7 +891,7 @@ try {
       assert.equal(await master.locator('#client-product-list [data-client-product]:visible').count(),1);
       await master.getByRole('button',{name:'保存',exact:true}).click();
       await master.waitFor({state:'hidden'});
-      assert.doesNotMatch(await clientRow.locator('td').nth(3).innerText(),/黒にんにく/);
+      assert.equal(await clientRow.locator('td').nth(3).innerText(),'乾燥にんにく');
       await admin.getByRole('button',{name:'梱包早見表から取込',exact:true}).click();
       const clientFile={version:1,kind:'orders-clients',clients:[{name:'早見表の取引先',products:[{
         product_key:editions.products[0].key,delivery_slip:'貼付け',carrier_name:'福山通運',

@@ -1178,6 +1178,14 @@ function updateMasterRows(){
   empty.textContent=table.tBodies[0].rows.length||state.masterQuery?`条件に一致する${kind==='products'?'商品':'取引先'}がありません`:'登録がありません';
   updateColumnIndicators();
 }
+function clientListDisclosure(names,label){
+  if(names.length<2)return esc(names[0]??'');
+  const count=number(names.length)+'件';
+  return `<details class="client-list-disclosure">
+    <summary aria-label="${label} ${count}">${count}</summary>
+    <ul>${names.map(name=>`<li>${esc(name)}</li>`).join('')}</ul>
+  </details>`;
+}
 function renderMaster(){
   if($('progress-column-menu').matches(':popover-open'))$('progress-column-menu').hidePopover();
   unobserveProductPhotos($('view'));
@@ -1231,11 +1239,12 @@ function renderMaster(){
       const recordedConversions=[...new Set(conversions.filter(Boolean))];
       const conversion=[...(missingConversions?['両方未入力']:[]),...(recordedConversions.length?['入力あり']:[])];
       const cells=rowValues.map((value,index)=>{
-        if(kind==='clients'&&clientColumns[index]?.[0]==='deliveries'){
-          return `<td><ul class="client-delivery-names">${value.map(name=>`<li>${esc(name)}</li>`).join('')}</ul></td>`;
+        const [column,label]=kind==='clients'?clientColumns[index]:[];
+        if(column==='deliveries'||column==='products'){
+          return `<td class="client-list-cell">${clientListDisclosure(value,label)}</td>`;
         }
-        if(kind==='clients'&&clientColumns[index]?.[0]==='notes')return `<td class="note">${esc(value)}</td>`;
-        if(index!==1)return `<td>${esc(Array.isArray(value)?value.join('、'):value)}</td>`;
+        if(column==='notes')return `<td class="note">${esc(value)}</td>`;
+        if(index!==1)return `<td>${esc(value)}</td>`;
         const count=grouped?`（${group.length}件）`:'';
         const name=canEdit?`<button type="button" class="order-link master-name" aria-label="${esc(value)}を編集${count}">${esc(value)}${count}</button>`:esc(value);
         return `<td>${photos||edition?`<div class="master-product-name">
@@ -1609,6 +1618,7 @@ document.addEventListener('click',async event=>{
     try{if(input.showPicker){input.showPicker();if(event.target!==input)event.preventDefault();}}catch{/* Keep the browser's native date interaction available. */}
     return;
   }
+  if(event.target.closest('.client-list-disclosure'))return;
   const control=event.target.closest('[data-action]');const action=control?.dataset.action;
   if(!action){
     const detailRow=event.target.closest('tr[data-progress-line]');
