@@ -37,5 +37,22 @@ video { width: 100%; aspect-ratio: 4 / 3; margin-top: 8px; background: #202824; 
 .scan-list-title { margin: 0; font-size: .95rem; }
 .scan-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 4px 8px; max-height: min(22dvh, 144px); overflow-y: auto; margin: 6px 0 0; padding: 0; list-style: none; }
 .scan-list li { min-width: 0; overflow-wrap: anywhere; padding: 4px 6px; background: #e6eee9; font-variant-numeric: tabular-nums; }
-.standard-totals { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-block: 10px; }
+.stock-toolbar { align-items: end; }
+#inventory-feedback:empty { display: none; }
+#inventory > h2 { margin-top: 16px; }
+.stock-summary, .stock-list { border: 1px solid #d6ded8; border-radius: 6px; }
+.stock-summary { max-height: 15rem; }
+.stock-summary thead th { position: sticky; top: 0; }
+.stock-summary th:last-child:not([scope="row"]), .stock-summary td:last-child, .stock-list th:last-child, .stock-list td:last-child:not([colspan]) { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stock-summary tfoot > tr > * { position: sticky; bottom: 0; background: #e6eee9; font-weight: 700; }
+.stock-list tbody tr:nth-child(even) { background: #f6f8f7; }
+.stock-list tbody tr.selected { background: #d9ede2; }
+.stock-list th { white-space: nowrap; }
+.stock-list th, .stock-list td { padding-inline: 6px; }
+.stock-details span { display: inline-block; margin-right: 8px; white-space: nowrap; }
+.stock-number { white-space: nowrap; font-weight: 700; }
+.stock-selectable { cursor: pointer; }
+.stock-selectable td:first-child, #stock-pick-column { width: 44px; padding-inline: 5px; text-align: center; }
+.stock-selectable input { width: 20px; height: 20px; min-height: 0; margin: 0; vertical-align: middle; accent-color: #176750; cursor: pointer; }
+.stock-actions { position: sticky; bottom: 0; background: #f6f8f7; padding: 8px 0; border-top: 1px solid #d6ded8; }
 .sr-only { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }

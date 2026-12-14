@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
   <title>にんにく冷蔵庫 一括入出庫</title>
-  <link rel="stylesheet" href="./style.css?v=scan-list">
+  <link rel="stylesheet" href="./style.css?v=stock-selection">
   <script src="../shared/business-auth.js" defer></script>
   <script src="../shared/business-config.js" defer></script>
-  <script src="./app.js?v=scan-list" defer></script>
+  <script src="./app.js?v=stock-selection" defer></script>
 </head>
 <body>
   <header><div class="shell header-row">
@@ -49,11 +49,25 @@
         </dialog>
       </section>
       <section id="inventory" aria-label="在庫" hidden>
-        <div class="section-row"><label>冷蔵庫<select id="filter"></select></label><button type="button" id="reload">在庫を更新</button></div>
+        <div class="section-row stock-toolbar"><label>冷蔵庫<select id="filter"></select></label><button type="button" id="reload">在庫を更新</button></div>
         <p id="inventory-feedback" role="status"></p>
-        <h2 id="stock-total"></h2>
-        <div id="standard-totals" class="standard-totals"></div>
-        <div class="scroll"><table><thead><tr><th>パレット番号</th><th>冷蔵庫</th><th>規格別重量</th><th>重量</th></tr></thead><tbody id="stock"></tbody></table></div>
+        <h2>在庫集計</h2>
+        <div class="scroll stock-summary" role="region" aria-label="規格別の在庫集計" tabindex="0">
+          <table aria-label="規格別の在庫集計">
+            <thead><tr><th scope="col">規格</th><th scope="col">重量（kg）</th></tr></thead>
+            <tbody id="standard-totals"></tbody>
+            <tfoot><tr><th scope="row" id="stock-total"></th><td id="stock-weight"></td></tr></tfoot>
+          </table>
+        </div>
+        <h2 class="stock-list-title">パレット一覧</h2>
+        <div class="scroll stock-list"><table aria-label="パレット一覧">
+          <thead><tr><th id="stock-pick-column" scope="col">選択</th><th scope="col">パレット番号</th><th scope="col">冷蔵庫</th><th scope="col">規格別重量</th><th scope="col">重量</th></tr></thead>
+          <tbody id="stock"></tbody>
+        </table></div>
+        <div id="stock-actions" class="section-row stock-actions" hidden>
+          <output id="stock-selected" aria-live="polite"></output>
+          <button id="stock-outbound" type="button" class="primary" disabled>出庫へ</button>
+        </div>
       </section>
       <footer><a href="../">現行版（パレット登録・QR印刷）</a></footer>
     </div>

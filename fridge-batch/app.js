@@ -6,7 +6,9 @@ const auth = window.BusinessAuth;
 const kg = new Intl.NumberFormat('ja-JP', { maximumFractionDigits: 2 });
 const inboundStatuses = ['未配置', '出庫済', '仮移動中'];
 const actionNames = { inbound: '入庫', outbound: '出庫' };
+const batchLimit = 100;
 const queues = { inbound: new Set(), outbound: new Set() };
+const stockSelection = new Set();
 let mode = 'inventory';
 let busy = false;
 let ready = false;
@@ -48,6 +50,9 @@ function options(select, entries) {
 async function fetchInventory() {
   const data = await auth.rpc('fridge_batch_inventory');
   pallets = new Map(data.pallets.map(pallet => [pallet.number, pallet]));
+  for (const number of stockSelection) {
+    if (pallets.get(number)?.status !== '保管中') stockSelection.delete(number);
+  }
   coolers = new Map(data.coolers.map(cooler => [cooler.id, cooler]));
   const locations = [...coolers.values()];
   options($('cooler'), [['', '選択してください'], ...locations.filter(c => c.active).map(c => [c.id, c.name])]);
@@ -122,13 +127,56 @@ function renderStock() {
     total += weight(pallet);
     for (const detail of pallet.details) standards.set(detail.standard, (standards.get(detail.standard) || 0) + Number(detail.weight));
   }
-  $('stock-total').textContent = `${rows.length}枚 / ${kg.format(total)} kg`;
-  $('stock').replaceChildren(...rows.map(p => tableRow([p.number, coolerName(p.cooler), detailText(p), `${kg.format(weight(p))} kg`])));
-  $('standard-totals').replaceChildren(...[...standards].sort(([a], [b]) => a.localeCompare(b, 'ja')).map(([standard, amount]) => {
-    const item = document.createElement('span');
-    item.textContent = `${standard} ${kg.format(amount)} kg`;
-    return item;
+  $('stock-total').textContent = `合計（${rows.length}枚）`;
+  $('stock-weight').textContent = kg.format(total);
+  $('standard-totals').replaceChildren(...[...standards].sort(([a], [b]) => a.localeCompare(b, 'ja'))
+    .map(([standard, amount]) => tableRow([standard, kg.format(amount)])));
+  $('stock-pick-column').hidden = !canWrite;
+  $('stock-actions').hidden = !canWrite;
+  $('stock').replaceChildren(...rows.map(p => {
+    const row = tableRow([p.number, coolerName(p.cooler), '明細なし', `${kg.format(weight(p))} kg`]);
+    row.cells[0].classList.add('stock-number');
+    if (p.details.length) {
+      const details = row.cells[2];
+      details.classList.add('stock-details');
+      details.replaceChildren(...p.details.map(detail => {
+        const item = document.createElement('span');
+        item.textContent = `${detail.standard} ${kg.format(detail.weight)} kg`;
+        return item;
+      }));
+    }
+    if (canWrite) {
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.checked = stockSelection.has(p.number);
+      checkbox.disabled = busy || !ready;
+      checkbox.setAttribute('aria-label', `${p.number} を出庫対象に選択`);
+      row.classList.add('stock-selectable');
+      row.classList.toggle('selected', checkbox.checked);
+      row.insertCell(0).append(checkbox);
+      checkbox.onchange = () => {
+        if (checkbox.checked) stockSelection.add(p.number);
+        else stockSelection.delete(p.number);
+        row.classList.toggle('selected', checkbox.checked);
+        renderStockActions();
+      };
+      row.onclick = event => { if (event.target !== checkbox && !checkbox.disabled) checkbox.click(); };
+    }
+    return row;
   }));
+  if (!rows.length) {
+    const empty = tableRow(['保管中のパレットはありません。']);
+    empty.cells[0].colSpan = canWrite ? 5 : 4;
+    $('stock').append(empty);
+  }
+  renderStockActions();
+}
+
+function renderStockActions() {
+  const outboundCount = new Set([...queues.outbound, ...stockSelection]).size;
+  const tooMany = outboundCount > batchLimit;
+  $('stock-selected').textContent = `${stockSelection.size}枚を選択${tooMany ? `（一括上限${batchLimit}枚）` : ''}`;
+  $('stock-outbound').disabled = busy || !ready || !stockSelection.size || tooMany;
 }
 
 function render() {
@@ -158,8 +206,8 @@ function addPallet(value, messageId) {
     notice(messageId, `${number} は追加済みです（${queue.size}枚）。`);
     return true;
   }
-  if (queue.size >= 100) {
-    notice(messageId, '一括処理は100枚までです。', true);
+  if (queue.size >= batchLimit) {
+    notice(messageId, `一括処理は${batchLimit}枚までです。`, true);
     return false;
   }
   queue.add(number);
@@ -291,6 +339,15 @@ $('clear').onclick = () => { queues[mode].clear(); notice('feedback', ''); rende
 $('cooler').onchange = renderQueue;
 $('filter').onchange = renderStock;
 $('reload').onclick = () => refresh('inventory-feedback');
+$('stock-outbound').onclick = () => {
+  if (!canWrite || $('stock-outbound').disabled) return;
+  for (const number of stockSelection) queues.outbound.add(number);
+  stockSelection.clear();
+  mode = 'outbound';
+  notice('feedback', '在庫から選択したパレットを出庫一覧に追加しました。');
+  render();
+  document.querySelector('[data-mode="outbound"]').focus();
+};
 $('camera').onclick = openCamera;
 $('close-camera').onclick = () => $('scanner').close();
 $('scanner').addEventListener('close', stopCamera);
