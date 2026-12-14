@@ -69,7 +69,7 @@ begin
    execute format('drop policy %I on public.%I',r.policyname,v_table);
   end loop;
   execute format('alter table public.%I enable row level security',v_table);
-  execute format('create policy business_read on public.%I for select to anon,authenticated using(public.business_can(''garlic_fridge'',''viewer''))',v_table);
+  execute format('create policy business_read on public.%I for select to anon,authenticated using ((select public.business_can(''garlic_fridge'',''viewer'')))',v_table);
   execute format('revoke insert,update,delete,truncate,references,trigger on public.%I from anon,authenticated',v_table);
   execute format('grant select on public.%I to anon,authenticated',v_table);
   execute format('create trigger business_write_guard before insert or update or delete on public.%I for each row execute function business_private.fridge_write_guard(%L)',v_table,v_role);

@@ -19,7 +19,7 @@ test('the migration preserves stock and supports levels four and five with the e
       insert into business_private.users values ('W001', true, true, 'test'), ('W002', false, true, 'test');
       insert into business_private.permissions values ('W001','garlic_fridge','admin'), ('W002','garlic_fridge','operator');
       insert into business_private.apps values ('garlic_fridge', false);
-      create function public.business_can(app text, required text) returns boolean language sql as $$
+      create function public.business_can(app text, required text) returns boolean language sql stable security definer as $$
         select exists(select 1 from business_private.permissions where app_id=app
           and worker_id=current_setting('fixture.actor',true) and (role='admin' or required<>'admin'));
       $$;
@@ -104,6 +104,20 @@ test('the migration preserves stock and supports levels four and five with the e
     await outbound(5);
     await outbound(4);
     assert.equal((await read('placements')).rows.length, 3);
+
+    await db.exec(`alter policy business_read on public.pallet_details
+      using (public.business_can('garlic_fridge', 'viewer'));
+      insert into public.pallet_details(pallet_no,detail_no,producer_no,standard)
+      select 'P1', n, '001', 'L' from generate_series(1,1052) as g(n)`);
+    const detailPage = 'select detail_no from public.pallet_details order by pallet_no, detail_no limit 1000';
+    const firstPage = (await as('W002', detailPage)).rows;
+    assert.equal(firstPage.length, 1000);
+    await db.exec(sql('optimize-fridge-read-policies.sql'));
+    assert.deepEqual((await as('W002', detailPage)).rows, firstPage);
+    assert.equal((await as('W002', detailPage + ' offset 1000')).rows.length, 52);
+    assert.deepEqual((await as('unknown', detailPage)).rows, []);
+    const plan = (await as('W002', 'explain (costs off) ' + detailPage)).rows;
+    assert.match(plan.map(row => row['QUERY PLAN']).join('\n'), /InitPlan/);
   } finally {
     await db.close();
   }
