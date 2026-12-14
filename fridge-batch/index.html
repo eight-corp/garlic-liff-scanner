@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
   <title>にんにく冷蔵庫 一括入出庫</title>
-  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./style.css?v=scan-list">
   <script src="../shared/business-auth.js" defer></script>
   <script src="../shared/business-config.js" defer></script>
-  <script src="./app.js" defer></script>
+  <script src="./app.js?v=scan-list" defer></script>
 </head>
 <body>
   <header><div class="shell header-row">
@@ -37,6 +37,8 @@
           <div class="section-row"><h2 id="scanner-title">QR連続読取</h2><button id="close-camera" type="button">完了</button></div>
           <video id="video" playsinline muted></video>
           <p id="scan-status" role="status" aria-live="polite"></p>
+          <h3 id="scan-list-title" class="scan-list-title">追加済み 0枚</h3>
+          <ul id="scan-list" class="scan-list" aria-labelledby="scan-list-title" tabindex="0" hidden></ul>
         </dialog>
         <p id="feedback" role="status" aria-live="polite"></p>
         <div class="section-row"><strong id="queue-total"></strong><button id="clear" type="button">一覧を空にする</button></div>

@@ -99,6 +99,18 @@ function renderQueue() {
   $('commit').textContent = `${queue.size}枚を一括${actionNames[mode]}`;
   $('commit').disabled = busy || !ready || invalid || !queue.size || (mode === 'inbound' && !$('cooler').value);
   $('clear').disabled = busy || !queue.size;
+  if ($('scanner').open) renderScanList(queue);
+}
+
+function renderScanList(queue) {
+  $('scan-list-title').textContent = `追加済み ${queue.size}枚`;
+  $('scan-list').hidden = !queue.size;
+  $('scan-list').replaceChildren(...[...queue].reverse().map(number => {
+    const item = document.createElement('li');
+    item.textContent = number;
+    return item;
+  }));
+  $('scan-list').scrollTop = 0;
 }
 
 function renderStock() {
@@ -186,6 +198,7 @@ async function openCamera() {
   const run = {};
   scanRun = run;
   $('scanner').showModal();
+  renderScanList(queues[mode]);
   notice('scan-status', 'カメラを起動中です。');
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });

@@ -33,5 +33,9 @@ footer { margin-block: 15px; }
 dialog { width: min(94%, 520px); max-height: 92dvh; border: 1px solid #aebdb5; border-radius: 8px; padding: 12px; }
 dialog::backdrop { background: #17271dcc; }
 video { width: 100%; aspect-ratio: 4 / 3; margin-top: 8px; background: #202824; object-fit: contain; }
+#scanner video { max-height: min(46dvh, 320px); }
+.scan-list-title { margin: 0; font-size: .95rem; }
+.scan-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 4px 8px; max-height: min(22dvh, 144px); overflow-y: auto; margin: 6px 0 0; padding: 0; list-style: none; }
+.scan-list li { min-width: 0; overflow-wrap: anywhere; padding: 4px 6px; background: #e6eee9; font-variant-numeric: tabular-nums; }
 .standard-totals { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-block: 10px; }
 .sr-only { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
