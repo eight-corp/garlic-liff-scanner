@@ -10,6 +10,8 @@
 
 ## Supabaseの設定
 
+カード上部のQRコードから仕入価格の確認画面を開けます。閲覧には有効な共通ログインとにんにく仕入管理の閲覧権限が必要です。カードの価格表示をOFFにしてもQRコードは印刷されます。価格確認を有効にするには、既存の仕入管理スキーマに `../supabase/garlic-purchase-card-price.sql` を適用します。
+
 共通ユーザー管理を導入済みのプロジェクトで `schema.sql`、続けて `../supabase/share-garlic-producer-master.sql`、`../supabase/disable-producer-excel-import.sql`、`../supabase/garlic-purchase-login-handlers.sql`、`../supabase/garlic-purchase-grade-order.sql`、`../supabase/garlic-purchase-return-containers.sql`、`../supabase/garlic-purchase-multiple-marks.sql`、`../supabase/garlic-purchase-fixed-company.sql`、`../supabase/garlic-purchase-shared-vendors.sql`、`../supabase/garlic-purchase-receipt-print-details.sql`、`../supabase/garlic-purchase-edit-harvest-year.sql` を順番に実行します。初回は有効な全体管理者にアプリ管理者権限が付きます。他のユーザーには、全体管理者が「ユーザー管理」で個別に権限を割り当てます。APIの各操作で共通セッションとアプリ権限を確認し、実データは非公開スキーマに保存します。
 
 ## 共通の生産者マスタ

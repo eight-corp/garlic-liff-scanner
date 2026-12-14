@@ -491,7 +491,7 @@ function renderReceiptPreview() {
     ? supplierNumber(supplier, draft.harvest_year, draft.receipt_date) : '';
   const preview = $('receipt-preview-card');
   preview.innerHTML = labelCard({
-    ...draft, management_no: code,
+    ...draft, id: editingReceipt?.id, management_no: code,
     supplier_name: editingReceipt?.supplier_kind === draft.supplier_kind && editingReceipt.supplier_code === draft.supplier_code
       ? editingReceipt.supplier_name : supplier?.name,
     handler: draft.handler_worker_id ? handler?.workerName : editingReceipt?.handler
@@ -584,6 +584,35 @@ function cardText(value, x, y, size, {width, anchor = 'middle', bold = false, pr
     '" text-anchor="' + anchor + '"' + baseline + style + fit + '>' + escapeHtml(text) + '</text>';
 }
 
+const priceQrCache = new Map();
+function cardPriceQr(id) {
+  if (!id || typeof window.qrcode !== 'function') return '';
+  if (!priceQrCache.has(id)) {
+    const url = new URL('../p.html', location.href);
+    url.hash = id;
+    const qr = window.qrcode(0, 'L');
+    qr.addData(url.href);
+    qr.make();
+    const size = qr.getModuleCount();
+    const quiet = 4;
+    const extent = size + 2 * quiet;
+    let path = '';
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size;) {
+        if (!qr.isDark(y, x)) { x++; continue; }
+        const start = x++;
+        while (x < size && qr.isDark(y, x)) x++;
+        path += 'M' + (start + quiet) + ' ' + (y + quiet) + 'h' + (x - start) + 'v1H' + (start + quiet) + 'z';
+      }
+    }
+    const scale = 28.4 / extent;
+    priceQrCache.set(id, '<g class="card-price-qr" transform="translate(61 -0.45) scale(' + scale +
+      ')" shape-rendering="crispEdges"><title>仕入価格の確認</title><rect width="' + extent +
+      '" height="' + extent + '" fill="#fff"/><path fill="#000" d="' + path + '"/></g>');
+  }
+  return priceQrCache.get(id);
+}
+
 function labelCard(r, index) {
   const position = index == null ? '' : ' style="' + cardPosition(index) + '"';
   const returnValue = receiptReturn(r);
@@ -610,7 +639,8 @@ function labelCard(r, index) {
   return '<article class="card-label"' + position + '>' +
     '<svg viewBox="-1 -1 183 179" role="img" aria-label="コンテナカード">' +
     '<g stroke="#000" fill="none">' + cardGrid(labels.length, row => rowTop(row).toFixed(2)) + '</g>' +
-    cardText(cardCompany, 3.12, 23.64, 15.48, {width: 87, anchor: 'start'}) +
+    cardText(cardCompany, 3.12, 23.64, 15.48, {width: 55, anchor: 'start'}) +
+    cardPriceQr(r.id) +
     cardText(managementNo(r), 137.40, cardBodyTop / 2, 24.12, {width: 80, bold: true, centered: true}) +
     headings +
     cardText(code, 75.69, cardBodyTop + rowHeight / 2, (code.length > 2 ? 19.08 : 26) * rowScale,
@@ -756,9 +786,11 @@ function renderPrintPage(continueDrag = false) {
 function updatePrintPreview() {
   syncPrintPages();
   const count = totalPrintCount();
-  $('print-button').disabled = count === 0 || count > printLimit;
+  const qrUnavailable = typeof window.qrcode !== 'function';
+  $('print-button').disabled = count === 0 || count > printLimit || qrUnavailable;
   $('print-count').textContent = count === 0 ? '「印刷に追加」または空き枠からカードを選びます。' : count > printLimit ?
     printLimitMessage + '枚数を減らしてください。' :
+    qrUnavailable ? 'QRコードを読み込めませんでした。画面を再読み込みしてください。' :
     count + '枚 / A4 ' + printPages.length + 'ページ';
   renderPrintPage();
 }

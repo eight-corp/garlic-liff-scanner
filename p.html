@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>仕入価格 | にんにく仕入管理</title>
+  <link rel="stylesheet" href="./garlic-purchase/styles.css?v=drag-between-print-pages">
+  <script src="./shared/business-auth.js?v=20260928-session-persistence" defer></script>
+  <script src="./shared/business-config.js" defer></script>
+  <script src="./garlic-purchase/price.js?v=20261214" defer></script>
+</head>
+<body>
+  <header class="site-header"><div class="shell">
+    <a href="./menu.html">‹ 業務メニュー</a>
+    <span id="price-user"></span>
+  </div></header>
+  <main class="shell">
+    <h1>仕入価格</h1>
+    <p id="status" role="status">ログインを確認しています。</p>
+    <p><a id="price-login" href="./menu.html" hidden>ログインして仕入価格を確認</a></p>
+    <section class="panel" aria-labelledby="price-supplier" id="price-result" hidden>
+      <h2 id="price-supplier"></h2>
+      <p id="price-receipt"></p>
+      <p><strong id="price-amount"></strong></p>
+    </section>
+  </main>
+</body>
+</html>

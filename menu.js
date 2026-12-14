@@ -6,6 +6,7 @@ const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&
 const appIds=['garlic_fridge','black_garlic','black_garlic_shipping','garlic_drying','frozen_ingredients','purchase_statements','rice_shipping','garlic_purchase'];
 const roleNames={admin:'管理者',operator:'作業者',viewer:'閲覧者'};
 const lastUserKey='business.lastUser.v1';
+const purchaseReceipt=new URLSearchParams(location.search).get('purchasePrice');
 let loginUsers=new Map();
 
 function setStatus(message,target='status'){$(target).textContent=message;}
@@ -26,6 +27,10 @@ async function showLogin(){
  await loadLoginUsers();
 }
 async function showMenu(session){
+ if(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(purchaseReceipt??'')){
+  location.replace('./p.html#'+purchaseReceipt);
+  return;
+ }
  $('loginPanel').hidden=true;$('menuPanel').hidden=false;
  $('signedIn').textContent=`${session.workerName}（ログイン中）`;
  let visible=0;
