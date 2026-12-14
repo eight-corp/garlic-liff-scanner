@@ -118,6 +118,25 @@ test('the migration preserves stock and supports levels four and five with the e
     assert.deepEqual((await as('unknown', detailPage)).rows, []);
     const plan = (await as('W002', 'explain (costs off) ' + detailPage)).rows;
     assert.match(plan.map(row => row['QUERY PLAN']).join('\n'), /InitPlan/);
+
+    await db.exec(sql('fridge-batch.sql'));
+    const snapshot = async actor => (await as(actor, 'select public.fridge_batch_inventory() as data')).rows[0].data;
+    const batch = (actor, action, numbers, cooler = null) => as(actor,
+      'select public.fridge_batch_record($1, $2, $3, $4)', [actor, action, numbers, cooler]);
+    assert.equal((await snapshot('W002')).pallets.find(p => p.number === 'P1').cooler, 'COLD-A');
+    await assert.rejects(snapshot('unknown'), { code: '42501' });
+    await assert.rejects(batch('unknown', 'outbound', ['P1']), { code: '42501' });
+    await assert.rejects(batch('W002', 'outbound', ['P1', 'P4']), /出庫できません/);
+    assert.equal((await read('placements')).rows.length, 3);
+    await assert.rejects(batch('W002', 'inbound', ['P4', 'P4'], 'COLD-B'), /重複/);
+    await batch('W002', 'outbound', ['P3', 'P2', 'P1']);
+    assert.equal((await read('placements')).rows.length, 0);
+    await batch('W002', 'inbound', ['P4', 'P5'], 'COLD-B');
+    assert.equal((await read('placements')).rows.length, 0);
+    assert.deepEqual((await snapshot('W002')).pallets.filter(p => p.status === '保管中').map(p => [p.number, p.cooler]),
+      [['P4', 'COLD-B'], ['P5', 'COLD-B']]);
+    await batch('W002', 'outbound', ['P4', 'P5']);
+    assert.equal((await snapshot('W002')).pallets.filter(p => p.status === '保管中').length, 0);
   } finally {
     await db.close();
   }

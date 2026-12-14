@@ -1,0 +1,322 @@
+'use strict';
+
+const appId = 'garlic_fridge';
+const $ = id => document.getElementById(id);
+const auth = window.BusinessAuth;
+const kg = new Intl.NumberFormat('ja-JP', { maximumFractionDigits: 2 });
+const inboundStatuses = ['未配置', '出庫済', '仮移動中'];
+const actionNames = { inbound: '入庫', outbound: '出庫' };
+const queues = { inbound: new Set(), outbound: new Set() };
+let mode = 'inventory';
+let busy = false;
+let ready = false;
+let session;
+let canWrite;
+let pallets = new Map();
+let coolers = new Map();
+let scanRun = null;
+let decoder;
+
+function palletNumber(value) {
+  const text = String(value || '').trim();
+  if (/^\d{4}-\d{4,}$/.test(text)) return text;
+  try {
+    const url = new URL(text);
+    if (!['http:', 'https:'].includes(url.protocol)) return '';
+    const nested = new URLSearchParams(url.searchParams.get('liff.state') || '');
+    for (const params of [url.searchParams, nested]) {
+      for (const key of ['pallet', 'palletNo', 'p', 'qr']) {
+        const number = params.get(key);
+        if (/^\d{4}-\d{4,}$/.test(number || '')) return number;
+      }
+    }
+  } catch { /* An incomplete number is not a URL. */ }
+  return '';
+}
+
+function notice(id, text, error = false) {
+  $(id).textContent = text;
+  $(id).classList.toggle('error', error);
+}
+
+function options(select, entries) {
+  const previous = select.value;
+  select.replaceChildren(...entries.map(([id, name]) => new Option(name, id)));
+  if (entries.some(([id]) => id === previous)) select.value = previous;
+}
+
+async function fetchInventory() {
+  const data = await auth.rpc('fridge_batch_inventory');
+  pallets = new Map(data.pallets.map(pallet => [pallet.number, pallet]));
+  coolers = new Map(data.coolers.map(cooler => [cooler.id, cooler]));
+  const locations = [...coolers.values()];
+  options($('cooler'), [['', '選択してください'], ...locations.filter(c => c.active).map(c => [c.id, c.name])]);
+  options($('filter'), [['', 'すべての冷蔵庫'], ...locations.map(c => [c.id, c.name])]);
+  ready = true;
+}
+
+function coolerName(id) { return coolers.get(id)?.name || id || '未設定'; }
+function weight(pallet) { return Number(pallet?.weight || 0); }
+function detailText(pallet) {
+  return pallet.details.map(detail => `${detail.standard} ${kg.format(detail.weight)} kg`).join(' / ') || '明細なし';
+}
+
+function eligibility(pallet) {
+  if (!pallet) return '未登録';
+  const allowed = mode === 'inbound' ? inboundStatuses.includes(pallet.status) : pallet.status === '保管中';
+  return allowed ? '' : `${pallet.status}のため${actionNames[mode]}できません`;
+}
+
+function tableRow(values) {
+  const row = document.createElement('tr');
+  for (const value of values) row.insertCell().textContent = value;
+  return row;
+}
+
+function renderQueue() {
+  const queue = queues[mode];
+  if (!queue) return;
+  let total = 0;
+  let invalid = false;
+  $('queue').replaceChildren(...[...queue].map(number => {
+    const pallet = pallets.get(number);
+    const problem = eligibility(pallet);
+    invalid ||= Boolean(problem);
+    total += weight(pallet);
+    const status = problem || [pallet.status, pallet.cooler && coolerName(pallet.cooler)].filter(Boolean).join(' / ');
+    const row = tableRow([number, status, pallet ? detailText(pallet) : '', `${kg.format(weight(pallet))} kg`]);
+    row.classList.toggle('error', Boolean(problem));
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = '除外';
+    remove.setAttribute('aria-label', `${number} を除外`);
+    remove.disabled = busy;
+    remove.onclick = () => { queue.delete(number); renderQueue(); };
+    row.insertCell().append(remove);
+    return row;
+  }));
+  $('queue-total').textContent = `${queue.size}枚 / ${kg.format(total)} kg`;
+  $('commit').textContent = `${queue.size}枚を一括${actionNames[mode]}`;
+  $('commit').disabled = busy || !ready || invalid || !queue.size || (mode === 'inbound' && !$('cooler').value);
+  $('clear').disabled = busy || !queue.size;
+}
+
+function renderStock() {
+  const filter = $('filter').value;
+  const rows = [...pallets.values()].filter(p => p.status === '保管中' && (!filter || p.cooler === filter));
+  const standards = new Map();
+  let total = 0;
+  for (const pallet of rows) {
+    total += weight(pallet);
+    for (const detail of pallet.details) standards.set(detail.standard, (standards.get(detail.standard) || 0) + Number(detail.weight));
+  }
+  $('stock-total').textContent = `${rows.length}枚 / ${kg.format(total)} kg`;
+  $('stock').replaceChildren(...rows.map(p => tableRow([p.number, coolerName(p.cooler), detailText(p), `${kg.format(weight(p))} kg`])));
+  $('standard-totals').replaceChildren(...[...standards].sort(([a], [b]) => a.localeCompare(b, 'ja')).map(([standard, amount]) => {
+    const item = document.createElement('span');
+    item.textContent = `${standard} ${kg.format(amount)} kg`;
+    return item;
+  }));
+}
+
+function render() {
+  for (const button of document.querySelectorAll('[data-mode]')) {
+    button.hidden = !canWrite && button.dataset.mode !== 'inventory';
+    button.disabled = busy;
+    button.setAttribute('aria-pressed', button.dataset.mode === mode);
+  }
+  $('operations').hidden = mode === 'inventory';
+  $('inventory').hidden = mode !== 'inventory';
+  $('destination').hidden = mode !== 'inbound';
+  for (const id of ['camera', 'number', 'cooler', 'reload']) $(id).disabled = busy;
+  $('known-pallets').replaceChildren(...[...pallets.values()].filter(p => queues[mode] && !eligibility(p)).map(p => new Option(p.number)));
+  if (mode === 'inventory') renderStock();
+  else renderQueue();
+}
+
+function addPallet(value, messageId) {
+  const number = palletNumber(value);
+  const queue = queues[mode];
+  const problem = number ? eligibility(pallets.get(number)) : 'パレット番号を読み取れません。';
+  if (problem) {
+    notice(messageId, number ? `${number} / ${problem}` : problem, true);
+    return false;
+  }
+  if (queue.has(number)) {
+    notice(messageId, `${number} は追加済みです（${queue.size}枚）。`);
+    return true;
+  }
+  if (queue.size >= 100) {
+    notice(messageId, '一括処理は100枚までです。', true);
+    return false;
+  }
+  queue.add(number);
+  renderQueue();
+  notice(messageId, `${number} を追加しました（${queue.size}枚）。`);
+  if (messageId === 'scan-status') navigator.vibrate?.(40);
+  return true;
+}
+
+function loadDecoder() {
+  if (!decoder) decoder = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';
+    script.onload = () => window.jsQR ? resolve(window.jsQR) : reject(new Error('QR読み取りを開始できません。'));
+    script.onerror = () => { script.remove(); reject(new Error('QR読み取り機能を読み込めません。')); };
+    document.head.append(script);
+  }).catch(error => { decoder = null; throw error; });
+  return decoder;
+}
+
+function stopCamera() {
+  const previous = scanRun;
+  scanRun = null;
+  if (previous) {
+    cancelAnimationFrame(previous.frame);
+    previous.stream?.getTracks().forEach(track => track.stop());
+  }
+  $('video').srcObject = null;
+}
+
+async function openCamera() {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    notice('feedback', 'カメラを利用できません。パレット番号を入力してください。', true);
+    return;
+  }
+  const run = {};
+  scanRun = run;
+  $('scanner').showModal();
+  notice('scan-status', 'カメラを起動中です。');
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+    if (scanRun !== run) { stream.getTracks().forEach(track => track.stop()); return; }
+    run.stream = stream;
+    const decode = await loadDecoder();
+    if (scanRun !== run) return;
+    const video = $('video');
+    video.srcObject = stream;
+    await video.play();
+    if (scanRun !== run) return;
+    notice('scan-status', 'パレットのQRコードを映してください。');
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    let lastTime = 0;
+    let lastCode = '';
+    function scan(time) {
+      if (scanRun !== run) return;
+      if (video.readyState >= 2 && time - lastTime >= 150) {
+        lastTime = time;
+        canvas.width = Math.min(video.videoWidth, 960);
+        canvas.height = Math.round(video.videoHeight * canvas.width / video.videoWidth);
+        context.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const frame = context.getImageData(0, 0, canvas.width, canvas.height);
+        const code = decode(frame.data, frame.width, frame.height, { inversionAttempts: 'attemptBoth' })?.data || '';
+        if (code && code !== lastCode) addPallet(code, 'scan-status');
+        lastCode = code;
+      }
+      run.frame = requestAnimationFrame(scan);
+    }
+    run.frame = requestAnimationFrame(scan);
+  } catch (error) {
+    if (scanRun !== run) return;
+    stopCamera();
+    notice('scan-status', error.name === 'NotAllowedError' ? 'カメラが許可されていません。完了を押して番号を入力できます。' : 'カメラまたはQR読み取りを開始できません。完了を押して番号を入力できます。', true);
+  }
+}
+
+async function record() {
+  if (busy || $('commit').disabled) return;
+  const action = mode;
+  const queue = queues[action];
+  const numbers = [...queue];
+  const destination = action === 'inbound' ? $('cooler').value : null;
+  busy = true;
+  render();
+  notice('feedback', `一括${actionNames[action]}を処理中です。`);
+  let saved = false;
+  try {
+    await auth.rpc('fridge_batch_record', { p_worker_id: session.workerId, p_action: action, p_pallet_nos: numbers, p_cooler_id: destination });
+    saved = true;
+    queue.clear();
+    notice('feedback', `${numbers.length}枚を${actionNames[action]}しました。`);
+  } catch (error) {
+    notice('feedback', `処理結果を確認してください。${error.message}`, true);
+  }
+  try {
+    await fetchInventory();
+  } catch {
+    ready = false;
+    $('retry').hidden = false;
+    notice('feedback', `${saved ? '登録済みです。' : '処理結果の確認が必要です。'}在庫を再読み込みしてください。`, true);
+  } finally {
+    busy = false;
+    render();
+  }
+}
+
+async function refresh(messageId) {
+  if (busy) return;
+  busy = true;
+  render();
+  notice(messageId, '在庫を読み込み中です。');
+  try { await fetchInventory(); notice(messageId, '在庫を更新しました。'); $('retry').hidden = true; }
+  catch (error) { notice(messageId, error.message, true); }
+  finally { busy = false; render(); }
+}
+
+for (const button of document.querySelectorAll('[data-mode]')) button.onclick = () => {
+  if (busy) return;
+  mode = button.dataset.mode;
+  notice('feedback', '');
+  render();
+};
+$('manual').onsubmit = event => {
+  event.preventDefault();
+  if (!busy && addPallet($('number').value, 'feedback')) $('number').value = '';
+};
+$('clear').onclick = () => { queues[mode].clear(); notice('feedback', ''); renderQueue(); };
+$('cooler').onchange = renderQueue;
+$('filter').onchange = renderStock;
+$('reload').onclick = () => refresh('inventory-feedback');
+$('camera').onclick = openCamera;
+$('close-camera').onclick = () => $('scanner').close();
+$('scanner').addEventListener('close', stopCamera);
+document.addEventListener('visibilitychange', () => { if (document.hidden && $('scanner').open) $('scanner').close(); });
+window.addEventListener('pagehide', stopCamera);
+$('commit').onclick = () => {
+  $('confirm-text').textContent = `${mode === 'inbound' ? `${coolerName($('cooler').value)}へ ` : ''}${$('queue-total').textContent} を${actionNames[mode]}します。`;
+  $('confirm').returnValue = '';
+  $('confirm').showModal();
+};
+$('confirm').addEventListener('close', () => { if ($('confirm').returnValue === 'commit') record(); });
+$('retry').onclick = () => $('workspace').hidden ? location.reload() : refresh(mode === 'inventory' ? 'inventory-feedback' : 'feedback');
+
+async function init() {
+  auth.init(window.BusinessConfig.url, window.BusinessConfig.key);
+  try {
+    session = await auth.session();
+    if (!auth.allows(session, appId)) {
+      notice('startup', session ? '冷蔵庫管理の閲覧権限がありません。' : '冷蔵庫管理を利用するにはログインしてください。');
+      $('login').hidden = false;
+      $('retry').hidden = false;
+      return;
+    }
+    canWrite = auth.allows(session, appId, 'operator');
+    $('worker').textContent = session.workerName || session.workerId;
+    await fetchInventory();
+    mode = canWrite ? 'inbound' : 'inventory';
+    $('workspace').hidden = false;
+    $('startup').hidden = true;
+    const initial = palletNumber(location.href);
+    if (initial && canWrite) {
+      if (pallets.get(initial)?.status === '保管中') mode = 'outbound';
+      addPallet(initial, 'feedback');
+    }
+    render();
+  } catch (error) {
+    notice('startup', `在庫を読み込めませんでした。${error.message}`, true);
+    $('retry').hidden = false;
+  }
+}
+
+init();

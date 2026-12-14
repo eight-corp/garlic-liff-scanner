@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>にんにく冷蔵庫 一括入出庫</title>
+  <link rel="stylesheet" href="./style.css">
+  <script src="../shared/business-auth.js" defer></script>
+  <script src="../shared/business-config.js" defer></script>
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <header><div class="shell header-row">
+    <h1>にんにく冷蔵庫 一括入出庫</h1><span id="worker"></span>
+    <a href="../menu.html">業務メニュー</a>
+  </div></header>
+  <main class="shell">
+    <p id="startup" role="status">在庫を読み込み中です。</p>
+    <p id="login" hidden><a href="../menu.html">業務メニューでログイン</a></p>
+    <button id="retry" type="button" hidden>再読み込み</button>
+    <div id="workspace" hidden>
+      <nav class="tabs" aria-label="操作">
+        <button type="button" data-mode="inbound">入庫</button>
+        <button type="button" data-mode="outbound">出庫</button>
+        <button type="button" data-mode="inventory">在庫</button>
+      </nav>
+      <section id="operations" aria-label="一括入出庫">
+        <label id="destination">入庫先<select id="cooler"></select></label>
+        <div class="scan-actions"><button type="button" id="camera">QR連続読取</button>
+          <form id="manual"><label for="number" class="sr-only">パレット番号</label>
+            <input id="number" placeholder="パレット番号" autocomplete="off" autocapitalize="off" list="known-pallets" required>
+            <datalist id="known-pallets"></datalist><button type="submit">追加</button>
+          </form>
+        </div>
+        <dialog id="scanner" aria-labelledby="scanner-title">
+          <div class="section-row"><h2 id="scanner-title">QR連続読取</h2><button id="close-camera" type="button">完了</button></div>
+          <video id="video" playsinline muted></video>
+          <p id="scan-status" role="status" aria-live="polite"></p>
+        </dialog>
+        <p id="feedback" role="status" aria-live="polite"></p>
+        <div class="section-row"><strong id="queue-total"></strong><button id="clear" type="button">一覧を空にする</button></div>
+        <div class="scroll"><table><thead><tr><th>パレット番号</th><th>現在の状態・冷蔵庫</th><th>規格別重量</th><th>重量</th><th>操作</th></tr></thead><tbody id="queue"></tbody></table></div>
+        <div class="commit"><button type="button" id="commit"></button></div>
+        <dialog id="confirm"><h2 id="confirm-title">一括処理の確認</h2><p id="confirm-text"></p>
+          <form method="dialog" class="section-row"><button value="cancel" autofocus>キャンセル</button><button value="commit" class="primary">確定</button></form>
+        </dialog>
+      </section>
+      <section id="inventory" aria-label="在庫" hidden>
+        <div class="section-row"><label>冷蔵庫<select id="filter"></select></label><button type="button" id="reload">在庫を更新</button></div>
+        <p id="inventory-feedback" role="status"></p>
+        <h2 id="stock-total"></h2>
+        <div id="standard-totals" class="standard-totals"></div>
+        <div class="scroll"><table><thead><tr><th>パレット番号</th><th>冷蔵庫</th><th>規格別重量</th><th>重量</th></tr></thead><tbody id="stock"></tbody></table></div>
+      </section>
+      <footer><a href="../">現行版（パレット登録・QR印刷）</a></footer>
+    </div>
+  </main>
+</body>
+</html>
