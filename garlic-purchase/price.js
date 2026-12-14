@@ -2,13 +2,21 @@
 
 const auth = window.BusinessAuth;
 auth.init(window.BusinessConfig.url, window.BusinessConfig.key);
-const receiptId = location.hash.slice(1);
+const receiptId = decodeReceiptId(location.hash.slice(1));
 const status = document.getElementById('status');
 const login = document.getElementById('price-login');
 const result = document.getElementById('price-result');
 const amount = document.getElementById('price-amount');
 const user = document.getElementById('price-user');
 let request = 0;
+
+function decodeReceiptId(reference) {
+  if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(reference)) return reference;
+  if (!/^[A-Za-z0-9_-]{21}[AQgw]$/.test(reference)) return '';
+  const bytes = atob(reference.replaceAll('-', '+').replaceAll('_', '/') + '==');
+  const hex = Array.from(bytes, byte => byte.charCodeAt(0).toString(16).padStart(2, '0')).join('');
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+}
 
 function clearPrice() {
   request++;
@@ -21,7 +29,7 @@ async function loadPrice() {
   clearPrice();
   const current = request;
   login.hidden = true;
-  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(receiptId)) {
+  if (!receiptId) {
     status.textContent = 'カードのQRコードを読み取り直してください。';
     return;
   }

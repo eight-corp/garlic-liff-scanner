@@ -589,7 +589,8 @@ function cardPriceQr(id) {
   if (!id || typeof window.qrcode !== 'function') return '';
   if (!priceQrCache.has(id)) {
     const url = new URL('../p.html', location.href);
-    url.hash = id;
+    const bytes = id.replaceAll('-', '').match(/../g).map(pair => parseInt(pair, 16));
+    url.hash = btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
     const qr = window.qrcode(0, 'L');
     qr.addData(url.href);
     qr.make();
@@ -606,7 +607,7 @@ function cardPriceQr(id) {
       }
     }
     const scale = 28.4 / extent;
-    priceQrCache.set(id, '<g class="card-price-qr" transform="translate(61 -0.45) scale(' + scale +
+    priceQrCache.set(id, '<g class="card-price-qr" transform="translate(61 -0.85) scale(' + scale +
       ')" shape-rendering="crispEdges"><title>仕入価格の確認</title><rect width="' + extent +
       '" height="' + extent + '" fill="#fff"/><path fill="#000" d="' + path + '"/></g>');
   }
