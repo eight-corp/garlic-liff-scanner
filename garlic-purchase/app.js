@@ -491,11 +491,11 @@ function renderReceiptPreview() {
     ? supplierNumber(supplier, draft.harvest_year, draft.receipt_date) : '';
   const preview = $('receipt-preview-card');
   preview.innerHTML = labelCard({
-    ...draft, id: editingReceipt?.id, management_no: code,
+    ...draft, management_no: code,
     supplier_name: editingReceipt?.supplier_kind === draft.supplier_kind && editingReceipt.supplier_code === draft.supplier_code
       ? editingReceipt.supplier_name : supplier?.name,
     handler: draft.handler_worker_id ? handler?.workerName : editingReceipt?.handler
-  });
+  }, undefined, editingReceipt ?? null);
   fitCardText(preview);
 }
 
@@ -585,14 +585,21 @@ function cardText(value, x, y, size, {width, anchor = 'middle', bold = false, pr
 }
 
 const priceQrCache = new Map();
-function cardPriceQr(id) {
-  if (!id || typeof window.qrcode !== 'function') return '';
-  if (!priceQrCache.has(id)) {
-    const url = new URL('../p.html', location.href);
-    const bytes = id.replaceAll('-', '').match(/../g).map(pair => parseInt(pair, 16));
-    url.hash = btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+function cardPriceQr(receipt) {
+  if (!receipt?.id || !receipt.entry_no || typeof window.qrcode !== 'function') return '';
+  const reference = String(receipt.harvest_year - 2019).padStart(2, '0') + receipt.entry_no;
+  if (!priceQrCache.has(reference)) {
+    const url = new URL('../p/', location.href);
     const qr = window.qrcode(0, 'L');
-    qr.addData(url.href);
+    const host = url.host.toUpperCase();
+    if (/^[A-Z0-9.:-]+$/.test(host)) {
+      qr.addData(url.protocol + '//');
+      qr.addData(host + '/', 'Alphanumeric');
+      qr.addData(url.pathname.slice(1) + '#');
+    } else {
+      qr.addData(url.href + '#');
+    }
+    qr.addData(reference, 'Numeric');
     qr.make();
     const size = qr.getModuleCount();
     const quiet = 4;
@@ -607,14 +614,14 @@ function cardPriceQr(id) {
       }
     }
     const scale = 28.4 / extent;
-    priceQrCache.set(id, '<g class="card-price-qr" transform="translate(61 -0.85) scale(' + scale +
+    priceQrCache.set(reference, '<g class="card-price-qr" transform="translate(61 -0.85) scale(' + scale +
       ')" shape-rendering="crispEdges"><title>仕入価格の確認</title><rect width="' + extent +
       '" height="' + extent + '" fill="#fff"/><path fill="#000" d="' + path + '"/></g>');
   }
-  return priceQrCache.get(id);
+  return priceQrCache.get(reference);
 }
 
-function labelCard(r, index) {
+function labelCard(r, index, priceReceipt = r) {
   const position = index == null ? '' : ' style="' + cardPosition(index) + '"';
   const returnValue = receiptReturn(r);
   const labels = ['仕入先', '仕入日', '規格', '糖度', ...(showPrice ? ['仕入価格'] : []), ...(returnValue ? ['返却'] : [])];
@@ -641,7 +648,7 @@ function labelCard(r, index) {
     '<svg viewBox="-1 -1 183 179" role="img" aria-label="コンテナカード">' +
     '<g stroke="#000" fill="none">' + cardGrid(labels.length, row => rowTop(row).toFixed(2)) + '</g>' +
     cardText(cardCompany, 3.12, 23.64, 15.48, {width: 55, anchor: 'start'}) +
-    cardPriceQr(r.id) +
+    cardPriceQr(priceReceipt) +
     cardText(managementNo(r), 137.40, cardBodyTop / 2, 24.12, {width: 80, bold: true, centered: true}) +
     headings +
     cardText(code, 75.69, cardBodyTop + rowHeight / 2, (code.length > 2 ? 19.08 : 26) * rowScale,

@@ -27,7 +27,7 @@ async function showLogin(){
  await loadLoginUsers();
 }
 async function showMenu(session){
- if(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(purchaseReceipt??'')){
+ if(/^(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|\d{2}[1-9]\d{0,9})$/i.test(purchaseReceipt??'')){
   location.replace('./p.html#'+purchaseReceipt);
   return;
  }

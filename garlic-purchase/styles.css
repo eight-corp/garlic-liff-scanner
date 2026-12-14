@@ -32,6 +32,16 @@ button:disabled { opacity: .52; cursor: default; }
 label { display: grid; align-content: start; gap: 4px; font-size: .91rem; font-weight: 600; }
 label input, label select, label textarea { min-width: 0; width: 100%; font-weight: 400; }
 .panel { border: 1px solid var(--border); border-radius: 14px; padding: 20px; background: white; }
+#price-result { max-width: 520px; padding: 6px 16px; }
+.price-card-fields { margin: 0; }
+.price-card-fields > div {
+  display: grid; grid-template-columns: 6em minmax(0, 1fr); gap: 8px;
+  padding: 9px 0; align-items: baseline; border-bottom: 1px solid var(--border);
+}
+.price-card-fields > div:last-child { border-bottom: 0; }
+.price-card-fields dt { color: #536a5c; }
+.price-card-fields dd { margin: 0; overflow-wrap: anywhere; }
+.price-card-amount dd { font-size: 1.3rem; font-weight: 700; }
 .receipt-workspace { display: grid; gap: 20px; align-items: start; }
 .receipt-workspace > .panel { min-width: 0; max-height: calc(100dvh - 32px); overflow: auto; }
 .receipt-list th, .receipt-list td { padding-inline: clamp(6px, .6vw, 12px); }

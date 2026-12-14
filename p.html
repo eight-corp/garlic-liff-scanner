@@ -6,10 +6,10 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
   <title>仕入価格 | にんにく仕入管理</title>
-  <link rel="stylesheet" href="./garlic-purchase/styles.css?v=drag-between-print-pages">
+  <link rel="stylesheet" href="./garlic-purchase/styles.css?v=qr-card-details">
   <script src="./shared/business-auth.js?v=20260928-session-persistence" defer></script>
   <script src="./shared/business-config.js" defer></script>
-  <script src="./garlic-purchase/price.js?v=compact-card-price-qr" defer></script>
+  <script src="./garlic-purchase/price.js?v=qr-card-number-details" defer></script>
 </head>
 <body>
   <header class="site-header"><div class="shell">
@@ -20,10 +20,20 @@
     <h1>仕入価格</h1>
     <p id="status" role="status">ログインを確認しています。</p>
     <p><a id="price-login" href="./menu.html" hidden>ログインして仕入価格を確認</a></p>
-    <section class="panel" aria-labelledby="price-supplier" id="price-result" hidden>
-      <h2 id="price-supplier"></h2>
-      <p id="price-receipt"></p>
-      <p><strong id="price-amount"></strong></p>
+    <section class="panel" aria-label="カード情報と仕入価格" id="price-result" hidden>
+      <dl class="price-card-fields">
+        <div><dt>会社名</dt><dd>エイト</dd></div>
+        <div><dt>仕入先番号</dt><dd id="price-management-no"></dd></div>
+        <div><dt>仕入先</dt><dd id="price-supplier"></dd></div>
+        <div><dt id="price-supplier-code-label">生産者番号</dt><dd id="price-supplier-code"></dd></div>
+        <div><dt>仕入日</dt><dd id="price-receipt-date"></dd></div>
+        <div><dt>規格</dt><dd id="price-grade"></dd></div>
+        <div><dt>糖度</dt><dd id="price-brix"></dd></div>
+        <div><dt>○印</dt><dd id="price-marks"></dd></div>
+        <div class="price-card-amount"><dt>仕入価格</dt><dd id="price-amount"></dd></div>
+        <div id="price-return-row" hidden><dt>返却</dt><dd id="price-return"></dd></div>
+        <div><dt>担当</dt><dd id="price-handler"></dd></div>
+      </dl>
     </section>
   </main>
 </body>
