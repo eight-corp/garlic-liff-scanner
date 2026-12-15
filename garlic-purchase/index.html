@@ -14,7 +14,7 @@
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"
     integrity="sha384-lQXOAyZwHXE55JFyrOMB7nY2Wv+m5ZWNtJcHrd1rceRQXAYNLak8ukN5TjBTcIwz"
     crossorigin="anonymous" defer></script>
-  <script src="app.js?v=table-column-filters" defer></script>
+  <script src="app.js?v=purchase-label-terminology" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -33,7 +33,7 @@
   <p id="status" role="status" aria-live="polite">ログインを確認しています。</p>
   <div id="workspace" hidden>
     <nav aria-label="仕入管理メニュー">
-      <button type="button" data-view="receipts" aria-pressed="true">仕入一覧・カード印刷</button>
+      <button type="button" data-view="receipts" aria-pressed="true">仕入一覧・ラベル印刷</button>
       <button type="button" data-view="suppliers" aria-pressed="false">生産者一覧</button>
       <button type="button" data-view="masters" aria-pressed="false">規格一覧</button>
     </nav>
@@ -41,8 +41,8 @@
       <section class="panel receipt-list" aria-label="仕入一覧" tabindex="0">
         <div class="bar">
           <label>産年<select id="year"></select></label>
-          <button id="receipt-create" class="primary" type="button" hidden>＋ カードを登録</button>
-          <a class="print-jump" href="#labels">カード印刷へ ↓</a>
+          <button id="receipt-create" class="primary" type="button" hidden>＋ ラベルを登録</button>
+          <a class="print-jump" href="#labels">ラベル印刷へ ↓</a>
         </div>
         <div class="table-summary">
           <p class="result" id="receipt-count"></p>
@@ -72,7 +72,7 @@
       </section>
       <section id="labels" class="panel receipt-print" aria-labelledby="print-title" tabindex="0">
         <div class="bar print-toolbar">
-          <h2 id="print-title">カード印刷</h2>
+          <h2 id="print-title">ラベル印刷</h2>
           <button id="print-button" class="primary" type="button" disabled>印刷 / PDF保存</button>
         </div>
         <div id="label-queue" class="table-wrap" hidden>
@@ -176,7 +176,7 @@
 
 <dialog id="receipt-dialog">
   <form id="receipt-form">
-    <h2 id="receipt-title">カードを登録</h2>
+    <h2 id="receipt-title">ラベルを登録</h2>
     <div class="form-grid">
       <label>産年（令和）<input name="harvest_year" type="number" min="1" max="99" step="1" placeholder="例 8" required></label>
       <label>仕入日<input name="receipt_date" type="date" min="2019-05-01" max="2117-12-31" required></label>
@@ -211,7 +211,7 @@
       </fieldset>
     </div>
     <section class="receipt-preview" aria-labelledby="receipt-preview-title">
-      <h3 id="receipt-preview-title">カード印刷イメージ</h3>
+      <h3 id="receipt-preview-title">ラベル印刷イメージ</h3>
       <div id="receipt-preview-card"></div>
     </section>
     <p class="form-status" role="status"></p>

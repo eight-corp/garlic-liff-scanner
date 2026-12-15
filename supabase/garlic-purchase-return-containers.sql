@@ -27,7 +27,7 @@ begin
   select * into existing from receipts where id = item.id for update;
   if found then
     if existing.harvest_year <> target_year then
-      raise exception '登録済みカードの産年は変更できません。';
+      raise exception '登録済みラベルの産年は変更できません。';
     end if;
     if p_version is null and existing.updated_by = actor_id then
       return to_jsonb(existing);

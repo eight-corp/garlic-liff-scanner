@@ -61,7 +61,7 @@ async function loadPrice() {
   const current = request;
   login.hidden = true;
   if (!receiptId && !validNumber) {
-    status.textContent = 'カードのQRコードを読み取り直してください。';
+    status.textContent = 'ラベルのQRコードを読み取り直してください。';
     return;
   }
   status.textContent = 'ログインを確認しています。';
@@ -83,7 +83,7 @@ async function loadPrice() {
       : await auth.rpc('garlic_purchase_card_price_by_number', {p_year: harvestYear, p_no: entryNo});
     if (current !== request) return;
     if (!receipt) {
-      status.textContent = 'このカードに対応する有効な仕入明細が見つかりません。';
+      status.textContent = 'このラベルに対応する有効な仕入明細が見つかりません。';
       return;
     }
     showCardDetails(receipt);

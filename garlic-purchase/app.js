@@ -284,7 +284,7 @@ function renderReceipts() {
       '</td><td class="receipt-card-count">' + number(r.required_cards ?? 1) + '</td>' + price + '<td>' + number(r.brix) +
       '</td><td class="receipt-return">' + escapeHtml(receiptReturn(r)) + '</td><td>' + escapeHtml(r.handler) +
       '</td><td><div class="receipt-actions">' + print + toggle + '</div></td></tr>';
-  }).join('') || '<tr><td colspan="' + (showPrice ? 11 : 10) + '">該当するカードがありません。</td></tr>';
+  }).join('') || '<tr><td colspan="' + (showPrice ? 11 : 10) + '">該当するラベルがありません。</td></tr>';
 }
 
 function matchesSupplier(supplier, query) {
@@ -544,7 +544,7 @@ function openReceipt(receipt) {
   const marks = receiptMarks(receipt);
   for (const option of form.querySelectorAll('[name="marks"]')) option.checked = marks.includes(option.value);
   form.querySelector('.form-status').textContent = '';
-  $('receipt-title').textContent = receipt ? 'No. ' + receipt.entry_no : 'カードを登録';
+  $('receipt-title').textContent = receipt ? 'No. ' + receipt.entry_no : 'ラベルを登録';
   for (const field of ['price_low', 'price_high', 'brix', 'return_containers']) {
     form.elements[field].value = receipt?.[field] ?? '';
   }
@@ -668,7 +668,7 @@ saveForm($('receipt-form'), async () => {
     renderReceipts();
     return [result.harvest_year, yearLabel(result.harvest_year) + '産の No. ' + result.entry_no + ' に変更しました。'];
   }
-  return [result.harvest_year, 'カード №' + result.entry_no + 'を保存しました。'];
+  return [result.harvest_year, 'ラベル №' + result.entry_no + 'を保存しました。'];
 });
 
 async function saveProducer(kind, code, name, active, previous) {
@@ -794,7 +794,7 @@ function labelCard(r, index, priceReceipt = r) {
   const code = r.supplier_code == null ? '' : supplierCode(r.supplier_kind, r.supplier_code);
 
   return '<article class="card-label"' + position + '>' +
-    '<svg viewBox="-1 -1 183 179" role="img" aria-label="コンテナカード">' +
+    '<svg viewBox="-1 -1 183 179" role="img" aria-label="コンテナラベル">' +
     '<g stroke="#000" fill="none">' + cardGrid(labels.length, row => rowTop(row).toFixed(2)) + '</g>' +
     cardText(cardCompany, 3.12, 23.64, 15.48, {width: 55, anchor: 'start'}) +
     cardPriceQr(priceReceipt) +
@@ -859,7 +859,7 @@ const printLimitMessage = '一度に印刷できる枚数は1,200枚です。';
 function confirmPrintRemoval(item, count) {
   const {receipt} = item;
   return window.confirm(yearLabel(receipt.harvest_year) + ' No. ' + receipt.entry_no + ' ' + receipt.supplier_name +
-    'のカードを印刷対象から' + count + '枚外しますか？');
+    'のラベルを印刷対象から' + count + '枚外しますか？');
 }
 
 let printPages = [];
@@ -933,7 +933,7 @@ function renderPrintPage(continueDrag = false) {
       '<button type="button" class="preview-card" aria-controls="card-copy-menu" aria-expanded="false" aria-label="' + escapeHtml(receipt.supplier_name) +
       ' №' + receipt.entry_no + 'のコピー"></button>' :
       '<button type="button" class="preview-empty" aria-controls="card-place-form" aria-expanded="false" aria-label="枠' +
-      (index + 1) + 'にカードを配置"' + (hasActiveReceipts ? '' : ' disabled') + '>＋</button>';
+      (index + 1) + 'にラベルを配置"' + (hasActiveReceipts ? '' : ' disabled') + '>＋</button>';
     return '<div class="preview-slot' + (receipt ? '' : ' is-empty') + '" style="' + cardPosition(index) +
       '" data-slot="' + index + '">' + card + '</div>';
   }));
@@ -947,7 +947,7 @@ function updatePrintPreview() {
   const count = totalPrintCount();
   const qrUnavailable = typeof window.qrcode !== 'function';
   $('print-button').disabled = count === 0 || count > printLimit || qrUnavailable;
-  $('print-count').textContent = count === 0 ? '「印刷に追加」または空き枠からカードを選びます。' : count > printLimit ?
+  $('print-count').textContent = count === 0 ? '「印刷に追加」または空き枠からラベルを選びます。' : count > printLimit ?
     printLimitMessage + '枚数を減らしてください。' :
     qrUnavailable ? 'QRコードを読み込めませんでした。画面を再読み込みしてください。' :
     count + '枚 / A4 ' + printPages.length + 'ページ';
