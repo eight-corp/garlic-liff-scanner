@@ -886,7 +886,7 @@ try {
       await master.locator('#client-product-results').getByRole('button',{name:/^黒にんにく /}).click();
       assert.equal(await master.locator('#client-product-list [data-client-product]:visible').count(),2);
       assert.equal(await master.getByRole('article',{name:'黒にんにく',exact:true}).getByText('写真なし',{exact:true}).count(),1);
-      await packingChoice.waitFor({state:'visible'});
+      assert.equal(await packingChoice.isVisible(),true);
       await rpc('admin','orders_save_master',{p_kind:'clients',p_id:emptyClient.id,p_revision:emptyClient.revision,
         p_data:{...emptyClient,product_ids:[s.product.id],product_packing:{[s.product.id]:{delivery_slip:'別の取引先専用'}}}});
       const otherAdmin=width===1440?await pageFor('admin'):null;
@@ -935,7 +935,7 @@ try {
       const updatedClient=(await rpc('admin','orders_bootstrap')).clients.find(c=>c.id===s.client.id);
       assert.equal(updatedClient.product_active[s.product.id],false);
       await admin.locator('.master-table').getByRole('button',{name:'テスト取引先 本店を編集',exact:true}).click();
-      assert.equal(await packingChoice.isVisible(),true);
+      await packingChoice.waitFor({state:'visible'});
       assert.equal(await linkedStatus.inputValue(),'false');
       await linkedStatus.selectOption('true');
       await master.getByRole('button',{name:'保存',exact:true}).click();
