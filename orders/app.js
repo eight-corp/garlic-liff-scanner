@@ -441,7 +441,7 @@ function renderDraft(target='order-body'){
   unobserveProductPhotos($(target));
   $(target).innerHTML=`<form id="${inline?'entry-form':'draft-form'}" novalidate>
   <div class="form-grid">${d.amending?`<div class="read-field">取引先名<output>${esc(state.detail.header.client_name)}</output></div>`
-    :draftChoiceField(target,'clients',{id:client?.id,value:client?draftClientLabel(client):'',placeholder:'取引先名・コード・取引先／納品先の通称'})}
+    :draftChoiceField(target,'clients',{id:client?.id,value:client?draftClientLabel(client):'',placeholder:'取引先名・コード・納品先の通称'})}
   ${orderDateField('出荷日','requested_ship_date',h.requested_ship_date,true)}
   ${deliverySelect(d,target)}
   ${orderDateField('着日','arrival_date',h.arrival_date)}
@@ -809,9 +809,8 @@ function pickerChoices({kind,ctx}){
   const h=ctx.draft.header;
   if(kind==='clients')return state.boot.clients.filter(c=>c.active||c.id===h.client_id).flatMap(c=>{
     const label=draftClientLabel(c),code=c.code.startsWith('C-')&&c.code.length===38?'':c.code;
-    const meta=[code,c.alias&&'通称 '+c.alias].filter(Boolean).join(' / ');
-    return [{...c,label,meta},...(c.active?c.deliveries??[]:[]).filter(d=>d.active&&d.alias).map(delivery=>({
-      id:'delivery:'+delivery.id,alias:delivery.alias,client:c,delivery,label:label+' → '+delivery.name,
+    return [{id:c.id,client:c,label,meta:code},...(c.active?c.deliveries??[]:[]).filter(d=>d.active&&d.alias).map(delivery=>({
+      id:'delivery:'+delivery.id,alias:delivery.alias,client:c,delivery,label:delivery.is_client?label:label+' → '+delivery.name,
       meta:'通称 '+delivery.alias,aliasOnly:true
     }))];
   });
@@ -958,7 +957,7 @@ function entryMasterDialog(){
   const {kind,input}=entryPicker,label=entryMasterLabels[kind];
   const query=input.value===input.defaultValue?'':input.value;
   const fields=field(kind==='clients'?'取引先名':'納品先名','name',query.trim(),'text','required maxlength="160"')
-    +aliasField('通称','alias','');
+    +aliasField(kind==='clients'?'1件目の納品先の通称':'納品先の通称','alias','');
   actionDialog(label+'を新規追加',`<form id="entry-master-form" data-kind="${kind}" data-id="${crypto.randomUUID()}"><div class="form-grid">${fields}</div><div class="dialog-actions">${button('close-action','検索に戻る','left','secondary left')}<button class="primary" type="submit">${icon('save')}追加して選択</button></div></form>`);
   $('entry-master-form').elements.name.focus();
 }
@@ -1368,7 +1367,7 @@ function renderMaster(){
   const deliveryLabels=r=>(r.deliveries||[]).filter(d=>d.active).map(d=>d.name);
   const productList=kind==='products';
   const productQuery=productList&&productNameKey(query);
-  const matches=r=>[r.code,r.name,r.specification,r.pack_size,state.boot.product_units?.find(u=>u.id===r.measure_unit_id)?.name,parcelPackingLabel(r),r.notes,categoryName(r.department)??'未分類',productLabels(r.product_ids).join('、'),deliveryLabels(r).join('、'),r.alias,...(r.deliveries||[]).filter(d=>d.active).map(d=>d.alias)].join(' ').toLocaleLowerCase().includes(query)
+  const matches=r=>[r.code,r.name,r.specification,r.pack_size,state.boot.product_units?.find(u=>u.id===r.measure_unit_id)?.name,parcelPackingLabel(r),r.notes,categoryName(r.department)??'未分類',productLabels(r.product_ids).join('、'),deliveryLabels(r).join('、'),...(r.deliveries||[]).filter(d=>d.active).map(d=>d.alias)].join(' ').toLocaleLowerCase().includes(query)
     ||(productQuery&&productNameKey(r.name).includes(productQuery));
   const rows=state.boot[kind].filter(r=>!r.archived_at);
   if(productList)rows.sort(compareProductNames);
@@ -1595,7 +1594,7 @@ function deliveryRow(delivery={id:crypto.randomUUID(),name:''}){
 function clientDeliveryFields(record){
   const initial=record.deliveries?.find(d=>d.id===record.id);
   return `<td><output aria-label="取引先の納品先名">${esc(record.name)}</output></td>
-    <td><input type="text" name="default_delivery_alias" value="${esc(initial?.alias)}" aria-label="取引先の納品先の通称" maxlength="80"></td><td>—</td>`;
+    <td><input type="text" name="default_delivery_alias" value="${esc(initial?.alias)}" aria-label="1件目の納品先の通称" maxlength="80"></td><td>—</td>`;
 }
 function updateDeliverySummary(){
   const first=$('client-delivery').querySelector('output').textContent.trim();
@@ -1643,7 +1642,7 @@ function masterDialog(id,kind=state.master){
       }
       const selected=new Set(record.product_ids||[]);
       const products=state.boot.products.filter(p=>selected.has(p.id)&&!p.archived_at).sort(compareProductNames);
-      fields+=aliasField('取引先の通称','alias',record.alias)+`<label class="full">備考<textarea name="notes" aria-label="備考" maxlength="2000">${esc(record.notes??'')}</textarea></label>
+      fields+=`<label class="full">備考<textarea name="notes" aria-label="備考" maxlength="2000">${esc(record.notes??'')}</textarea></label>
         <details class="delivery-editor full"><summary>納品先 <span id="delivery-summary"></span></summary>
         <div class="row delivery-editor-actions">${button('add-delivery','納品先を追加','plus')}</div>
         ${tableRegion('納品先名の表','client-delivery-table')}<table><thead><tr><th scope="col">納品先名</th><th scope="col">通称</th><th scope="col">操作</th></tr></thead>

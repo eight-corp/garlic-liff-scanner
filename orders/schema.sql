@@ -179,7 +179,6 @@ create table if not exists public.orders_client_deliveries (
   position integer not null, updated_at timestamptz not null default now()
 );
 -- Optional shorthand for order entry.
-alter table public.orders_clients add column if not exists alias text not null default '' check(length(alias)<=80);
 alter table public.orders_client_deliveries add column if not exists alias text not null default '' check(length(alias)<=80);
 -- End order entry shorthand.
 create table if not exists public.orders_orders (
@@ -1456,13 +1455,13 @@ begin
       if exists(select 1 from unnest(v_products) x(id) left join public.orders_products p on p.id=x.id
         where p.id is null or (not p.active and not exists(select 1 from public.orders_client_products cp where cp.client_id=v_id and cp.product_id=p.id))) then raise exception '取扱商品に利用できない商品があります。'; end if;
     end if;
-    if length(btrim(p_data->>'alias'))>80 or length(btrim(p_data->>'default_delivery_alias'))>80 then
+    if length(btrim(p_data->>'default_delivery_alias'))>80 then
       raise exception '通称は80文字以内で入力してください。';
     end if;
-    insert into public.orders_clients(id,code,name,store_name,contact_name,phone,postal_code,address,default_carrier_id,active,notes,alias)
+    insert into public.orders_clients(id,code,name,store_name,contact_name,phone,postal_code,address,default_carrier_id,active,notes)
       values(v_id,v_code,v_name,left(coalesce(p_data->>'store_name',c.store_name,''),160),left(coalesce(p_data->>'contact_name',c.contact_name,''),100),left(coalesce(p_data->>'phone',c.phone,''),60),v_postal,left(coalesce(p_data->>'address',c.address,''),500),v_carrier,coalesce((p_data->>'active')::boolean,true),
-        left(coalesce(case when p_data?'notes' then p_data->>'notes' else c.notes end,''),2000),coalesce(btrim(p_data->>'alias'),c.alias,''))
-      on conflict(id) do update set code=excluded.code,name=excluded.name,store_name=excluded.store_name,contact_name=excluded.contact_name,phone=excluded.phone,postal_code=excluded.postal_code,address=excluded.address,default_carrier_id=excluded.default_carrier_id,active=excluded.active,notes=excluded.notes,alias=excluded.alias,revision=orders_clients.revision+1,updated_at=now();
+        left(coalesce(case when p_data?'notes' then p_data->>'notes' else c.notes end,''),2000))
+      on conflict(id) do update set code=excluded.code,name=excluded.name,store_name=excluded.store_name,contact_name=excluded.contact_name,phone=excluded.phone,postal_code=excluded.postal_code,address=excluded.address,default_carrier_id=excluded.default_carrier_id,active=excluded.active,notes=excluded.notes,revision=orders_clients.revision+1,updated_at=now();
     if p_data?'product_ids' then
       delete from public.orders_client_products where client_id=v_id and not (product_id=any(v_products));
       insert into public.orders_client_products(client_id,product_id) select v_id,x from unnest(v_products) x on conflict do nothing;
@@ -1732,7 +1731,7 @@ begin
       'case_format',p_data->>'case_format','parcel_case_limit',p_data->>'parcel_case_limit','packing_method',p_data->>'packing_method'));
   elsif p_kind='clients' then
     v_result:=orders_private.save_master(p_worker_id,'clients',p_id,0,jsonb_build_object(
-      'name',p_data->>'name','alias',p_data->>'alias','store_name',p_data->>'store_name','contact_name',p_data->>'contact_name',
+      'name',p_data->>'name','default_delivery_alias',p_data->>'alias','store_name',p_data->>'store_name','contact_name',p_data->>'contact_name',
       'phone',v_phone,'address',v_address,'postal_code',p_data->>'postal_code','default_carrier_id',p_data->>'default_carrier_id'));
   else
     v_client_id:=nullif(p_data->>'client_id','')::uuid;
