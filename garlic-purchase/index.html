@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>にんにく仕入管理</title>
-  <link rel="stylesheet" href="styles.css?v=receipt-column-filters">
+  <link rel="stylesheet" href="styles.css?v=table-column-filters">
   <script src="../shared/business-auth.js?v=20260928-session-persistence" defer></script>
   <script src="../shared/business-config.js" defer></script>
   <link rel="stylesheet" href="../shared/supplier-tabs.css">
@@ -14,7 +14,7 @@
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"
     integrity="sha384-lQXOAyZwHXE55JFyrOMB7nY2Wv+m5ZWNtJcHrd1rceRQXAYNLak8ukN5TjBTcIwz"
     crossorigin="anonymous" defer></script>
-  <script src="app.js?v=receipt-column-filters" defer></script>
+  <script src="app.js?v=table-column-filters" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -44,53 +44,24 @@
           <button id="receipt-create" class="primary" type="button" hidden>＋ カードを登録</button>
           <a class="print-jump" href="#labels">カード印刷へ ↓</a>
         </div>
-        <div class="receipt-list-summary">
+        <div class="table-summary">
           <p class="result" id="receipt-count"></p>
           <button id="receipt-filter-clear" type="button" hidden>絞り込み解除</button>
-        </div>
-        <div id="receipt-filters" popover role="group" aria-labelledby="receipt-filter-title">
-          <strong id="receipt-filter-title"></strong>
-          <div data-filter-fields="date" hidden>
-            <label>仕入日（開始）<input id="receipt-filter-start" type="date"></label>
-            <label>仕入日（終了）<input id="receipt-filter-end" type="date"></label>
-          </div>
-          <div data-filter-fields="grade" hidden>
-            <label>規格<select id="receipt-filter-grade"><option value="">すべて</option></select></label>
-          </div>
-          <div data-filter-fields="return" hidden>
-            <label>返却<select id="receipt-filter-return"><option value="">すべて</option><option value="with">あり</option><option value="without">なし</option></select></label>
-          </div>
-          <div data-filter-fields="status" hidden>
-            <label>状態<select id="receipt-filter-status"><option value="">有効のみ</option><option value="inactive">無効のみ</option><option value="all">すべて</option></select></label>
-          </div>
-          <button id="receipt-filter-clear-column" type="button">この列の絞り込みを解除</button>
         </div>
         <div class="table-wrap"><table>
           <thead id="receipt-columns">
             <tr>
-              <th scope="col"><button type="button" data-sort="entry_no">№</button></th>
-              <th scope="col"><div class="receipt-column-heading"><button type="button" data-sort="receipt_date">仕入日</button>
-                <button type="button" class="receipt-filter-toggle" data-receipt-filter="date" aria-expanded="false" aria-controls="receipt-filters"
-                  aria-label="仕入日で絞り込む" title="仕入日で絞り込む"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../orders/icons.svg#filter"></use></svg></button>
-              </div></th>
-              <th scope="col"><button type="button" data-sort="supplier_name">生産者</button></th>
-              <th scope="col"><button type="button" data-sort="management_no">生産者番号</button></th>
-              <th scope="col"><div class="receipt-column-heading"><button type="button" data-sort="grade">規格</button>
-                <button type="button" class="receipt-filter-toggle" data-receipt-filter="grade" aria-expanded="false" aria-controls="receipt-filters"
-                  aria-label="規格で絞り込む" title="規格で絞り込む"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../orders/icons.svg#filter"></use></svg></button>
-              </div></th>
-              <th scope="col" class="receipt-card-count"><button type="button" data-sort="required_cards">枚数</button></th>
-              <th scope="col" data-price-field><button type="button" data-sort="price">仕入価格</button></th>
-              <th scope="col"><button type="button" data-sort="brix">糖度</button></th>
-              <th scope="col"><div class="receipt-column-heading"><button type="button" data-sort="returns">返却</button>
-                <button type="button" class="receipt-filter-toggle" data-receipt-filter="return" aria-expanded="false" aria-controls="receipt-filters"
-                  aria-label="返却で絞り込む" title="返却で絞り込む"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../orders/icons.svg#filter"></use></svg></button>
-              </div></th>
-              <th scope="col"><button type="button" data-sort="handler">担当</button></th>
-              <th scope="col"><div class="receipt-column-heading"><span>状態・操作</span>
-                <button type="button" class="receipt-filter-toggle" data-receipt-filter="status" aria-expanded="false" aria-controls="receipt-filters"
-                  aria-label="状態で絞り込む" title="状態で絞り込む"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../orders/icons.svg#filter"></use></svg></button>
-              </div></th>
+              <th scope="col" data-column="entry_no">№</th>
+              <th scope="col" data-column="receipt_date">仕入日</th>
+              <th scope="col" data-column="supplier_name">生産者</th>
+              <th scope="col" data-column="management_no">生産者番号</th>
+              <th scope="col" data-column="grade">規格</th>
+              <th scope="col" data-column="required_cards" class="receipt-card-count">枚数</th>
+              <th scope="col" data-column="price" data-price-field>仕入価格</th>
+              <th scope="col" data-column="brix">糖度</th>
+              <th scope="col" data-column="returns">返却</th>
+              <th scope="col" data-column="handler">担当</th>
+              <th scope="col" data-column="active">状態・操作</th>
             </tr>
           </thead>
           <tbody id="receipt-rows"></tbody>
@@ -138,20 +109,34 @@
         <button type="button" id="purchase-vendor-tab" role="tab" data-kind="業者" aria-controls="purchase-vendors" aria-selected="false" tabindex="-1">業者</button>
       </div>
       <div class="bar">
-        <label class="search">生産者・業者を検索<input type="search" id="supplier-search" placeholder="名前・番号"></label>
         <button id="supplier-refresh" type="button">更新</button>
         <button id="supplier-create" class="primary" type="button" hidden>＋ 生産者を登録</button>
       </div>
-      <p class="result" id="supplier-count"></p>
       <div id="purchase-farms" role="tabpanel" aria-labelledby="purchase-farm-tab" tabindex="0">
+        <div class="table-summary">
+          <p class="result" id="farm-count"></p>
+          <button id="farm-filter-clear" type="button" hidden>絞り込み解除</button>
+        </div>
         <div class="table-wrap"><table>
-          <thead><tr><th scope="col">番号</th><th scope="col">生産者名</th><th scope="col">状態</th></tr></thead>
+          <thead id="farm-columns"><tr>
+            <th scope="col" data-column="code">番号</th>
+            <th scope="col" data-column="name">生産者名</th>
+            <th scope="col" data-column="active">状態</th>
+          </tr></thead>
           <tbody id="supplier-rows"></tbody>
         </table></div>
       </div>
       <div id="purchase-vendors" role="tabpanel" aria-labelledby="purchase-vendor-tab" tabindex="0" hidden>
+        <div class="table-summary">
+          <p class="result" id="vendor-count"></p>
+          <button id="vendor-filter-clear" type="button" hidden>絞り込み解除</button>
+        </div>
         <div class="table-wrap"><table>
-          <thead><tr><th scope="col">番号</th><th scope="col">業者名</th><th scope="col">状態</th></tr></thead>
+          <thead id="vendor-columns"><tr>
+            <th scope="col" data-column="code">番号</th>
+            <th scope="col" data-column="name">業者名</th>
+            <th scope="col" data-column="active">状態</th>
+          </tr></thead>
           <tbody id="vendor-rows"></tbody>
         </table></div>
       </div>
@@ -159,13 +144,34 @@
 
     <section id="masters" class="panel" hidden>
       <div class="bar master-bar"><h2>規格一覧</h2><button type="button" data-master-create hidden>＋ 追加</button></div>
+      <div class="table-summary">
+        <p class="result" id="grade-count"></p>
+        <button id="grade-filter-clear" type="button" hidden>絞り込み解除</button>
+      </div>
       <div class="table-wrap"><table>
-        <thead><tr><th scope="col">表示順</th><th scope="col">規格名</th><th scope="col">状態</th></tr></thead>
+        <thead id="grade-columns"><tr>
+          <th scope="col" data-column="position">表示順</th>
+          <th scope="col" data-column="name">規格名</th>
+          <th scope="col" data-column="active">状態</th>
+        </tr></thead>
         <tbody id="grade-rows"></tbody>
       </table></div>
     </section>
   </div>
 </main>
+<template id="table-heading">
+  <div class="column-heading">
+    <button type="button" class="sort-column"></button>
+    <button type="button" class="filter-column" aria-expanded="false" aria-controls="column-filters">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><use href="../orders/icons.svg#filter"></use></svg>
+    </button>
+  </div>
+</template>
+<div id="column-filters" popover role="group" aria-labelledby="column-filter-title">
+  <strong id="column-filter-title"></strong>
+  <div id="column-filter-fields"></div>
+  <button id="column-filter-clear" type="button">この列の絞り込みを解除</button>
+</div>
 <div id="print-output" aria-hidden="true"></div>
 
 <dialog id="receipt-dialog">

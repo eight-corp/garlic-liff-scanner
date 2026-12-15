@@ -50,20 +50,15 @@ let showPrice = true;
 let editingMaster;
 let activeYear = currentYear;
 let page = 0;
-let receiptSort = 'entry_no';
-let receiptDirection = -1;
 let requestNo = 0;
 let suppliersRequestNo = 0;
 let editingReceipt;
 let editingSupplier;
 let editingSupplierKind;
 let receiptId;
-const receiptFilters = $('receipt-filters');
-const receiptColumnHeaders = $('receipt-columns');
-const receiptFilterButtons = receiptColumnHeaders.querySelectorAll('[data-receipt-filter]');
-const receiptFilterFields = new Map([...receiptFilters.querySelectorAll('[data-filter-fields]')]
-  .map(group => [group.dataset.filterFields, group]));
-let receiptFilterAnchor = null;
+const filterPopover = $('column-filters');
+const clearColumnFilter = $('column-filter-clear');
+let openFilter = null;
 
 function setStatus(message, success = false) {
   $('status').textContent = message;
@@ -77,63 +72,195 @@ function showView(view) {
     $(button.dataset.view).hidden = !selected;
   }
   closeCardPopup();
-  if (view !== 'receipts' && receiptFilters.matches(':popover-open')) receiptFilters.hidePopover();
+  filterPopover.hidePopover();
   if (view === 'receipts') fitCardText($('label-preview'));
 }
 
-const receiptCollator = new Intl.Collator('ja', {numeric: true, sensitivity: 'base'});
-const receiptSortValues = {
-  entry_no: receipt => receipt.entry_no,
-  receipt_date: receipt => receipt.receipt_date,
-  supplier_name: receipt => normalize(receipt.supplier_name),
-  management_no: managementNo,
-  grade: receipt => normalize(receipt.grade),
-  required_cards: receipt => receipt.required_cards ?? 1,
-  price: receipt => receipt.price_low ?? receipt.price_high,
-  brix: receipt => receipt.brix,
-  returns: receiptReturn,
-  handler: receipt => normalize(receipt.handler)
-};
+const columnCollator = new Intl.Collator('ja', {numeric: true, sensitivity: 'base'});
 
-function compareReceipts(a, b) {
-  const value = receiptSortValues[receiptSort];
-  const first = value(a);
-  const second = value(b);
+function compareColumn(first, second, direction) {
   const firstBlank = first == null || first === '';
   const secondBlank = second == null || second === '';
-  if (firstBlank || secondBlank) return Number(firstBlank) - Number(secondBlank) || b.entry_no - a.entry_no;
+  if (firstBlank || secondBlank) return Number(firstBlank) - Number(secondBlank);
   const compare = typeof first === 'number' && typeof second === 'number' ?
-    first - second : receiptCollator.compare(first, second);
-  return receiptDirection * compare || b.entry_no - a.entry_no;
+    first - second : columnCollator.compare(normalize(first), normalize(second));
+  return direction * compare;
 }
 
+function inputField(type) {
+  const input = document.createElement('input');
+  input.type = type;
+  if (type === 'number') input.step = 'any';
+  return input;
+}
+
+function selectField(choices = []) {
+  const select = document.createElement('select');
+  select.replaceChildren(...choices.map(([value, label]) => new Option(label, value)));
+  return select;
+}
+
+function textColumn(value, searchValue = value) {
+  return {
+    value, fields: [[null, inputField('search')]],
+    matches: (item, [query]) => normalize(searchValue(item)).includes(normalize(query))
+  };
+}
+
+function rangeColumn(value, upper = value) {
+  return {
+    value, fields: [['下限', inputField('number')], ['上限', inputField('number')]],
+    matches: (item, [start, end]) => {
+      if (!start && !end) return true;
+      const min = start ? Number(start) : -Infinity;
+      const max = end ? Number(end) : Infinity;
+      const low = value(item);
+      const high = upper(item);
+      return min <= max && low != null && high != null && low <= max && high >= min;
+    }
+  };
+}
+
+function statusColumn(isActive, defaultStatus = 'all') {
+  const choices = defaultStatus === 'active' ?
+    [['', '有効のみ'], ['inactive', '無効のみ'], ['all', 'すべて']] :
+    [['', 'すべて'], ['active', '有効のみ'], ['inactive', '無効のみ']];
+  return {
+    value: item => Number(!isActive(item)), fields: [['状態', selectField(choices)]],
+    matches: (item, [selected]) => {
+      const status = selected || defaultStatus;
+      return status === 'all' || isActive(item) === (status === 'active');
+    }
+  };
+}
+
+function columnHasFilter(column) {
+  return column.fields.some(([, control]) => control.value !== '');
+}
+
+function resetColumnFilter(column) {
+  for (const [, control] of column.fields) control.value = '';
+}
+
+function bindTableColumns(prefix, columns, defaultSort, render, {
+  defaultDirection = 1, tieBreak = () => 0
+} = {}) {
+  let sort = defaultSort;
+  let direction = defaultDirection;
+  const clear = $(prefix + '-filter-clear');
+  for (const heading of $(prefix + '-columns').querySelectorAll('[data-column]')) {
+    const key = heading.dataset.column;
+    const column = columns[key];
+    const label = heading.textContent.trim();
+    const content = $('table-heading').content.cloneNode(true);
+    const sortButton = content.querySelector('.sort-column');
+    const filterButton = content.querySelector('.filter-column');
+    sortButton.textContent = label;
+    filterButton.title = (key === 'active' ? '状態' : label) + 'で絞り込む';
+    filterButton.setAttribute('aria-label', filterButton.title);
+    Object.assign(column, {heading, label, filterButton, render});
+    sortButton.addEventListener('click', () => {
+      direction = key === sort ? -direction : 1;
+      sort = key;
+      render();
+    });
+    filterButton.addEventListener('click', () => showColumnFilter(column));
+    heading.replaceChildren(content);
+  }
+  clear.addEventListener('click', () => {
+    for (const column of Object.values(columns)) resetColumnFilter(column);
+    render();
+  });
+  return {
+    rows(items) {
+      let filtered = false;
+      const filters = [];
+      for (const [key, column] of Object.entries(columns)) {
+        if (key === sort) column.heading.setAttribute('aria-sort', direction === 1 ? 'ascending' : 'descending');
+        else column.heading.removeAttribute('aria-sort');
+        const hasFilter = columnHasFilter(column);
+        column.filterButton.classList.toggle('is-filtered', hasFilter);
+        filtered ||= hasFilter;
+        const values = column.fields.map(([, control]) => control.value);
+        filters.push(item => column.matches(item, values));
+      }
+      clear.hidden = !filtered;
+      if (openFilter) clearColumnFilter.disabled = !columnHasFilter(openFilter);
+      const {value} = columns[sort];
+      return items.filter(item => filters.every(test => test(item)))
+        .sort((a, b) => compareColumn(value(a), value(b), direction) || tieBreak(a, b));
+    },
+    resetColumn(key) {
+      const column = columns[key];
+      const changed = columnHasFilter(column) || sort === key;
+      resetColumnFilter(column);
+      if (sort === key) {
+        sort = defaultSort;
+        direction = defaultDirection;
+      }
+      if (openFilter === column) filterPopover.hidePopover();
+      return changed;
+    }
+  };
+}
+
+const receiptGradeFilter = selectField([['', 'すべて']]);
+const receiptDate = receipt => receipt.receipt_date;
+const receiptPrice = receipt => receipt.price_low ?? receipt.price_high;
+const receiptList = bindTableColumns('receipt', {
+  entry_no: rangeColumn(receipt => receipt.entry_no),
+  receipt_date: {
+    value: receiptDate, fields: [['開始日', inputField('date')], ['終了日', inputField('date')]],
+    matches: (receipt, [start, end]) => (!start || receiptDate(receipt) >= start) && (!end || receiptDate(receipt) <= end)
+  },
+  supplier_name: textColumn(receipt => receipt.supplier_name),
+  management_no: textColumn(managementNo),
+  grade: {
+    value: receipt => receipt.grade, fields: [['規格', receiptGradeFilter]],
+    matches: (receipt, [grade]) => !grade || receipt.grade === grade
+  },
+  required_cards: rangeColumn(receipt => receipt.required_cards ?? 1),
+  price: rangeColumn(receiptPrice, receipt => receipt.price_high ?? receipt.price_low),
+  brix: rangeColumn(receipt => receipt.brix),
+  returns: {
+    value: receiptReturn,
+    fields: [['返却', selectField([['', 'すべて'], ['with', 'あり'], ['without', 'なし']])],
+      ['返却内容', inputField('search')]],
+    matches: (receipt, [status, query]) => {
+      const returned = receiptReturn(receipt);
+      return (!status || Boolean(returned) === (status === 'with')) &&
+        normalize(returned).includes(normalize(query));
+    }
+  },
+  handler: textColumn(receipt => receipt.handler),
+  active: statusColumn(receipt => receipt.active !== false, 'active')
+}, 'entry_no', refreshReceiptList, {defaultDirection: -1, tieBreak: (a, b) => b.entry_no - a.entry_no});
+
+function supplierColumns() {
+  return {
+    code: textColumn(supplier => supplier.code, supplier => supplierCode(supplier.kind, supplier.code)),
+    name: textColumn(supplier => supplier.name),
+    active: statusColumn(supplier => Boolean(supplier.active))
+  };
+}
+
+const farmList = bindTableColumns('farm', supplierColumns(), 'code', renderSuppliers);
+const vendorList = bindTableColumns('vendor', supplierColumns(), 'code', renderSuppliers);
+const gradeList = bindTableColumns('grade', {
+  position: rangeColumn(grade => grade.display_order),
+  name: textColumn(grade => grade.name),
+  active: statusColumn(grade => Boolean(grade.active))
+}, 'position', renderMasters);
+
 function renderReceiptGradeFilter() {
-  const select = $('receipt-filter-grade');
-  const selected = select.value;
-  const names = [...new Set(state.receipts.map(receipt => receipt.grade).filter(Boolean))].sort(receiptCollator.compare);
-  select.replaceChildren(new Option('すべて', ''), ...names.map(name => new Option(name, name)));
-  select.value = names.includes(selected) ? selected : '';
+  const selected = receiptGradeFilter.value;
+  const names = [...new Set(state.receipts.map(receipt => receipt.grade).filter(Boolean))].sort(columnCollator.compare);
+  receiptGradeFilter.replaceChildren(new Option('すべて', ''), ...names.map(name => new Option(name, name)));
+  receiptGradeFilter.value = names.includes(selected) ? selected : '';
 }
 
 function renderReceipts() {
-  const start = $('receipt-filter-start').value;
-  const end = $('receipt-filter-end').value;
-  const grade = $('receipt-filter-grade').value;
-  const returns = $('receipt-filter-return').value;
-  const status = $('receipt-filter-status').value;
-  const rows = state.receipts.filter(receipt => {
-    const returned = receiptReturn(receipt);
-    const active = receipt.active !== false;
-    return (!start || receipt.receipt_date >= start) && (!end || receipt.receipt_date <= end) &&
-      (!grade || receipt.grade === grade) && (!returns || Boolean(returned) === (returns === 'with')) &&
-      (status === 'all' || active === (status !== 'inactive'));
-  }).sort(compareReceipts);
-  for (const button of receiptColumnHeaders.querySelectorAll('[data-sort]')) {
-    const heading = button.closest('th');
-    if (button.dataset.sort === receiptSort) heading.setAttribute('aria-sort', receiptDirection === 1 ? 'ascending' : 'descending');
-    else heading.removeAttribute('aria-sort');
-  }
-  updateReceiptFilterButtons();
+  const rows = receiptList.rows(state.receipts);
   const pages = Math.max(1, Math.ceil(rows.length / pageSize));
   page = Math.min(page, pages - 1);
   $('receipt-count').textContent = rows.length + '件';
@@ -169,14 +296,15 @@ const selectedSupplierKind = () => $('purchase-supplier-tabs').querySelector('[a
 
 function renderSuppliers() {
   const kind = selectedSupplierKind();
-  const query = normalize($('supplier-search').value);
-  const suppliers = state.suppliers.filter(supplier => supplier.kind === kind && matchesSupplier(supplier, query));
+  const isFarm = kind === '農家';
+  const list = isFarm ? farmList : vendorList;
+  const suppliers = list.rows(state.suppliers.filter(supplier => supplier.kind === kind));
   const editable = canEdit && (kind === '農家' || canEditVendors);
   const label = supplierLabel(kind);
   const add = $('supplier-create');
   add.hidden = !editable;
   add.textContent = '＋ ' + label + 'を登録';
-  $('supplier-count').textContent = suppliers.length + '件';
+  $(isFarm ? 'farm-count' : 'vendor-count').textContent = suppliers.length + '件';
   supplierRows(kind).innerHTML = suppliers.map(supplier =>
     editableListRow(supplier, supplierKey(kind, supplier.code), supplierCode(kind, supplier.code), editable)
   ).join('') || '<tr><td colspan="3">該当する' + label + 'がいません。</td></tr>';
@@ -194,9 +322,11 @@ function editableListRow(item, key, number, editable) {
 }
 
 function renderMasters() {
-  $('grade-rows').innerHTML = state.masters.map(grade =>
+  const rows = gradeList.rows(state.masters);
+  $('grade-count').textContent = rows.length + '件';
+  $('grade-rows').innerHTML = rows.map(grade =>
     editableListRow(grade, grade.display_order, grade.display_order, canManageMasters)
-  ).join('') || '<tr><td colspan="3">登録がありません。</td></tr>';
+  ).join('') || '<tr><td colspan="3">該当する規格がありません。</td></tr>';
 }
 
 async function refreshSuppliers() {
@@ -1214,11 +1344,7 @@ $('year').addEventListener('change', async () => {
 });
 function applyPriceDisplay(visible) {
   showPrice = visible;
-  if (!visible && receiptSort === 'price') {
-    receiptSort = 'entry_no';
-    receiptDirection = -1;
-    page = 0;
-  }
+  if (!visible && receiptList.resetColumn('price')) page = 0;
   $('show-price').checked = visible;
   for (const field of document.querySelectorAll('[data-price-field]')) field.hidden = !visible;
   renderReceipts();
@@ -1239,25 +1365,12 @@ function refreshReceiptList() {
   renderReceipts();
 }
 
-function updateReceiptFilterButtons() {
-  let hasFilters = false;
-  for (const button of receiptFilterButtons) {
-    const group = receiptFilterFields.get(button.dataset.receiptFilter);
-    const filtered = [...group.querySelectorAll('input, select')].some(control => control.value !== '');
-    const expanded = button === receiptFilterAnchor && receiptFilters.matches(':popover-open');
-    button.classList.toggle('is-filtered', filtered);
-    button.setAttribute('aria-expanded', String(expanded));
-    if (expanded) $('receipt-filter-clear-column').disabled = !filtered;
-    hasFilters ||= filtered;
-  }
-  $('receipt-filter-clear').hidden = !hasFilters;
-}
-
-function positionReceiptFilters() {
-  if (!receiptFilterAnchor || !receiptFilters.matches(':popover-open')) return;
-  const anchor = receiptFilterAnchor.getBoundingClientRect();
-  const table = receiptFilterAnchor.closest('.table-wrap').getBoundingClientRect();
-  const panel = receiptFilterAnchor.closest('.receipt-list').getBoundingClientRect();
+function positionColumnFilter() {
+  if (!openFilter || !filterPopover.matches(':popover-open')) return;
+  const button = openFilter.filterButton;
+  const anchor = button.getBoundingClientRect();
+  const table = button.closest('.table-wrap').getBoundingClientRect();
+  const panel = button.closest('.panel').getBoundingClientRect();
   const viewport = window.visualViewport;
   const left = viewport?.offsetLeft ?? 0;
   const top = viewport?.offsetTop ?? 0;
@@ -1265,77 +1378,75 @@ function positionReceiptFilters() {
   const bottom = top + (viewport?.height ?? innerHeight);
   if (anchor.right <= Math.max(left, table.left) || anchor.left >= Math.min(right, table.right) ||
       anchor.bottom <= Math.max(top, panel.top) || anchor.top >= Math.min(bottom, panel.bottom)) {
-    receiptFilters.hidePopover();
+    filterPopover.hidePopover();
     return;
   }
   const margin = 8;
   const gap = 4;
   const width = Math.min(260, right - left - margin * 2);
-  receiptFilters.style.width = width + 'px';
-  receiptFilters.style.maxHeight = (bottom - top - margin * 2) + 'px';
-  const height = receiptFilters.offsetHeight;
+  filterPopover.style.width = width + 'px';
+  filterPopover.style.maxHeight = (bottom - top - margin * 2) + 'px';
+  const height = filterPopover.offsetHeight;
   const below = anchor.bottom + gap;
   const preferAbove = below + height > bottom - margin && anchor.top - top > bottom - anchor.bottom;
   const preferredTop = preferAbove ? anchor.top - gap - height : below;
-  receiptFilters.style.left = Math.max(left + margin, Math.min(anchor.left, right - width - margin)) + 'px';
-  receiptFilters.style.top = Math.max(top + margin, Math.min(preferredTop, bottom - height - margin)) + 'px';
+  filterPopover.style.left = Math.max(left + margin, Math.min(anchor.left, right - width - margin)) + 'px';
+  filterPopover.style.top = Math.max(top + margin, Math.min(preferredTop, bottom - height - margin)) + 'px';
 }
 
-function openReceiptFilter(button) {
-  if (receiptFilterAnchor === button && receiptFilters.matches(':popover-open')) {
-    receiptFilters.hidePopover();
+function showColumnFilter(column) {
+  if (openFilter === column && filterPopover.matches(':popover-open')) {
+    filterPopover.hidePopover();
     return;
   }
-  receiptFilterAnchor = button;
-  const fields = receiptFilterFields.get(button.dataset.receiptFilter);
-  for (const group of receiptFilterFields.values()) group.hidden = group !== fields;
-  $('receipt-filter-title').textContent = button.getAttribute('aria-label');
-  if (!receiptFilters.matches(':popover-open')) receiptFilters.showPopover({source: button});
-  positionReceiptFilters();
-  updateReceiptFilterButtons();
-  if (receiptFilters.matches(':popover-open')) fields.querySelector('input, select').focus({preventScroll: true});
+  openFilter?.filterButton.setAttribute('aria-expanded', 'false');
+  openFilter = column;
+  const button = column.filterButton;
+  $('column-filter-title').textContent = button.title;
+  $('column-filter-fields').replaceChildren(...column.fields.map(([name, control]) => {
+    const label = document.createElement('label');
+    label.append(name ?? column.label, control);
+    return label;
+  }));
+  clearColumnFilter.disabled = !columnHasFilter(column);
+  if (!filterPopover.matches(':popover-open')) filterPopover.showPopover({source: button});
+  positionColumnFilter();
+  if (filterPopover.matches(':popover-open')) {
+    button.setAttribute('aria-expanded', 'true');
+    column.fields[0][1].focus({preventScroll: true});
+  }
 }
 
-function clearReceiptFilters(container) {
-  for (const control of container.querySelectorAll('input, select')) control.value = '';
-  refreshReceiptList();
-}
-
-receiptFilters.addEventListener('toggle', () => {
-  if (!receiptFilters.matches(':popover-open')) receiptFilterAnchor = null;
-  updateReceiptFilterButtons();
+filterPopover.addEventListener('beforetoggle', event => {
+  if (event.newState !== 'closed') return;
+  openFilter?.filterButton.setAttribute('aria-expanded', 'false');
+  openFilter = null;
 });
 document.addEventListener('scroll', event => {
-  if (!receiptFilters.contains(event.target)) positionReceiptFilters();
+  if (!filterPopover.contains(event.target)) positionColumnFilter();
 }, true);
-window.addEventListener('resize', positionReceiptFilters);
-window.visualViewport?.addEventListener('resize', positionReceiptFilters);
-window.visualViewport?.addEventListener('scroll', positionReceiptFilters);
-receiptFilters.addEventListener('input', refreshReceiptList);
-$('receipt-filter-clear').addEventListener('click', () => clearReceiptFilters(receiptFilters));
-$('receipt-filter-clear-column').addEventListener('click', () => {
-  const fields = receiptFilterFields.get(receiptFilterAnchor?.dataset.receiptFilter);
-  if (!fields) return;
-  clearReceiptFilters(fields);
-  fields.querySelector('input, select').focus({preventScroll: true});
+window.addEventListener('resize', positionColumnFilter);
+window.visualViewport?.addEventListener('resize', positionColumnFilter);
+window.visualViewport?.addEventListener('scroll', positionColumnFilter);
+filterPopover.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || event.isComposing) return;
+  event.preventDefault();
+  filterPopover.hidePopover();
 });
-receiptColumnHeaders.addEventListener('click', event => {
-  const filter = event.target.closest('[data-receipt-filter]');
-  if (filter) {
-    openReceiptFilter(filter);
-    return;
-  }
-  const button = event.target.closest('[data-sort]');
-  if (!button) return;
-  const field = button.dataset.sort;
-  receiptDirection = field === receiptSort ? -receiptDirection : 1;
-  receiptSort = field;
-  refreshReceiptList();
+filterPopover.addEventListener('input', () => openFilter?.render());
+clearColumnFilter.addEventListener('click', () => {
+  const column = openFilter;
+  if (!column) return;
+  resetColumnFilter(column);
+  column.render();
+  column.fields[0][1].focus({preventScroll: true});
 });
 $('previous').addEventListener('click', () => { page--; renderReceipts(); });
 $('next').addEventListener('click', () => { page++; renderReceipts(); });
-$('supplier-search').addEventListener('input', renderSuppliers);
-bindSupplierTabs($('purchase-supplier-tabs'), renderSuppliers);
+bindSupplierTabs($('purchase-supplier-tabs'), () => {
+  filterPopover.hidePopover();
+  renderSuppliers();
+});
 const receiptForm = $('receipt-form');
 const supplierPicker = bindReceiptPicker($('receipt-supplier-input'), receiptForm.elements.supplier, supplierChoices);
 const gradePicker = bindReceiptPicker($('receipt-grade-input'), receiptForm.elements.grade, gradeChoices);
@@ -1393,6 +1504,7 @@ bindEditableRows($('grade-rows'), position => state.masters.find(item => item.di
     await saveGrade(grade.name, grade.name, active);
     const saved = state.masters.find(item => item.name === grade.name);
     if (saved) saved.active = active;
+    renderMasters();
   }, () => '規格');
 
 const findSupplier = key => state.suppliers.find(item => supplierKey(item.kind, item.code) === key);
@@ -1409,10 +1521,7 @@ for (const kind of supplierKinds) {
       if (!saved) return;
       saved.active = result.active;
       saved.updated_at = result.updated_at;
-      const key = supplierKey(supplier.kind, supplier.code);
-      const row = Array.from(supplierRows(kind).rows).find(item => item.dataset.rowKey === key);
-      const input = row?.querySelector('[data-row-active]');
-      if (input) input.checked = saved.active;
+      renderSuppliers();
     }, supplier => supplierLabel(supplier.kind));
 }
 
