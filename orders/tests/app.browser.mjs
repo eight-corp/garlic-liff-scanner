@@ -886,11 +886,13 @@ try {
       await master.locator('#client-product-results').getByRole('button',{name:/^黒にんにく /}).click();
       assert.equal(await master.locator('#client-product-list [data-client-product]:visible').count(),2);
       assert.equal(await master.getByRole('article',{name:'黒にんにく',exact:true}).getByText('写真なし',{exact:true}).count(),1);
-      assert.equal(await packingChoice.isVisible(),true);
+      await packingChoice.waitFor({state:'visible'});
       await rpc('admin','orders_save_master',{p_kind:'clients',p_id:emptyClient.id,p_revision:emptyClient.revision,
         p_data:{...emptyClient,product_ids:[s.product.id],product_packing:{[s.product.id]:{delivery_slip:'別の取引先専用'}}}});
       const otherAdmin=width===1440?await pageFor('admin'):null;
       if(otherAdmin)await otherAdmin.getByRole('button',{name:'取引先一覧',exact:true}).click();
+      const linkedStatus=packingChoice.getByLabel('取扱状態',{exact:true});
+      await linkedStatus.selectOption('false');
       const editLinkedProduct=packingChoice.getByRole('button',{name:'乾燥にんにくの商品を編集',exact:true});
       await editLinkedProduct.click();
       await master.getByRole('heading',{name:'商品一覧・編集',exact:true}).waitFor();
@@ -913,6 +915,7 @@ try {
       assert.equal(await master.getByLabel('出荷集計の単位',{exact:true}).inputValue(),'kg');
       await master.getByRole('button',{name:'保存',exact:true}).click();
       await master.getByRole('status').filter({hasText:'商品情報を保存しました。'}).waitFor();
+      assert.equal(await linkedStatus.inputValue(),'false');
       assert.equal((await rpc('admin','orders_bootstrap')).products.find(p=>p.id===s.product.id).measure_unit_id,'kg');
       assert.match(await packingChoice.locator('small').first().innerText(),new RegExp(sharedSpecification));
       assert.equal(await packingChoice.getByLabel('配送方法の補足',{exact:true}).inputValue(),'午前指定\n倉庫受け渡し');
@@ -929,7 +932,16 @@ try {
       await deliverySummary.click();
       await master.getByRole('button',{name:'保存',exact:true}).click();
       await admin.locator('.master-table').getByRole('button',{name:'テスト取引先 本店を編集',exact:true}).waitFor();
-      const savedPacking=(await rpc('admin','orders_bootstrap')).clients.find(c=>c.id===s.client.id).product_packing[s.product.id];
+      const updatedClient=(await rpc('admin','orders_bootstrap')).clients.find(c=>c.id===s.client.id);
+      assert.equal(updatedClient.product_active[s.product.id],false);
+      await admin.locator('.master-table').getByRole('button',{name:'テスト取引先 本店を編集',exact:true}).click();
+      assert.equal(await packingChoice.isVisible(),true);
+      assert.equal(await linkedStatus.inputValue(),'false');
+      await linkedStatus.selectOption('true');
+      await master.getByRole('button',{name:'保存',exact:true}).click();
+      await master.waitFor({state:'hidden'});
+      assert.equal((await rpc('admin','orders_bootstrap')).clients.find(c=>c.id===s.client.id).product_active[s.product.id],true);
+      const savedPacking=updatedClient.product_packing[s.product.id];
       assert.equal(savedPacking.pack_size,12);
       assert.equal(savedPacking.carrier_id,s.carrier.id);
       assert.equal(savedPacking.delivery_slip,'同梱');

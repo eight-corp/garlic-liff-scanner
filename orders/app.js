@@ -317,8 +317,9 @@ function newDraftItem(){return {id:crypto.randomUUID(),product_id:'',quantity:'1
 function newDraft(){return {id:crypto.randomUUID(),revision:0,header:{client_id:'',delivery_id:'',delivery_name:'',delivery_address:'',delivery_phone:'',requested_ship_date:today(),arrival_date:'',notes:''},items:[newDraftItem()],attachments:[]};}
 function setDelivery(header,delivery){header.delivery_id=delivery?.id||'';header.delivery_name=delivery?.name||'';header.delivery_address=[delivery?.postal_code,delivery?.address].filter(Boolean).join(' ');header.delivery_phone=delivery?.phone||'';}
 function clientProducts(clientId){
-  const linked=new Set(state.boot.clients.find(client=>client.id===clientId)?.product_ids||[]);
-  return state.boot.products.filter(p=>p.active&&!p.archived_at&&linked.has(p.id));
+  const client=state.boot.clients.find(client=>client.id===clientId);
+  const linked=new Set(client?.product_ids||[]);
+  return state.boot.products.filter(p=>p.active&&!p.archived_at&&linked.has(p.id)&&client.product_active?.[p.id]!==false);
 }
 function setDraftClient(draft,client){
   const id=client?.id||'';
@@ -1031,7 +1032,7 @@ function clientShippingSupplement(instructions='',carrierId){
   if(!/^[\s(（:：、,，/／]/u.test(rest))return instructions;
   return rest.replace(/^\s*(?:[:：、,，/／]\s*)?/u,'');
 }
-function clientProductCard(product,packing={}){
+function clientProductCard(product,packing={},active=true){
   const carriers=state.boot.carriers.filter(c=>c.active||c.id===packing.carrier_id);
   const packingField=(label,name,value=packing[name]??'')=>`<label class="client-card-row"><span class="client-card-label">${label}</span><textarea name="${name}" aria-label="${esc(label)}" data-packing-field rows="2" maxlength="2000">
 ${esc(value)}</textarea></label>`;
@@ -1048,6 +1049,10 @@ ${esc(value)}</textarea></label>`;
           <div><h4 id="client-card-${product.id}">${esc(product.name)}${product.active?'':'（無効）'}</h4>
             <small>${esc([product.code,departments[product.department],product.photo_edition,product.specification].filter(Boolean).join(' / '))}</small></div>
           <div class="client-card-actions">
+            <label class="client-product-status">取扱状態<select name="linked_product_active" aria-label="取扱状態">
+              <option value="true" ${active?'selected':''}>有効</option>
+              <option value="false" ${active?'':'selected'}>無効</option>
+            </select></label>
             ${button('edit-client-product','商品を編集','edit','secondary',`aria-label="${esc(product.name)}の商品を編集"`)}
             ${button('unlink-client-product','削除','trash','secondary',`aria-label="${esc(product.name)}の紐付けを削除"`)}
           </div>
@@ -1651,7 +1656,7 @@ function masterDialog(id,kind=state.master){
         ${button('toggle-client-product-picker','商品を追加','plus','secondary','aria-expanded="false" aria-controls="client-product-picker"')}
         <div id="client-product-picker" hidden><label>追加する商品を検索<input type="search" id="client-product-query" placeholder="商品名・JANコード・入数"></label>
         <p id="client-product-result-count" class="muted"></p><div class="product-choice-list" id="client-product-results"></div></div>
-        <div id="client-product-list" class="client-product-cards">${products.map(p=>clientProductCard(p,record.product_packing?.[p.id])).join('')}</div>
+        <div id="client-product-list" class="client-product-cards">${products.map(p=>clientProductCard(p,record.product_packing?.[p.id],record.product_active?.[p.id])).join('')}</div>
         <p id="client-product-empty" class="empty" ${products.length?'hidden':''}>取扱商品が登録されていません。</p></fieldset>`;
     }
   }
@@ -1771,7 +1776,7 @@ function restoreClientEditor(message=''){
   const product=state.boot.products.find(p=>p.id===productId);
   const body=$('action-body'),error=$('action-error');
   if(product){
-    row.insertAdjacentHTML('beforebegin',clientProductCard(product,readClientProductPacking(row)));
+    row.insertAdjacentHTML('beforebegin',clientProductCard(product,readClientProductPacking(row),row.querySelector('[name="linked_product_active"]').value==='true'));
     row.remove();
   }
   $('action-title').textContent=title;
@@ -2289,8 +2294,10 @@ document.addEventListener('submit',async event=>{
     }
     if(kind==='clients'){
       data.product_ids=values.getAll('product_ids');
-      data.product_packing=Object.fromEntries([...form.querySelectorAll('[data-client-product]:not([hidden])')]
-        .map(row=>[row.dataset.clientProduct,readClientProductPacking(row)]));
+      const linkedProducts=[...form.querySelectorAll('[data-client-product]:not([hidden])')];
+      data.product_packing=Object.fromEntries(linkedProducts.map(row=>[row.dataset.clientProduct,readClientProductPacking(row)]));
+      data.product_active=Object.fromEntries(linkedProducts.map(row=>[row.dataset.clientProduct,row.querySelector('[name="linked_product_active"]').value==='true']));
+      delete data.linked_product_active;
       for(const key of ['delivery_slip','carrier_id','shipping_instructions','handling_notes'])delete data[key];
       data.deliveries=[...form.querySelectorAll('[data-delivery]')].map(row=>({
         id:row.dataset.delivery,name:row.querySelector('[name="destination_name"]').value,

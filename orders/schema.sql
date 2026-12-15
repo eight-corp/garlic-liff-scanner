@@ -171,6 +171,7 @@ create table if not exists public.orders_client_products (
   primary key(client_id,product_id)
 );
 alter table public.orders_client_products add column if not exists packing jsonb;
+alter table public.orders_client_products add column if not exists active boolean not null default true;
 create table if not exists public.orders_client_deliveries (
   id uuid primary key, client_id uuid not null references public.orders_clients(id),
   name text not null check(length(name) between 1 and 160),
@@ -387,6 +388,7 @@ begin
     'clients',coalesce((select jsonb_agg(to_jsonb(c)||jsonb_build_object(
       'can_delete',not orders_private.client_in_use(c.id),
       'product_ids',coalesce((select jsonb_agg(cp.product_id order by cp.product_id) from public.orders_client_products cp where cp.client_id=c.id),'[]'),
+      'product_active',coalesce((select jsonb_object_agg(cp.product_id,cp.active) from public.orders_client_products cp where cp.client_id=c.id),'{}'),
       'product_packing',coalesce((select jsonb_object_agg(cp.product_id,cp.packing) from public.orders_client_products cp where cp.client_id=c.id and cp.packing is not null),'{}'),
       'deliveries',jsonb_build_array(orders_private.client_destination(c.id))||coalesce((select jsonb_agg(to_jsonb(d) order by d.position,d.id) from public.orders_client_deliveries d where d.client_id=c.id and d.id<>c.id),'[]')) order by length(c.code),c.code) from public.orders_clients c),'[]'),
     'categories',(select jsonb_agg(jsonb_build_object('id',id,'name',name,'revision',revision) order by position) from public.orders_categories),
@@ -854,8 +856,8 @@ begin
     v_saved_item:=not v_new and c.id=r.client_id and exists(
       select 1 from public.orders_items where order_id=p_order_id and id=v_id and product_id=p.id);
     if not v_saved_item and (not p.active or p.archived_at is not null or not exists(
-      select 1 from public.orders_client_products where client_id=c.id and product_id=p.id)) then
-      raise exception '取引先に登録されている取扱商品を選択してください。';
+      select 1 from public.orders_client_products where client_id=c.id and product_id=p.id and active for share)) then
+      raise exception '取引先に登録されている有効な取扱商品を選択してください。';
     end if;
     n:=n+1;
   end loop;
@@ -976,8 +978,8 @@ begin
       if exists(select 1 from public.orders_items where id=v_id) then raise exception '明細IDが不正です。'; end if;
       select * into p from public.orders_products where id=v_product_id for share;
       if not found or not p.active or p.archived_at is not null or not exists(
-        select 1 from public.orders_client_products cp where cp.client_id=r.client_id and cp.product_id=v_product_id) then
-        raise exception '取引先に登録されている取扱商品を選択してください。';
+        select 1 from public.orders_client_products cp where cp.client_id=r.client_id and cp.product_id=v_product_id and cp.active for share) then
+        raise exception '取引先に登録されている有効な取扱商品を選択してください。';
       end if;
       v_changes:=v_changes+1;
     end if;
@@ -1465,6 +1467,16 @@ begin
     if p_data?'product_ids' then
       delete from public.orders_client_products where client_id=v_id and not (product_id=any(v_products));
       insert into public.orders_client_products(client_id,product_id) select v_id,x from unnest(v_products) x on conflict do nothing;
+    end if;
+    if p_data?'product_active' then
+      if jsonb_typeof(p_data->'product_active') is distinct from 'object' then raise exception '取扱状態の形式が不正です。'; end if;
+      for v_product_id,v_link in select key::uuid,value from jsonb_each(p_data->'product_active') loop
+        if p_data?'product_ids' and not(v_product_id=any(v_products)) then continue; end if;
+        if jsonb_typeof(v_link) is distinct from 'boolean' then raise exception '取扱状態は有効または無効を指定してください。'; end if;
+        update public.orders_client_products set active=v_link::text::boolean
+          where client_id=v_id and product_id=v_product_id;
+        if not found then raise exception '取引先に登録されている取扱商品を選択してください。'; end if;
+      end loop;
     end if;
     if p_data?'product_packing' then
       if jsonb_typeof(p_data->'product_packing') is distinct from 'object' then raise exception '取扱商品の梱包情報が不正です。'; end if;

@@ -75,11 +75,21 @@ test('new order lines require a client product link and past lines survive unlin
     });
     await assert.rejects(save([{...s.items[0],department:'black',product_id:s.black.id}]),/取扱商品/);
     const order=await save(s.items);
-    await rpc('admin','orders_save_master',{p_kind:'clients',p_id:s.client.id,p_revision:s.client.revision,
-      p_data:{...s.client,product_ids:[]}});
-    const edited=await save(s.items,order.header.revision,{...s.header,notes:'変更'});
-    assert.equal(edited.items[0].product_id,s.product.id);
+    const linkStatus=(client,active)=>rpc('admin','orders_save_master',{p_kind:'clients',p_id:client.id,p_revision:client.revision,
+      p_data:{name:client.name,product_active:{[s.product.id]:active}}});
+    const disabled=(await linkStatus(s.client,false)).clients.find(row=>row.id===s.client.id);
+    assert.ok(disabled.product_ids.includes(s.product.id));
+    assert.equal(disabled.product_active[s.product.id],false);
+    assert.deepEqual(disabled.product_packing,s.client.product_packing);
     const extra={...s.items[0],id:crypto.randomUUID()};
+    await assert.rejects(save([...s.items,extra],order.header.revision),/有効な取扱商品/);
+    const revised=await save(s.items,order.header.revision);
+    const enabled=(await linkStatus(disabled,true)).clients.find(row=>row.id===s.client.id);
+    assert.equal(enabled.product_active[s.product.id],true);
+    await rpc('admin','orders_save_master',{p_kind:'clients',p_id:s.client.id,p_revision:enabled.revision,
+      p_data:{...enabled,product_ids:[]}});
+    const edited=await save(s.items,revised.header.revision,{...s.header,notes:'変更'});
+    assert.equal(edited.items[0].product_id,s.product.id);
     await assert.rejects(save([...s.items,extra],edited.header.revision),/取扱商品/);
     const boot=await rpc('admin','orders_save_master',{p_kind:'clients',p_id:null,p_revision:0,p_data:{name:'別の取引先'}});
     const other=boot.clients.find(client=>client.name==='別の取引先');
