@@ -328,6 +328,8 @@ function setDraftClient(draft,client){
   const available=new Set(clientProducts(id).map(product=>product.id));
   for(const item of draft.items)if(!available.has(item.product_id))item.product_id='';
 }
+const aliasField=(label,name,value)=>field(label,name,value??'','text','maxlength="80"');
+const aliasKey=value=>String(value??'').normalize('NFKC').toLowerCase().trim();
 function savedDraftDelivery(draft){
   const saved=state.detail?.header;
   return saved?.id===draft.id&&saved.client_id===draft.header.client_id&&saved.delivery_name?saved:null;
@@ -350,7 +352,7 @@ function deliverySelect(draft,target){
   const active=deliveries.find(delivery=>delivery.id===h.delivery_id);
   return draftChoiceField(target,'deliveries',{
     id:useSaved?'__saved__':active?.id,value:useSaved?'保存済み：'+saved.delivery_name:active?.name,
-    placeholder:client?'納品先名で検索':'先に取引先を選択',disabled:!client||(!client.active&&!deliveries.length&&!saved)
+    placeholder:client?'納品先名・通称で検索':'先に取引先を選択',disabled:!client||(!client.active&&!deliveries.length&&!saved)
   });
 }
 function renderInput(){
@@ -439,7 +441,7 @@ function renderDraft(target='order-body'){
   unobserveProductPhotos($(target));
   $(target).innerHTML=`<form id="${inline?'entry-form':'draft-form'}" novalidate>
   <div class="form-grid">${d.amending?`<div class="read-field">取引先名<output>${esc(state.detail.header.client_name)}</output></div>`
-    :draftChoiceField(target,'clients',{id:client?.id,value:client?draftClientLabel(client):'',placeholder:'取引先名・店舗名・コードで検索'})}
+    :draftChoiceField(target,'clients',{id:client?.id,value:client?draftClientLabel(client):'',placeholder:'取引先名・コード・取引先／納品先の通称'})}
   ${orderDateField('出荷日','requested_ship_date',h.requested_ship_date,true)}
   ${deliverySelect(d,target)}
   ${orderDateField('着日','arrival_date',h.arrival_date)}
@@ -805,9 +807,16 @@ function closeOrder(){
 const masterNames={products:'商品一覧',clients:'取引先一覧',carriers:'配送業者一覧'};
 function pickerChoices({kind,ctx}){
   const h=ctx.draft.header;
-  if(kind==='clients')return state.boot.clients.filter(c=>c.active||c.id===h.client_id).map(c=>({...c,label:draftClientLabel(c),meta:c.code.startsWith('C-')&&c.code.length===38?'':c.code}));
+  if(kind==='clients')return state.boot.clients.filter(c=>c.active||c.id===h.client_id).flatMap(c=>{
+    const label=draftClientLabel(c),code=c.code.startsWith('C-')&&c.code.length===38?'':c.code;
+    const meta=[code,c.alias&&'通称 '+c.alias].filter(Boolean).join(' / ');
+    return [{...c,label,meta},...(c.active?c.deliveries??[]:[]).filter(d=>d.active&&d.alias).map(delivery=>({
+      id:'delivery:'+delivery.id,alias:delivery.alias,client:c,delivery,label:label+' → '+delivery.name,
+      meta:'通称 '+delivery.alias,aliasOnly:true
+    }))];
+  });
   if(kind==='deliveries'){
-    const choices=(state.boot.clients.find(c=>c.id===h.client_id)?.deliveries||[]).filter(d=>d.active).map(d=>({...d,label:d.name}));
+    const choices=(state.boot.clients.find(c=>c.id===h.client_id)?.deliveries||[]).filter(d=>d.active).map(d=>({...d,label:d.name,meta:d.alias?'通称 '+d.alias:''}));
     const saved=savedDraftDelivery(ctx.draft);
     if(saved)choices.unshift({id:'__saved__',label:'保存済み：'+saved.delivery_name});
     return choices;
@@ -848,14 +857,17 @@ function showDraftChoices(picker){
   if(openDraftPicker!==picker)closeDraftChoices();
   openDraftPicker=picker;
   const query=input.value===input.defaultValue?'':input.value;
-  const matches=pickerChoices(picker).filter(choice=>matchesOrderChoice(query,[choice.label,choice.meta]));
+  const key=aliasKey(query);
+  const matches=pickerChoices(picker).filter(choice=>choice.aliasOnly
+    ?key&&matchesOrderChoice(query,[choice.alias])
+    :matchesOrderChoice(query,[choice.label,choice.meta]));
   const choices=[...matches];
   if(input.dataset.choiceId&&!query.trim())choices.push({id:'',label:'選択を解除'});
   const canAdd=kind==='clients'||(kind==='deliveries'&&state.boot.clients.some(c=>c.id===ctx.draft.header.client_id&&c.active));
   if(canAdd)choices.push({id:'',add:true,label:entryMasterLabels[kind]+'を新規追加'});
   menu.innerHTML=(matches.length?'':'<div class="draft-choice-empty" role="status">該当する候補はありません</div>')
-    +choices.map(({id,label,meta,add},index)=>`<div id="${menu.id}-${index}" role="option" aria-selected="false"
-      data-choice-value="${esc(id)}"${add?' data-add-choice':''}><strong>${esc(label)}</strong>${meta?`<small>${esc(meta)}</small>`:''}</div>`).join('');
+    +choices.map(({id,label,meta,add,alias},index)=>`<div id="${menu.id}-${index}" role="option" aria-selected="false"
+      data-choice-value="${esc(id)}"${add?' data-add-choice':''}${key&&aliasKey(alias)===key?' data-exact-alias':''}><strong>${esc(label)}</strong>${meta?`<small>${esc(meta)}</small>`:''}</div>`).join('');
   input.removeAttribute('aria-activedescendant');
   input.setAttribute('aria-expanded','true');
   if(!menu.matches(':popover-open'))menu.showPopover();
@@ -867,7 +879,8 @@ function selectEntryMaster(picker,id){
   const choice=id?pickerChoices(picker).find(row=>row.id===id):null;
   if(id&&!choice)throw new Error('候補が変更されました。選択し直してください。');
   if(kind==='clients'){
-    setDraftClient(ctx.draft,choice);
+    setDraftClient(ctx.draft,choice?.client??choice);
+    if(choice?.delivery)setDelivery(h,choice.delivery);
   }else if(kind==='deliveries'){
     if(id==='__saved__'){
       const saved=savedDraftDelivery(ctx.draft);
@@ -922,7 +935,8 @@ function bindDraftChoices(root){
         const active=choices.findIndex(option=>option.id===input.getAttribute('aria-activedescendant'));
         if(event.key==='Enter'){
           const matches=choices.filter(option=>option.dataset.choiceValue);
-          const choice=choices[active]??(matches.length===1?matches[0]:null);
+          const exact=matches.filter(option=>option.hasAttribute('data-exact-alias'));
+          const choice=choices[active]??(exact.length===1?exact[0]:matches.length===1?matches[0]:null);
           if(wasOpen&&choice)useDraftChoice(picker,choice);
         }else if(choices.length){
           const next=event.key==='ArrowDown'?Math.min(active+1,choices.length-1):active<0?choices.length-1:Math.max(active-1,0);
@@ -943,7 +957,8 @@ function bindDraftChoices(root){
 function entryMasterDialog(){
   const {kind,input}=entryPicker,label=entryMasterLabels[kind];
   const query=input.value===input.defaultValue?'':input.value;
-  const fields=field(kind==='clients'?'取引先名':'納品先名','name',query.trim(),'text','required maxlength="160"');
+  const fields=field(kind==='clients'?'取引先名':'納品先名','name',query.trim(),'text','required maxlength="160"')
+    +aliasField('通称','alias','');
   actionDialog(label+'を新規追加',`<form id="entry-master-form" data-kind="${kind}" data-id="${crypto.randomUUID()}"><div class="form-grid">${fields}</div><div class="dialog-actions">${button('close-action','検索に戻る','left','secondary left')}<button class="primary" type="submit">${icon('save')}追加して選択</button></div></form>`);
   $('entry-master-form').elements.name.focus();
 }
@@ -1353,7 +1368,7 @@ function renderMaster(){
   const deliveryLabels=r=>(r.deliveries||[]).filter(d=>d.active).map(d=>d.name);
   const productList=kind==='products';
   const productQuery=productList&&productNameKey(query);
-  const matches=r=>[r.code,r.name,r.specification,r.pack_size,state.boot.product_units?.find(u=>u.id===r.measure_unit_id)?.name,parcelPackingLabel(r),r.notes,categoryName(r.department)??'未分類',productLabels(r.product_ids).join('、'),deliveryLabels(r).join('、')].join(' ').toLocaleLowerCase().includes(query)
+  const matches=r=>[r.code,r.name,r.specification,r.pack_size,state.boot.product_units?.find(u=>u.id===r.measure_unit_id)?.name,parcelPackingLabel(r),r.notes,categoryName(r.department)??'未分類',productLabels(r.product_ids).join('、'),deliveryLabels(r).join('、'),r.alias,...(r.deliveries||[]).filter(d=>d.active).map(d=>d.alias)].join(' ').toLocaleLowerCase().includes(query)
     ||(productQuery&&productNameKey(r.name).includes(productQuery));
   const rows=state.boot[kind].filter(r=>!r.archived_at);
   if(productList)rows.sort(compareProductNames);
@@ -1383,7 +1398,7 @@ function renderMaster(){
     :kind==='clients'?button('import-clients','梱包早見表から取込','plus'):'';
   $('view').removeAttribute('aria-busy');
   $('view').innerHTML=`<div class="page-heading"><h2>${masterNames[kind]}</h2><div class="row">${filterColumns?button('clear-master-filters','絞り込み解除','reset'):''}${canEdit?productActions+button('new-master','追加','plus','primary'):''}</div></div>
-    <form id="master-filter" class="filters"><label class="wide">検索<input type="search" name="q" value="${esc(state.masterQuery)}" placeholder="${kind==='products'?'JANコード・商品名・カテゴリ':kind==='clients'?'取引先名・納品先名・取扱商品・備考':'コード・名称'}"></label><button type="submit" class="primary">${icon('search')}検索</button></form>
+    <form id="master-filter" class="filters"><label class="wide">検索<input type="search" name="q" value="${esc(state.masterQuery)}" placeholder="${kind==='products'?'JANコード・商品名・カテゴリ':kind==='clients'?'取引先名・納品先名・通称・取扱商品・備考':'コード・名称'}"></label><button type="submit" class="primary">${icon('search')}検索</button></form>
     ${tableRegion(masterNames[kind]+'の表')}<table class="master-table ${kind}" ${filterColumns?`id="${tableId}-column-table" data-filter-scope="${kind}"`:''}><thead><tr>${filterColumns?filterColumns.map(([key,label])=>columnHeading(key,label)).join(''):'<th scope="col">コード</th><th scope="col">名称</th><th scope="col">有効</th>'}</tr></thead><tbody>${groups.map(group=>{
       const [r]=group;
       const grouped=group.length>1;
@@ -1574,10 +1589,13 @@ function bulkDeleteProductsDialog(){
 function deliveryRow(delivery={id:crypto.randomUUID(),name:''}){
   return `<tr data-delivery="${esc(delivery.id)}">
     <td><input type="text" name="destination_name" value="${esc(delivery.name)}" aria-label="納品先名" maxlength="160" required></td>
+    <td><input type="text" name="destination_alias" value="${esc(delivery.alias)}" aria-label="納品先の通称" maxlength="80"></td>
     <td><button type="button" class="icon-button" data-action="remove-delivery" title="納品先を削除" aria-label="納品先を削除">${icon('trash')}</button></td></tr>`;
 }
 function clientDeliveryFields(record){
-  return `<td><output aria-label="取引先の納品先名">${esc(record.name)}</output></td><td>—</td>`;
+  const initial=record.deliveries?.find(d=>d.id===record.id);
+  return `<td><output aria-label="取引先の納品先名">${esc(record.name)}</output></td>
+    <td><input type="text" name="default_delivery_alias" value="${esc(initial?.alias)}" aria-label="取引先の納品先の通称" maxlength="80"></td><td>—</td>`;
 }
 function updateDeliverySummary(){
   const first=$('client-delivery').querySelector('output').textContent.trim();
@@ -1625,10 +1643,10 @@ function masterDialog(id,kind=state.master){
       }
       const selected=new Set(record.product_ids||[]);
       const products=state.boot.products.filter(p=>selected.has(p.id)&&!p.archived_at).sort(compareProductNames);
-      fields+=`<label class="full">備考<textarea name="notes" aria-label="備考" maxlength="2000">${esc(record.notes??'')}</textarea></label>
+      fields+=aliasField('取引先の通称','alias',record.alias)+`<label class="full">備考<textarea name="notes" aria-label="備考" maxlength="2000">${esc(record.notes??'')}</textarea></label>
         <details class="delivery-editor full"><summary>納品先 <span id="delivery-summary"></span></summary>
         <div class="row delivery-editor-actions">${button('add-delivery','納品先を追加','plus')}</div>
-        ${tableRegion('納品先名の表','client-delivery-table')}<table><thead><tr><th scope="col">納品先名</th><th scope="col">操作</th></tr></thead>
+        ${tableRegion('納品先名の表','client-delivery-table')}<table><thead><tr><th scope="col">納品先名</th><th scope="col">通称</th><th scope="col">操作</th></tr></thead>
         <tbody id="delivery-rows"><tr id="client-delivery">${clientDeliveryFields(record)}</tr>${(record.deliveries||[]).filter(d=>!d.is_client&&d.id!==record.id&&d.active).map(deliveryRow).join('')}</tbody></table></div></details>
         <fieldset class="product-choices full"><legend>取扱商品</legend>
         ${button('toggle-client-product-picker','商品を追加','plus','secondary','aria-expanded="false" aria-controls="client-product-picker"')}
@@ -2276,9 +2294,11 @@ document.addEventListener('submit',async event=>{
         .map(row=>[row.dataset.clientProduct,readClientProductPacking(row)]));
       for(const key of ['delivery_slip','carrier_id','shipping_instructions','handling_notes'])delete data[key];
       data.deliveries=[...form.querySelectorAll('[data-delivery]')].map(row=>({
-        id:row.dataset.delivery,name:row.querySelector('[name="destination_name"]').value,active:true,
+        id:row.dataset.delivery,name:row.querySelector('[name="destination_name"]').value,
+        alias:row.querySelector('[name="destination_alias"]').value,active:true,
       }));
       delete data.destination_name;
+      delete data.destination_alias;
     }
     await busy($('action-dialog'),async()=>{
       if(photo?.size)data.photo_data=(await prepareAttachment(photo)).data;

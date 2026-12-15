@@ -178,6 +178,10 @@ create table if not exists public.orders_client_deliveries (
   phone text not null default '' check(length(phone)<=60), active boolean not null default true,
   position integer not null, updated_at timestamptz not null default now()
 );
+-- Optional shorthand for order entry.
+alter table public.orders_clients add column if not exists alias text not null default '' check(length(alias)<=80);
+alter table public.orders_client_deliveries add column if not exists alias text not null default '' check(length(alias)<=80);
+-- End order entry shorthand.
 create table if not exists public.orders_orders (
   id uuid primary key, order_no bigint generated always as identity unique,
   department text not null check(department in ('dry','black','processed')),
@@ -362,8 +366,10 @@ left join lateral (
 create or replace function orders_private.client_destination(p_client_id uuid)
 returns jsonb language sql stable security definer set search_path=pg_catalog,public as $$
   select jsonb_build_object('id',c.id,'client_id',c.id,'name',left(concat_ws(' ',c.name,nullif(c.store_name,'')),160),
-    'postal_code',c.postal_code,'address',c.address,'phone',c.phone,'active',true,'position',0,'is_client',true)
-  from public.orders_clients c where c.id=p_client_id;
+    'postal_code',c.postal_code,'address',c.address,'phone',c.phone,'active',true,'position',0,'is_client',true,
+    'alias',coalesce(d.alias,''))
+  from public.orders_clients c left join public.orders_client_deliveries d on d.id=c.id and d.client_id=c.id
+  where c.id=p_client_id;
 $$;
 
 create or replace function orders_private.client_in_use(p_client_id uuid)
@@ -1450,10 +1456,13 @@ begin
       if exists(select 1 from unnest(v_products) x(id) left join public.orders_products p on p.id=x.id
         where p.id is null or (not p.active and not exists(select 1 from public.orders_client_products cp where cp.client_id=v_id and cp.product_id=p.id))) then raise exception '取扱商品に利用できない商品があります。'; end if;
     end if;
-    insert into public.orders_clients(id,code,name,store_name,contact_name,phone,postal_code,address,default_carrier_id,active,notes)
+    if length(btrim(p_data->>'alias'))>80 or length(btrim(p_data->>'default_delivery_alias'))>80 then
+      raise exception '通称は80文字以内で入力してください。';
+    end if;
+    insert into public.orders_clients(id,code,name,store_name,contact_name,phone,postal_code,address,default_carrier_id,active,notes,alias)
       values(v_id,v_code,v_name,left(coalesce(p_data->>'store_name',c.store_name,''),160),left(coalesce(p_data->>'contact_name',c.contact_name,''),100),left(coalesce(p_data->>'phone',c.phone,''),60),v_postal,left(coalesce(p_data->>'address',c.address,''),500),v_carrier,coalesce((p_data->>'active')::boolean,true),
-        left(coalesce(case when p_data?'notes' then p_data->>'notes' else c.notes end,''),2000))
-      on conflict(id) do update set code=excluded.code,name=excluded.name,store_name=excluded.store_name,contact_name=excluded.contact_name,phone=excluded.phone,postal_code=excluded.postal_code,address=excluded.address,default_carrier_id=excluded.default_carrier_id,active=excluded.active,notes=excluded.notes,revision=orders_clients.revision+1,updated_at=now();
+        left(coalesce(case when p_data?'notes' then p_data->>'notes' else c.notes end,''),2000),coalesce(btrim(p_data->>'alias'),c.alias,''))
+      on conflict(id) do update set code=excluded.code,name=excluded.name,store_name=excluded.store_name,contact_name=excluded.contact_name,phone=excluded.phone,postal_code=excluded.postal_code,address=excluded.address,default_carrier_id=excluded.default_carrier_id,active=excluded.active,notes=excluded.notes,alias=excluded.alias,revision=orders_clients.revision+1,updated_at=now();
     if p_data?'product_ids' then
       delete from public.orders_client_products where client_id=v_id and not (product_id=any(v_products));
       insert into public.orders_client_products(client_id,product_id) select v_id,x from unnest(v_products) x on conflict do nothing;
@@ -1490,11 +1499,13 @@ begin
         if not found then raise exception '梱包情報を設定する商品を取扱商品に追加してください。'; end if;
       end loop;
     end if;
-    insert into public.orders_client_deliveries(id,client_id,name,postal_code,address,phone,active,position)
-      select client.id,client.id,left(concat_ws(' ',client.name,nullif(client.store_name,'')),160),client.postal_code,client.address,client.phone,true,0
+    insert into public.orders_client_deliveries(id,client_id,name,postal_code,address,phone,active,position,alias)
+      select client.id,client.id,left(concat_ws(' ',client.name,nullif(client.store_name,'')),160),client.postal_code,client.address,client.phone,true,0,coalesce(btrim(p_data->>'default_delivery_alias'),'')
       from public.orders_clients client where client.id=v_id
       on conflict(id) do update set name=excluded.name,postal_code=excluded.postal_code,address=excluded.address,
-        phone=excluded.phone,active=true,position=0,updated_at=now() where orders_client_deliveries.client_id=v_id;
+        phone=excluded.phone,active=true,position=0,updated_at=now(),
+        alias=coalesce(btrim(p_data->>'default_delivery_alias'),orders_client_deliveries.alias)
+      where orders_client_deliveries.client_id=v_id;
     if not found then raise exception '取引先の納品先IDが競合しています。'; end if;
     if p_data?'deliveries' then
       if jsonb_typeof(p_data->'deliveries') is distinct from 'array' then raise exception '納品先の形式が不正です。'; end if;
@@ -1508,17 +1519,19 @@ begin
         if exists(select 1 from public.orders_client_deliveries where id=v_delivery_id and client_id<>v_id) then raise exception '別の取引先の納品先は登録できません。'; end if;
         if nullif(btrim(v_delivery->>'name'),'') is null or length(btrim(v_delivery->>'name'))>160 then raise exception '納品先名は160文字以内で入力してください。'; end if;
         if length(coalesce(v_delivery->>'address',''))>500 or length(coalesce(v_delivery->>'phone',''))>60 then raise exception '納品先の住所・電話番号が長すぎます。'; end if;
+        if length(btrim(v_delivery->>'alias'))>80 then raise exception '通称は80文字以内で入力してください。'; end if;
         v_postal:=translate(btrim(coalesce(v_delivery->>'postal_code','')),'０１２３４５６７８９－','0123456789-');
         if v_postal<>'' and v_postal!~'^[0-9]{3}-?[0-9]{4}$' then raise exception '納品先の郵便番号は7桁の数字で入力してください。'; end if;
         if length(v_postal)=7 then v_postal:=left(v_postal,3)||'-'||right(v_postal,4); end if;
         v_position:=v_position+1; v_delivery_ids:=array_append(v_delivery_ids,v_delivery_id);
-        insert into public.orders_client_deliveries(id,client_id,name,postal_code,address,phone,active,position)
-          values(v_delivery_id,v_id,btrim(v_delivery->>'name'),v_postal,btrim(coalesce(v_delivery->>'address','')),btrim(coalesce(v_delivery->>'phone','')),coalesce((v_delivery->>'active')::boolean,true),v_position)
+        insert into public.orders_client_deliveries(id,client_id,name,postal_code,address,phone,active,position,alias)
+          values(v_delivery_id,v_id,btrim(v_delivery->>'name'),v_postal,btrim(coalesce(v_delivery->>'address','')),btrim(coalesce(v_delivery->>'phone','')),coalesce((v_delivery->>'active')::boolean,true),v_position,coalesce(btrim(v_delivery->>'alias'),''))
           on conflict(id) do update set name=excluded.name,
             postal_code=case when v_delivery?'postal_code' then excluded.postal_code else orders_client_deliveries.postal_code end,
             address=case when v_delivery?'address' then excluded.address else orders_client_deliveries.address end,
             phone=case when v_delivery?'phone' then excluded.phone else orders_client_deliveries.phone end,
-            active=excluded.active,position=excluded.position,updated_at=now()
+            active=excluded.active,position=excluded.position,updated_at=now(),
+            alias=coalesce(btrim(v_delivery->>'alias'),orders_client_deliveries.alias)
           where orders_client_deliveries.client_id=excluded.client_id;
         if not found then raise exception '別の取引先の納品先は登録できません。'; end if;
       end loop;
@@ -1719,7 +1732,7 @@ begin
       'case_format',p_data->>'case_format','parcel_case_limit',p_data->>'parcel_case_limit','packing_method',p_data->>'packing_method'));
   elsif p_kind='clients' then
     v_result:=orders_private.save_master(p_worker_id,'clients',p_id,0,jsonb_build_object(
-      'name',p_data->>'name','store_name',p_data->>'store_name','contact_name',p_data->>'contact_name',
+      'name',p_data->>'name','alias',p_data->>'alias','store_name',p_data->>'store_name','contact_name',p_data->>'contact_name',
       'phone',v_phone,'address',v_address,'postal_code',p_data->>'postal_code','default_carrier_id',p_data->>'default_carrier_id'));
   else
     v_client_id:=nullif(p_data->>'client_id','')::uuid;
@@ -1728,6 +1741,7 @@ begin
     if length(v_name) not between 1 and 160 or length(v_address)>500 or length(v_phone)>60 then
       raise exception '納品先名・住所・電話番号を確認してください。';
     end if;
+    if length(btrim(p_data->>'alias'))>80 then raise exception '通称は80文字以内で入力してください。'; end if;
     v_postal:=translate(btrim(coalesce(p_data->>'postal_code','')),'０１２３４５６７８９－','0123456789-');
     if v_postal<>'' and v_postal!~'^[0-9]{3}-?[0-9]{4}$' then raise exception '郵便番号は7桁の数字で入力してください。'; end if;
     if length(v_postal)=7 then v_postal:=left(v_postal,3)||'-'||right(v_postal,4); end if;
@@ -1741,8 +1755,8 @@ begin
       raise exception '追加の有効な納品先は100件までです。';
     end if;
     select coalesce(max(position),0)+1 into v_position from public.orders_client_deliveries where client_id=v_client_id;
-    insert into public.orders_client_deliveries(id,client_id,name,postal_code,address,phone,position)
-      values(p_id,v_client_id,v_name,v_postal,v_address,v_phone,v_position);
+    insert into public.orders_client_deliveries(id,client_id,name,postal_code,address,phone,position,alias)
+      values(p_id,v_client_id,v_name,v_postal,v_address,v_phone,v_position,coalesce(btrim(p_data->>'alias'),''));
     update public.orders_clients set revision=revision+1,updated_at=now() where id=v_client_id;
   end if;
   perform orders_private.event(null,p_worker_id,'entry_master',jsonb_build_object('kind',p_kind,'id',p_id,'request',v_request));

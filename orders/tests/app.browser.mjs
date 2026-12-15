@@ -111,10 +111,12 @@ try {
       await clientOptions.getByText('該当する候補はありません').waitFor();
       await clientOptions.getByRole('option',{name:'取引先を新規追加',exact:true}).click();
       assert.equal(await picker.getByLabel('取引先名').inputValue(),'現地取引先');
+      await picker.getByLabel('通称',{exact:true}).fill('現地');
       await picker.getByRole('button',{name:'追加して選択'}).click();
       await picker.waitFor({state:'hidden'});
       const quickClient=(await rpc('sales','orders_bootstrap')).clients.find(c=>c.name==='現地取引先');
       assert.equal(quickClient.code,'0003');
+      assert.equal(quickClient.alias,'現地');
       assert.equal(await clientInput.getAttribute('data-choice-id'),quickClient.id);
       assert.equal(await deliveryInput.getAttribute('data-choice-id'),quickClient.id);
       await deliveryInput.fill('弘前倉庫');
@@ -123,8 +125,20 @@ try {
       await picker.getByRole('button',{name:'検索に戻る',exact:true}).click();
       assert.equal(await deliveryInput.inputValue(),'弘前倉庫');
       await deliveryOptions.getByRole('option',{name:'納品先を新規追加',exact:true}).click();
+      await picker.getByLabel('通称',{exact:true}).fill('弘前便');
       await picker.getByRole('button',{name:'追加して選択'}).click();
       await picker.waitFor({state:'hidden'});
+      assert.equal(await deliveryInput.inputValue(),'弘前倉庫');
+      await clientInput.fill('現地');
+      await clientInput.press('Enter');
+      assert.equal(await clientInput.getAttribute('data-choice-id'),quickClient.id);
+      await chooseDraftOption(clientInput,s.client.id);
+      await clientInput.fill('弘前便');
+      await clientInput.press('Enter');
+      assert.equal(await clientInput.getAttribute('data-choice-id'),quickClient.id);
+      assert.equal(await deliveryInput.inputValue(),'弘前倉庫');
+      await deliveryInput.fill('弘前便');
+      await deliveryInput.press('Enter');
       assert.equal(await deliveryInput.inputValue(),'弘前倉庫');
       assert.equal(await productInput.isDisabled(),true);
       const masters=await rpc('admin','orders_save_master',{p_kind:'products',p_id:null,p_revision:0,
@@ -787,6 +801,7 @@ try {
       assert.equal(await master.getByLabel('店舗名',{exact:true}).count(),0);
       assert.equal(await master.getByLabel('郵便番号',{exact:true}).count(),0);
       await master.getByLabel('取引先名',{exact:true}).fill('テスト取引先 本店');
+      await master.getByLabel('取引先の通称',{exact:true}).fill('試験取引');
       await master.getByLabel('備考',{exact:true}).fill('午前中に連絡\n受付は東口');
       const deliveryEditor=master.locator('.delivery-editor');
       const deliverySummary=deliveryEditor.locator('summary');
@@ -796,11 +811,13 @@ try {
       assert.equal(await master.getByLabel('取引先の納品先名',{exact:true}).innerText(),'テスト取引先 本店');
       assert.equal(await master.locator('#client-delivery button').count(),0);
       const destinationsTable=master.getByRole('region',{name:'納品先名の表'}).getByRole('table');
-      assert.deepEqual(await destinationsTable.getByRole('columnheader').allTextContents(),['納品先名','操作']);
+      assert.deepEqual(await destinationsTable.getByRole('columnheader').allTextContents(),['納品先名','通称','操作']);
+      await master.getByLabel('取引先の納品先の通称',{exact:true}).fill('本店便');
       assert.equal(await destinationsTable.locator('tbody tr').count(),2);
       await master.getByRole('button',{name:'納品先を追加',exact:true}).click();
       const extraDelivery=master.locator('[data-delivery]').last();
       await extraDelivery.getByLabel('納品先名',{exact:true}).fill('東倉庫');
+      await extraDelivery.getByLabel('納品先の通称',{exact:true}).fill('東便');
       assert.equal(await deliverySummary.innerText(),'納品先 テスト取引先 本店 他2件');
       const extraDeliveryId=await extraDelivery.getAttribute('data-delivery');
       await master.getByRole('button',{name:'納品先を追加',exact:true}).click();
@@ -944,6 +961,9 @@ try {
       assert.equal(await savedDestination.isVisible(),false);
       await deliverySummary.click();
       assert.equal(await savedDestination.inputValue(),'東倉庫');
+      assert.equal(await master.getByLabel('取引先の通称',{exact:true}).inputValue(),'試験取引');
+      assert.equal(await master.getByLabel('取引先の納品先の通称',{exact:true}).inputValue(),'本店便');
+      assert.equal(await master.locator('[data-delivery]').last().getByLabel('納品先の通称',{exact:true}).inputValue(),'東便');
       await savedDestination.fill('東倉庫（変更後）');
       await deliverySummary.click();
       assert.equal(await master.getByLabel('備考',{exact:true}).inputValue(),'午前中に連絡\n受付は東口');
