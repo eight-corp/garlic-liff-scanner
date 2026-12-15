@@ -759,6 +759,7 @@ let activeCardPopup = null;
 let cardPopupAnchor = null;
 let drag = null;
 let skipPreviewClick = false;
+const cardLongPressDelay = 600;
 
 function scalePrintPreview() {
   const sheet = labelPreview.firstElementChild;
@@ -874,7 +875,7 @@ function copyCards(id, targets) {
 }
 
 labelPreview.addEventListener('click', event => {
-  if (event.detail && skipPreviewClick) return;
+  if (skipPreviewClick && (event.detail || event.pointerType === 'touch')) return;
   const card = event.target.closest('.preview-card');
   const empty = event.target.closest('.preview-empty');
   if (card) openCopyMenu(card);
@@ -910,13 +911,9 @@ placeForm.addEventListener('submit', event => {
   renderQueue();
   labelPreview.querySelector('[data-slot="' + index + '"] button')?.focus({preventScroll: true});
 });
-labelPreview.addEventListener('contextmenu', event => {
-  const card = event.target.closest('.preview-card');
-  if (!card || drag || event.pointerType === 'touch') return;
-  event.preventDefault();
-  const slot = Number(card.closest('[data-slot]').dataset.slot);
-  const page = printPages[previewPage];
-  const id = page[slot];
+function removePreviewCard(pageIndex, slot) {
+  const page = printPages[pageIndex];
+  const id = page?.[slot];
   const item = queue.get(id);
   if (!item || !confirmPrintRemoval(item, 1)) return;
   page[slot] = null;
@@ -925,6 +922,13 @@ labelPreview.addEventListener('contextmenu', event => {
   else queue.delete(id);
   arrangePrint = true;
   renderQueue();
+}
+labelPreview.addEventListener('contextmenu', event => {
+  const card = event.target.closest('.preview-card');
+  if (!card) return;
+  event.preventDefault();
+  if (drag || event.pointerType === 'touch' || event.sourceCapabilities?.firesTouchEvents) return;
+  removePreviewCard(previewPage, Number(card.closest('[data-slot]').dataset.slot));
 });
 document.addEventListener('pointerdown', event => {
   if (activeCardPopup && !activeCardPopup.contains(event.target)) closeCardPopup();
@@ -1023,13 +1027,14 @@ function clearCardDrag() {
   if (!drag) return;
   const active = drag;
   drag = null;
+  window.clearTimeout(active.longPressTimer);
   window.clearTimeout(active.pageTimer);
   active.follower?.remove();
   if (labelPreview.hasPointerCapture(active.pointerId)) labelPreview.releasePointerCapture(active.pointerId);
 }
 
 labelPreview.addEventListener('pointerdown', event => {
-  if (event.button !== 0 || drag) return;
+  if (event.button !== 0 || drag || (event.pointerType === 'touch' && !event.isPrimary)) return;
   skipPreviewClick = false;
   const card = event.target.closest('.preview-card');
   if (!card) return;
@@ -1040,12 +1045,22 @@ labelPreview.addEventListener('pointerdown', event => {
     original: slot.querySelector('.card-label'), start, previous: start, target: null, moving: false, edge: 0,
     copying: false, copies: new Map()};
   card.setPointerCapture(event.pointerId);
+  if (event.pointerType === 'touch') {
+    const active = drag;
+    active.longPressTimer = window.setTimeout(() => {
+      if (drag !== active || document.hidden) return;
+      active.longPressed = true;
+      skipPreviewClick = true;
+      removePreviewCard(active.sourcePage, active.sourceSlot);
+    }, cardLongPressDelay);
+  }
 });
 labelPreview.addEventListener('pointermove', event => {
-  if (!drag || event.pointerId !== drag.pointerId) return;
+  if (!drag || event.pointerId !== drag.pointerId || drag.longPressed) return;
   const point = {x: event.clientX, y: event.clientY};
   if (!drag.moving) {
     if (Math.hypot(point.x - drag.start.x, point.y - drag.start.y) < 7) return;
+    window.clearTimeout(drag.longPressTimer);
     drag.moving = true;
     labelPreview.setPointerCapture(event.pointerId);
     const card = drag.original.getBoundingClientRect();

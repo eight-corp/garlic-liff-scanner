@@ -195,6 +195,7 @@ dialog::backdrop { background: #10291878; }
   touch-action: none;
 }
 .preview-empty { cursor: pointer; color: #637d6a; font-size: 28pt; }
+.preview-card { -webkit-touch-callout: none; user-select: none; }
 .preview-empty:disabled { color: transparent; }
 .preview-card:hover, .preview-card[aria-expanded="true"],
 .preview-empty:hover:not(:disabled), .preview-empty[aria-expanded="true"], .preview-slot.drop-target {
