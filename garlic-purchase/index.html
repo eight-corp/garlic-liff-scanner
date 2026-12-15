@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>にんにく仕入管理</title>
-  <link rel="stylesheet" href="styles.css?v=receipt-active-state">
+  <link rel="stylesheet" href="styles.css?v=receipt-column-filters">
   <script src="../shared/business-auth.js?v=20260928-session-persistence" defer></script>
   <script src="../shared/business-config.js" defer></script>
   <link rel="stylesheet" href="../shared/supplier-tabs.css">
@@ -14,7 +14,7 @@
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"
     integrity="sha384-lQXOAyZwHXE55JFyrOMB7nY2Wv+m5ZWNtJcHrd1rceRQXAYNLak8ukN5TjBTcIwz"
     crossorigin="anonymous" defer></script>
-  <script src="app.js?v=receipt-active-state" defer></script>
+  <script src="app.js?v=receipt-column-filters" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -44,32 +44,53 @@
           <button id="receipt-create" class="primary" type="button" hidden>＋ カードを登録</button>
           <a class="print-jump" href="#labels">カード印刷へ ↓</a>
         </div>
-        <details class="receipt-filter-box">
-          <summary>絞り込み</summary>
-          <div class="bar" id="receipt-filters">
+        <div class="receipt-list-summary">
+          <p class="result" id="receipt-count"></p>
+          <button id="receipt-filter-clear" type="button" hidden>絞り込み解除</button>
+        </div>
+        <div id="receipt-filters" popover role="group" aria-labelledby="receipt-filter-title">
+          <strong id="receipt-filter-title"></strong>
+          <div data-filter-fields="date" hidden>
             <label>仕入日（開始）<input id="receipt-filter-start" type="date"></label>
             <label>仕入日（終了）<input id="receipt-filter-end" type="date"></label>
-            <label>規格<select id="receipt-filter-grade" aria-label="規格"><option value="">すべて</option></select></label>
-            <label>返却<select id="receipt-filter-return" aria-label="返却"><option value="">すべて</option><option value="with">あり</option><option value="without">なし</option></select></label>
-            <label>状態<select id="receipt-filter-status"><option value="">有効のみ</option><option value="inactive">無効のみ</option><option value="all">すべて</option></select></label>
-            <button id="receipt-filter-clear" type="button">クリア</button>
           </div>
-        </details>
-        <p class="result" id="receipt-count"></p>
+          <div data-filter-fields="grade" hidden>
+            <label>規格<select id="receipt-filter-grade"><option value="">すべて</option></select></label>
+          </div>
+          <div data-filter-fields="return" hidden>
+            <label>返却<select id="receipt-filter-return"><option value="">すべて</option><option value="with">あり</option><option value="without">なし</option></select></label>
+          </div>
+          <div data-filter-fields="status" hidden>
+            <label>状態<select id="receipt-filter-status"><option value="">有効のみ</option><option value="inactive">無効のみ</option><option value="all">すべて</option></select></label>
+          </div>
+          <button id="receipt-filter-clear-column" type="button">この列の絞り込みを解除</button>
+        </div>
         <div class="table-wrap"><table>
           <thead id="receipt-columns">
             <tr>
               <th scope="col"><button type="button" data-sort="entry_no">№</button></th>
-              <th scope="col"><button type="button" data-sort="receipt_date">仕入日</button></th>
+              <th scope="col"><div class="receipt-column-heading"><button type="button" data-sort="receipt_date">仕入日</button>
+                <button type="button" class="receipt-filter-toggle" data-receipt-filter="date" aria-expanded="false" aria-controls="receipt-filters"
+                  aria-label="仕入日で絞り込む" title="仕入日で絞り込む"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../orders/icons.svg#filter"></use></svg></button>
+              </div></th>
               <th scope="col"><button type="button" data-sort="supplier_name">生産者</button></th>
               <th scope="col"><button type="button" data-sort="management_no">生産者番号</button></th>
-              <th scope="col"><button type="button" data-sort="grade">規格</button></th>
+              <th scope="col"><div class="receipt-column-heading"><button type="button" data-sort="grade">規格</button>
+                <button type="button" class="receipt-filter-toggle" data-receipt-filter="grade" aria-expanded="false" aria-controls="receipt-filters"
+                  aria-label="規格で絞り込む" title="規格で絞り込む"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../orders/icons.svg#filter"></use></svg></button>
+              </div></th>
               <th scope="col" class="receipt-card-count"><button type="button" data-sort="required_cards">枚数</button></th>
               <th scope="col" data-price-field><button type="button" data-sort="price">仕入価格</button></th>
               <th scope="col"><button type="button" data-sort="brix">糖度</button></th>
-              <th scope="col"><button type="button" data-sort="returns">返却</button></th>
+              <th scope="col"><div class="receipt-column-heading"><button type="button" data-sort="returns">返却</button>
+                <button type="button" class="receipt-filter-toggle" data-receipt-filter="return" aria-expanded="false" aria-controls="receipt-filters"
+                  aria-label="返却で絞り込む" title="返却で絞り込む"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../orders/icons.svg#filter"></use></svg></button>
+              </div></th>
               <th scope="col"><button type="button" data-sort="handler">担当</button></th>
-              <th scope="col">操作</th>
+              <th scope="col"><div class="receipt-column-heading"><span>状態・操作</span>
+                <button type="button" class="receipt-filter-toggle" data-receipt-filter="status" aria-expanded="false" aria-controls="receipt-filters"
+                  aria-label="状態で絞り込む" title="状態で絞り込む"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../orders/icons.svg#filter"></use></svg></button>
+              </div></th>
             </tr>
           </thead>
           <tbody id="receipt-rows"></tbody>

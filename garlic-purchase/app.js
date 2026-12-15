@@ -58,6 +58,12 @@ let editingReceipt;
 let editingSupplier;
 let editingSupplierKind;
 let receiptId;
+const receiptFilters = $('receipt-filters');
+const receiptColumnHeaders = $('receipt-columns');
+const receiptFilterButtons = receiptColumnHeaders.querySelectorAll('[data-receipt-filter]');
+const receiptFilterFields = new Map([...receiptFilters.querySelectorAll('[data-filter-fields]')]
+  .map(group => [group.dataset.filterFields, group]));
+let receiptFilterAnchor = null;
 
 function setStatus(message, success = false) {
   $('status').textContent = message;
@@ -71,6 +77,7 @@ function showView(view) {
     $(button.dataset.view).hidden = !selected;
   }
   closeCardPopup();
+  if (view !== 'receipts' && receiptFilters.matches(':popover-open')) receiptFilters.hidePopover();
   if (view === 'receipts') fitCardText($('label-preview'));
 }
 
@@ -121,11 +128,12 @@ function renderReceipts() {
       (!grade || receipt.grade === grade) && (!returns || Boolean(returned) === (returns === 'with')) &&
       (status === 'all' || active === (status !== 'inactive'));
   }).sort(compareReceipts);
-  for (const button of $('receipt-columns').querySelectorAll('[data-sort]')) {
+  for (const button of receiptColumnHeaders.querySelectorAll('[data-sort]')) {
     const heading = button.closest('th');
     if (button.dataset.sort === receiptSort) heading.setAttribute('aria-sort', receiptDirection === 1 ? 'ascending' : 'descending');
     else heading.removeAttribute('aria-sort');
   }
+  updateReceiptFilterButtons();
   const pages = Math.max(1, Math.ceil(rows.length / pageSize));
   page = Math.min(page, pages - 1);
   $('receipt-count').textContent = rows.length + '件';
@@ -1230,13 +1238,93 @@ function refreshReceiptList() {
   page = 0;
   renderReceipts();
 }
-const receiptFilters = $('receipt-filters');
-receiptFilters.addEventListener('input', refreshReceiptList);
-$('receipt-filter-clear').addEventListener('click', () => {
-  for (const filter of receiptFilters.querySelectorAll('input, select')) filter.value = '';
+
+function updateReceiptFilterButtons() {
+  let hasFilters = false;
+  for (const button of receiptFilterButtons) {
+    const group = receiptFilterFields.get(button.dataset.receiptFilter);
+    const filtered = [...group.querySelectorAll('input, select')].some(control => control.value !== '');
+    const expanded = button === receiptFilterAnchor && receiptFilters.matches(':popover-open');
+    button.classList.toggle('is-filtered', filtered);
+    button.setAttribute('aria-expanded', String(expanded));
+    if (expanded) $('receipt-filter-clear-column').disabled = !filtered;
+    hasFilters ||= filtered;
+  }
+  $('receipt-filter-clear').hidden = !hasFilters;
+}
+
+function positionReceiptFilters() {
+  if (!receiptFilterAnchor || !receiptFilters.matches(':popover-open')) return;
+  const anchor = receiptFilterAnchor.getBoundingClientRect();
+  const table = receiptFilterAnchor.closest('.table-wrap').getBoundingClientRect();
+  const panel = receiptFilterAnchor.closest('.receipt-list').getBoundingClientRect();
+  const viewport = window.visualViewport;
+  const left = viewport?.offsetLeft ?? 0;
+  const top = viewport?.offsetTop ?? 0;
+  const right = left + (viewport?.width ?? innerWidth);
+  const bottom = top + (viewport?.height ?? innerHeight);
+  if (anchor.right <= Math.max(left, table.left) || anchor.left >= Math.min(right, table.right) ||
+      anchor.bottom <= Math.max(top, panel.top) || anchor.top >= Math.min(bottom, panel.bottom)) {
+    receiptFilters.hidePopover();
+    return;
+  }
+  const margin = 8;
+  const gap = 4;
+  const width = Math.min(260, right - left - margin * 2);
+  receiptFilters.style.width = width + 'px';
+  receiptFilters.style.maxHeight = (bottom - top - margin * 2) + 'px';
+  const height = receiptFilters.offsetHeight;
+  const below = anchor.bottom + gap;
+  const preferAbove = below + height > bottom - margin && anchor.top - top > bottom - anchor.bottom;
+  const preferredTop = preferAbove ? anchor.top - gap - height : below;
+  receiptFilters.style.left = Math.max(left + margin, Math.min(anchor.left, right - width - margin)) + 'px';
+  receiptFilters.style.top = Math.max(top + margin, Math.min(preferredTop, bottom - height - margin)) + 'px';
+}
+
+function openReceiptFilter(button) {
+  if (receiptFilterAnchor === button && receiptFilters.matches(':popover-open')) {
+    receiptFilters.hidePopover();
+    return;
+  }
+  receiptFilterAnchor = button;
+  const fields = receiptFilterFields.get(button.dataset.receiptFilter);
+  for (const group of receiptFilterFields.values()) group.hidden = group !== fields;
+  $('receipt-filter-title').textContent = button.getAttribute('aria-label');
+  if (!receiptFilters.matches(':popover-open')) receiptFilters.showPopover({source: button});
+  positionReceiptFilters();
+  updateReceiptFilterButtons();
+  if (receiptFilters.matches(':popover-open')) fields.querySelector('input, select').focus({preventScroll: true});
+}
+
+function clearReceiptFilters(container) {
+  for (const control of container.querySelectorAll('input, select')) control.value = '';
   refreshReceiptList();
+}
+
+receiptFilters.addEventListener('toggle', () => {
+  if (!receiptFilters.matches(':popover-open')) receiptFilterAnchor = null;
+  updateReceiptFilterButtons();
 });
-$('receipt-columns').addEventListener('click', event => {
+document.addEventListener('scroll', event => {
+  if (!receiptFilters.contains(event.target)) positionReceiptFilters();
+}, true);
+window.addEventListener('resize', positionReceiptFilters);
+window.visualViewport?.addEventListener('resize', positionReceiptFilters);
+window.visualViewport?.addEventListener('scroll', positionReceiptFilters);
+receiptFilters.addEventListener('input', refreshReceiptList);
+$('receipt-filter-clear').addEventListener('click', () => clearReceiptFilters(receiptFilters));
+$('receipt-filter-clear-column').addEventListener('click', () => {
+  const fields = receiptFilterFields.get(receiptFilterAnchor?.dataset.receiptFilter);
+  if (!fields) return;
+  clearReceiptFilters(fields);
+  fields.querySelector('input, select').focus({preventScroll: true});
+});
+receiptColumnHeaders.addEventListener('click', event => {
+  const filter = event.target.closest('[data-receipt-filter]');
+  if (filter) {
+    openReceiptFilter(filter);
+    return;
+  }
   const button = event.target.closest('[data-sort]');
   if (!button) return;
   const field = button.dataset.sort;

@@ -49,13 +49,31 @@ label input, label select, label textarea { min-width: 0; width: 100%; font-weig
 .receipt-list .receipt-card-count { text-align: right; }
 .receipt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .receipt-inactive { color: #6b473d; }
-.receipt-filter-box { margin-top: 10px; }
-.receipt-filter-box summary { width: max-content; color: var(--accent); cursor: pointer; }
-#receipt-filters { margin-top: 8px; }
-#receipt-columns button { min-height: 30px; padding: 0; border: 0; background: transparent; text-align: inherit; }
-#receipt-columns button:hover { text-decoration: underline; }
-#receipt-columns th[aria-sort="ascending"] button::after { content: " ↑"; }
-#receipt-columns th[aria-sort="descending"] button::after { content: " ↓"; }
+.receipt-list-summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#receipt-filter-clear { min-height: 30px; padding: 4px 8px; font-size: .86rem; }
+.receipt-column-heading { display: flex; align-items: center; gap: 2px; white-space: nowrap; }
+#receipt-columns [data-sort] { min-height: 30px; padding: 0; border: 0; background: transparent; text-align: inherit; }
+#receipt-columns [data-sort]:hover { text-decoration: underline; }
+#receipt-columns th[aria-sort="ascending"] [data-sort]::after { content: " ↑"; }
+#receipt-columns th[aria-sort="descending"] [data-sort]::after { content: " ↓"; }
+.receipt-filter-toggle {
+  display: inline-grid; place-items: center; flex: none;
+  width: 30px; min-height: 32px; padding: 0; border: 0; border-radius: 4px;
+  color: #52665a; background: transparent;
+}
+.receipt-filter-toggle svg {
+  width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round;
+}
+.receipt-filter-toggle:is(:hover, .is-filtered, [aria-expanded="true"]) {
+  background: #d5e7dd; color: #1e6547;
+}
+#receipt-filters {
+  position: fixed; inset: auto; margin: 0; padding: 12px;
+  border: 1px solid var(--border); border-radius: 8px;
+  color: inherit; background: white; box-shadow: 0 8px 24px #18251d26; overflow: auto;
+}
+#receipt-filters [data-filter-fields] { display: grid; gap: 8px; margin: 8px 0; }
+#receipt-filter-clear-column { min-height: 32px; padding: 4px 8px; font-size: .86rem; }
 #receipt-rows td:is(:nth-child(3), :nth-child(5), .receipt-return, :nth-last-child(2)) {
   overflow-wrap: anywhere;
 }
