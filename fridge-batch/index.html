@@ -5,10 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
   <title>にんにく冷蔵庫 一括入出庫</title>
-  <link rel="stylesheet" href="./style.css?v=stock-selection">
+  <link rel="stylesheet" href="./style.css?v=stock-print">
   <script src="../shared/business-auth.js" defer></script>
   <script src="../shared/business-config.js" defer></script>
-  <script src="./app.js?v=stock-selection" defer></script>
+  <script src="./stock-print.js?v=1" defer></script>
+  <script src="./app.js?v=stock-print" defer></script>
 </head>
 <body>
   <header><div class="shell header-row">
@@ -51,7 +52,7 @@
       <section id="inventory" aria-label="在庫" hidden>
         <div class="section-row stock-toolbar"><label>冷蔵庫<select id="filter"></select></label><button type="button" id="reload">在庫を更新</button></div>
         <p id="inventory-feedback" role="status"></p>
-        <h2>在庫集計</h2>
+        <div class="section-row stock-list-title"><h2>在庫集計</h2><button id="stock-print" type="button">一覧表PDF</button></div>
         <div class="scroll stock-summary" role="region" aria-label="規格別の在庫集計" tabindex="0">
           <table aria-label="規格別の在庫集計">
             <thead><tr><th scope="col">規格</th><th scope="col">重量（kg）</th></tr></thead>

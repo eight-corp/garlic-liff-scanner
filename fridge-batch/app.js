@@ -118,9 +118,14 @@ function renderScanList(queue) {
   $('scan-list').scrollTop = 0;
 }
 
-function renderStock() {
+function visibleStock() {
   const filter = $('filter').value;
-  const rows = [...pallets.values()].filter(p => p.status === '保管中' && (!filter || p.cooler === filter));
+  return [...pallets.values()].filter(p => p.status === '保管中' && (!filter || p.cooler === filter));
+}
+
+function renderStock() {
+  const rows = visibleStock();
+  $('stock-print').disabled = busy || !ready || !rows.length;
   const standards = new Map();
   let total = 0;
   for (const pallet of rows) {
@@ -339,6 +344,39 @@ $('clear').onclick = () => { queues[mode].clear(); notice('feedback', ''); rende
 $('cooler').onchange = renderQueue;
 $('filter').onchange = renderStock;
 $('reload').onclick = () => refresh('inventory-feedback');
+$('stock-print').onclick = async () => {
+  const rows = visibleStock();
+  const filter = $('filter').value;
+  const reportCoolers = [...coolers.values()].map(c => ({ coolerId: c.id, coolerName: c.name }));
+  const printWindow = window.open('', '_blank');
+  if (!printWindow) {
+    notice('inventory-feedback', '印刷ページを開けませんでした。ポップアップを許可してください。', true);
+    return;
+  }
+  printWindow.document.body.textContent = '印刷用の一覧を作成中です。';
+  try {
+    const { url, key } = window.BusinessConfig;
+    const response = await auth.authorizedFetch(url + '/rest/v1/standards?select=standard_id,standard_name,display_order&order=display_order,standard_id', {
+      headers: { apikey: key, Authorization: 'Bearer ' + key }
+    });
+    if (!response.ok) throw new Error('規格マスタを取得できませんでした。');
+    const standards = (await response.json()).map(s => ({
+      standardId: s.standard_id, standardName: s.standard_name, displayOrder: s.display_order
+    }));
+    const details = rows.flatMap(pallet => {
+      const location = { coolerId: pallet.cooler };
+      return pallet.details.length
+        ? pallet.details.map(detail => ({ ...detail, detailNo: 1, location }))
+        : [{ pallet, location }];
+    });
+    const matrix = buildStockWeightMatrix(details, standards, reportCoolers);
+    if (!matrix.rows.length) throw new Error('PDFに集計できる保管中の明細がありません。');
+    if (!printWindow.closed) printStockReport(printWindow, matrix, filter ? coolerName(filter) : 'すべて');
+  } catch (error) {
+    printWindow.close();
+    notice('inventory-feedback', error.message, true);
+  }
+};
 $('stock-outbound').onclick = () => {
   if (!canWrite || $('stock-outbound').disabled) return;
   for (const number of stockSelection) queues.outbound.add(number);
