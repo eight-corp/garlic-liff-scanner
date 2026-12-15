@@ -40,6 +40,7 @@ const formatPrice = (receipt, symbol, separator) => [receipt.price_low, receipt.
 
 const pageSize = 30;
 const queue = new Map();
+const receiptStatusPending = new Set();
 let state = {suppliers: [], receipts: [], years: [], masters: [], handlers: []};
 let session;
 let canEdit = false;
@@ -112,10 +113,13 @@ function renderReceipts() {
   const end = $('receipt-filter-end').value;
   const grade = $('receipt-filter-grade').value;
   const returns = $('receipt-filter-return').value;
+  const status = $('receipt-filter-status').value;
   const rows = state.receipts.filter(receipt => {
     const returned = receiptReturn(receipt);
+    const active = receipt.active !== false;
     return (!start || receipt.receipt_date >= start) && (!end || receipt.receipt_date <= end) &&
-      (!grade || receipt.grade === grade) && (!returns || Boolean(returned) === (returns === 'with'));
+      (!grade || receipt.grade === grade) && (!returns || Boolean(returned) === (returns === 'with')) &&
+      (status === 'all' || active === (status !== 'inactive'));
   }).sort(compareReceipts);
   for (const button of $('receipt-columns').querySelectorAll('[data-sort]')) {
     const heading = button.closest('th');
@@ -131,14 +135,20 @@ function renderReceipts() {
   $('receipt-rows').innerHTML = rows.slice(page * pageSize, (page + 1) * pageSize).map(receipt => {
     const r = receipt;
     const id = escapeHtml(r.id);
-    const editAttrs = canEdit ? ' class="editable-row" tabindex="0" aria-label="№' + r.entry_no + ' ' +
+    const active = r.active !== false;
+    const pending = receiptStatusPending.has(r.id);
+    const editAttrs = canEdit && active ? ' class="editable-row" tabindex="0" aria-label="№' + r.entry_no + ' ' +
       escapeHtml(r.supplier_name) + 'の仕入を編集"' : '';
     const price = showPrice ? '<td>' + (formatPrice(r, '¥', ' ～ ') || '—') + '</td>' : '';
+    const print = active ? '<button type="button" data-print-id="' + id + '"' + (pending ? ' disabled' : '') +
+      '>印刷に追加</button>' : '<span class="receipt-inactive">無効</span>';
+    const toggle = canEdit ? '<button type="button" data-receipt-status="' + id + '"' + (pending ? ' disabled' : '') +
+      '>' + (active ? '無効にする' : '有効に戻す') + '</button>' : '';
     return '<tr data-row-key="' + id + '"' + editAttrs + '><td>' + r.entry_no + '</td><td>' + dateLabel(r.receipt_date) + '</td><td>' +
       escapeHtml(r.supplier_name) + '</td><td>' + managementNo(r) + '</td><td>' + escapeHtml(r.grade) +
       '</td><td class="receipt-card-count">' + number(r.required_cards ?? 1) + '</td>' + price + '<td>' + number(r.brix) +
       '</td><td class="receipt-return">' + escapeHtml(receiptReturn(r)) + '</td><td>' + escapeHtml(r.handler) +
-      '</td><td><button type="button" data-print-id="' + id + '">印刷に追加</button></td></tr>';
+      '</td><td><div class="receipt-actions">' + print + toggle + '</div></td></tr>';
   }).join('') || '<tr><td colspan="' + (showPrice ? 11 : 10) + '">該当するカードがありません。</td></tr>';
 }
 
@@ -220,7 +230,8 @@ async function load(year, useLatest = false) {
   $('year').replaceChildren(...years.map(item => new Option(yearLabel(item), item)));
   $('year').value = String(year);
   for (const receipt of state.receipts) {
-    if (queue.has(receipt.id)) queue.get(receipt.id).receipt = receipt;
+    if (receipt.active === false) queue.delete(receipt.id);
+    else if (queue.has(receipt.id)) queue.get(receipt.id).receipt = receipt;
   }
   renderReceiptGradeFilter();
   renderReceipts();
@@ -773,6 +784,7 @@ function renderPrintPage(continueDrag = false) {
   closeCardPopup();
   if (!continueDrag) clearCardDrag();
   const page = printPages[previewPage] ?? Array(cardsPerPage).fill(null);
+  const hasActiveReceipts = state.receipts.some(receipt => receipt.active !== false);
   $('print-page-controls').hidden = printPages.length < 2;
   $('print-page-previous').disabled = previewPage === 0;
   $('print-page-next').disabled = previewPage + 1 >= printPages.length;
@@ -783,7 +795,7 @@ function renderPrintPage(continueDrag = false) {
       '<button type="button" class="preview-card" aria-controls="card-copy-menu" aria-expanded="false" aria-label="' + escapeHtml(receipt.supplier_name) +
       ' №' + receipt.entry_no + 'のコピー"></button>' :
       '<button type="button" class="preview-empty" aria-controls="card-place-form" aria-expanded="false" aria-label="枠' +
-      (index + 1) + 'にカードを配置"' + (state.receipts.length ? '' : ' disabled') + '>＋</button>';
+      (index + 1) + 'にカードを配置"' + (hasActiveReceipts ? '' : ' disabled') + '>＋</button>';
     return '<div class="preview-slot' + (receipt ? '' : ' is-empty') + '" style="' + cardPosition(index) +
       '" data-slot="' + index + '">' + card + '</div>';
   }));
@@ -894,9 +906,10 @@ placeForm.addEventListener('submit', event => {
   event.preventDefault();
   if (activeCardPopup !== placeForm) return;
   const entryNo = placeForm.elements.entry_no.valueAsNumber;
-  const receipt = state.receipts.find(item => Number(item.entry_no) === entryNo);
+  const receipt = state.receipts.find(item =>
+    Number(item.entry_no) === entryNo && item.active !== false && !receiptStatusPending.has(item.id));
   if (!receipt || totalPrintCount() >= printLimit) {
-    $('card-place-status').textContent = receipt ? printLimitMessage : '仕入一覧に該当するNo.がありません。';
+    $('card-place-status').textContent = receipt ? printLimitMessage : '該当する有効なNo.がありません。';
     positionCardPopup();
     return;
   }
@@ -923,10 +936,21 @@ function removePreviewCard(pageIndex, slot) {
   arrangePrint = true;
   renderQueue();
 }
+function confirmHeldCard(active) {
+  if (drag !== active || active.moving || active.longPressed || document.hidden) return;
+  window.clearTimeout(active.longPressTimer);
+  active.longPressed = true;
+  skipPreviewClick = true;
+  removePreviewCard(active.sourcePage, active.sourceSlot);
+}
 labelPreview.addEventListener('contextmenu', event => {
   const card = event.target.closest('.preview-card');
   if (!card) return;
   event.preventDefault();
+  if (drag?.longPressTimer && (event.pointerType !== 'mouse' || event.sourceCapabilities?.firesTouchEvents)) {
+    confirmHeldCard(drag);
+    return;
+  }
   if (drag || event.pointerType === 'touch' || event.sourceCapabilities?.firesTouchEvents) return;
   removePreviewCard(previewPage, Number(card.closest('[data-slot]').dataset.slot));
 });
@@ -1047,12 +1071,7 @@ labelPreview.addEventListener('pointerdown', event => {
   card.setPointerCapture(event.pointerId);
   if (event.pointerType === 'touch') {
     const active = drag;
-    active.longPressTimer = window.setTimeout(() => {
-      if (drag !== active || document.hidden) return;
-      active.longPressed = true;
-      skipPreviewClick = true;
-      removePreviewCard(active.sourcePage, active.sourceSlot);
-    }, cardLongPressDelay);
+    active.longPressTimer = window.setTimeout(() => confirmHeldCard(active), cardLongPressDelay);
   }
 });
 labelPreview.addEventListener('pointermove', event => {
@@ -1318,15 +1337,52 @@ document.addEventListener('visibilitychange', () => {
 $('supplier-create').addEventListener('click', () => openSupplier());
 const findReceipt = id => state.receipts.find(receipt => receipt.id === id);
 const receiptRows = $('receipt-rows');
-bindEditableRows(receiptRows, findReceipt, openReceipt);
+bindEditableRows(receiptRows, id => {
+  const receipt = findReceipt(id);
+  return receipt && receipt.active !== false && !receiptStatusPending.has(id) ? receipt : null;
+}, openReceipt);
 receiptRows.addEventListener('click', event => {
   const button = event.target.closest('button[data-print-id]');
   if (!button) return;
   const id = button.dataset.printId;
   const receipt = findReceipt(id);
-  if (!receipt) return;
+  if (!receipt || receipt.active === false || receiptStatusPending.has(id)) return;
   if (!queue.has(id)) queue.set(id, {receipt});
   renderQueue();
+});
+receiptRows.addEventListener('click', async event => {
+  const button = event.target.closest('button[data-receipt-status]');
+  if (!button || !canEdit) return;
+  const receipt = findReceipt(button.dataset.receiptStatus);
+  if (!receipt || receiptStatusPending.has(receipt.id)) return;
+  const active = receipt.active === false;
+  const label = yearLabel(receipt.harvest_year) + '産 No. ' + receipt.entry_no;
+  if (!active && !window.confirm(label + 'の仕入明細を無効にしますか？')) return;
+  receiptStatusPending.add(receipt.id);
+  renderReceipts();
+  try {
+    const saved = await auth.rpc('garlic_purchase_set_receipt_active', {
+      p_id: receipt.id, p_active: active, p_version: receipt.updated_at
+    });
+    const current = findReceipt(receipt.id);
+    if (current) Object.assign(current, saved);
+    if (!saved.active) {
+      queue.delete(receipt.id);
+      renderQueue();
+    }
+    const message = label + (saved.active ? 'を有効に戻しました。' : 'を無効にしました。');
+    setStatus(message, true);
+    try {
+      await load(Number($('year').value) || activeYear);
+    } catch {
+      setStatus(message + ' 一覧の再取得に失敗しました。画面を再読み込みしてください。');
+    }
+  } catch (error) {
+    setStatus(error.message);
+  } finally {
+    receiptStatusPending.delete(receipt.id);
+    renderReceipts();
+  }
 });
 async function start() {
   session = await auth.session();

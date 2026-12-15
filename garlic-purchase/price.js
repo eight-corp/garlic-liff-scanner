@@ -83,7 +83,7 @@ async function loadPrice() {
       : await auth.rpc('garlic_purchase_card_price_by_number', {p_year: harvestYear, p_no: entryNo});
     if (current !== request) return;
     if (!receipt) {
-      status.textContent = 'このカードの仕入明細が見つかりません。';
+      status.textContent = 'このカードに対応する有効な仕入明細が見つかりません。';
       return;
     }
     showCardDetails(receipt);

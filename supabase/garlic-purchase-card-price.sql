@@ -56,7 +56,7 @@ begin
       'price_low', r.price_low, 'price_high', r.price_high,
       'return_containers', r.return_containers, 'handler', r.handler)
     from garlic_purchase_private.receipts r
-    where r.id = p_id
+    where r.id = p_id and r.active
   );
 end $$;
 

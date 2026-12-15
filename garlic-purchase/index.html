@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>にんにく仕入管理</title>
-  <link rel="stylesheet" href="styles.css?v=card-touch-hold">
+  <link rel="stylesheet" href="styles.css?v=receipt-active-state">
   <script src="../shared/business-auth.js?v=20260928-session-persistence" defer></script>
   <script src="../shared/business-config.js" defer></script>
   <link rel="stylesheet" href="../shared/supplier-tabs.css">
@@ -14,7 +14,7 @@
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"
     integrity="sha384-lQXOAyZwHXE55JFyrOMB7nY2Wv+m5ZWNtJcHrd1rceRQXAYNLak8ukN5TjBTcIwz"
     crossorigin="anonymous" defer></script>
-  <script src="app.js?v=card-touch-hold" defer></script>
+  <script src="app.js?v=receipt-active-state" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -51,6 +51,7 @@
             <label>仕入日（終了）<input id="receipt-filter-end" type="date"></label>
             <label>規格<select id="receipt-filter-grade" aria-label="規格"><option value="">すべて</option></select></label>
             <label>返却<select id="receipt-filter-return" aria-label="返却"><option value="">すべて</option><option value="with">あり</option><option value="without">なし</option></select></label>
+            <label>状態<select id="receipt-filter-status"><option value="">有効のみ</option><option value="inactive">無効のみ</option><option value="all">すべて</option></select></label>
             <button id="receipt-filter-clear" type="button">クリア</button>
           </div>
         </details>

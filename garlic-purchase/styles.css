@@ -47,6 +47,8 @@ label input, label select, label textarea { min-width: 0; width: 100%; font-weig
 .receipt-list th, .receipt-list td { padding-inline: clamp(6px, .6vw, 12px); }
 .receipt-list :is(th, td):not(:last-child) { white-space: normal; }
 .receipt-list .receipt-card-count { text-align: right; }
+.receipt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.receipt-inactive { color: #6b473d; }
 .receipt-filter-box { margin-top: 10px; }
 .receipt-filter-box summary { width: max-content; color: var(--accent); cursor: pointer; }
 #receipt-filters { margin-top: 8px; }
