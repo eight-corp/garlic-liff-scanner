@@ -313,7 +313,7 @@ dialog::backdrop { background: #10291878; }
   position: relative;
   overflow: hidden;
   aspect-ratio: 841.68 / 595.2;
-  border: 1px solid var(--border);
+  border: 3px solid #718679;
 }
 .preview-page > .sheet {
   position: absolute;
