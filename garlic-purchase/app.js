@@ -857,7 +857,6 @@ function confirmPrintRemoval(item, count) {
 
 let printPages = [];
 let arrangePrint = false;
-let previewPage = 0;
 
 function placeNextCard(id, start = 0) {
   for (let i = start; i < printPages.length; i++) {
@@ -873,7 +872,6 @@ function placeNextCard(id, start = 0) {
 }
 
 function syncPrintPages() {
-  const visiblePage = printPages[previewPage];
   if (!arrangePrint) printPages = [];
   const remaining = new Map([...queue].map(([id, item]) => [id, printCount(item)]));
   for (const page of printPages) {
@@ -888,10 +886,9 @@ function syncPrintPages() {
     for (let i = 0; i < count; i++) placeNextCard(id);
   }
   if (!printPages.length) arrangePrint = false;
-  const visibleIndex = printPages.indexOf(visiblePage);
-  previewPage = visibleIndex >= 0 ? visibleIndex : Math.max(0, Math.min(previewPage, printPages.length - 1));
 }
 
+const printPanel = $('labels');
 const labelPreview = $('label-preview');
 const copyMenu = $('card-copy-menu');
 const placeForm = $('card-place-form');
@@ -904,35 +901,37 @@ let skipPreviewClick = false;
 const cardLongPressDelay = 600;
 
 function scalePrintPreview() {
-  const sheet = labelPreview.firstElementChild;
-  if (!sheet || !labelPreview.clientWidth) return;
-  const width = parseFloat(getComputedStyle(sheet).width);
-  labelPreview.style.setProperty('--preview-scale', String(labelPreview.clientWidth / width));
+  const preview = labelPreview.firstElementChild;
+  if (!preview?.clientWidth) return;
+  const width = parseFloat(getComputedStyle(preview.firstElementChild).width);
+  labelPreview.style.setProperty('--preview-scale', String(preview.clientWidth / width));
 }
 new ResizeObserver(scalePrintPreview).observe(labelPreview);
 
-function renderPrintPage(continueDrag = false) {
+function renderPrintPreview() {
   closeCardPopup();
-  if (!continueDrag) clearCardDrag();
-  const page = printPages[previewPage] ?? Array(cardsPerPage).fill(null);
+  clearCardDrag();
+  const pages = printPages.length ? printPages.slice(0, Math.ceil(printLimit / cardsPerPage)) :
+    [Array(cardsPerPage).fill(null)];
   const hasActiveReceipts = state.receipts.some(receipt => receipt.active !== false);
-  $('print-page-controls').hidden = printPages.length < 2;
-  $('print-page-previous').disabled = previewPage === 0;
-  $('print-page-next').disabled = previewPage + 1 >= printPages.length;
-  $('print-page').textContent = (previewPage + 1) + ' / ' + printPages.length;
-  labelPreview.innerHTML = renderSheet(page.map((id, index) => {
-    const receipt = queue.get(id)?.receipt;
-    const card = receipt ? labelCard(receipt) +
-      '<button type="button" class="preview-card" aria-controls="card-copy-menu" aria-expanded="false" aria-label="' + escapeHtml(receipt.supplier_name) +
-      ' №' + receipt.entry_no + 'のコピー"></button>' :
-      '<button type="button" class="preview-empty" aria-controls="card-place-form" aria-expanded="false" aria-label="枠' +
-      (index + 1) + 'にラベルを配置"' + (hasActiveReceipts ? '' : ' disabled') + '>＋</button>';
-    return '<div class="preview-slot' + (receipt ? '' : ' is-empty') + '" style="' + cardPosition(index) +
-      '" data-slot="' + index + '">' + card + '</div>';
-  }));
+  const scrollTop = printPanel.scrollTop;
+  labelPreview.innerHTML = pages.map((page, pageIndex) => {
+    const slots = page.map((id, index) => {
+      const receipt = queue.get(id)?.receipt;
+      const card = receipt ? labelCard(receipt) +
+        '<button type="button" class="preview-card" aria-controls="card-copy-menu" aria-expanded="false" aria-label="' + escapeHtml(receipt.supplier_name) +
+        ' №' + receipt.entry_no + 'のコピー"><span class="preview-drag-handle" aria-hidden="true"></span></button>' :
+        '<button type="button" class="preview-empty" aria-controls="card-place-form" aria-expanded="false" aria-label="枠' +
+        (index + 1) + 'にラベルを配置"' + (hasActiveReceipts ? '' : ' disabled') + '>＋</button>';
+      return '<div class="preview-slot' + (receipt ? '' : ' is-empty') + '" style="' + cardPosition(index) +
+        '" data-slot="' + index + '">' + card + '</div>';
+    });
+    return '<div class="preview-page" data-page="' + pageIndex + '" role="group" aria-label="印刷ページ ' +
+      (pageIndex + 1) + '">' + renderSheet(slots) + '</div>';
+  }).join('');
   scalePrintPreview();
   fitCardText(labelPreview);
-  if (continueDrag) showDragPage();
+  printPanel.scrollTop = scrollTop;
 }
 
 function updatePrintPreview() {
@@ -944,7 +943,7 @@ function updatePrintPreview() {
     printLimitMessage + '枚数を減らしてください。' :
     qrUnavailable ? 'QRコードを読み込めませんでした。画面を再読み込みしてください。' :
     count + '枚 / A4 ' + printPages.length + 'ページ';
-  renderPrintPage();
+  renderPrintPreview();
 }
 
 function closeCardPopup(restoreFocus = false) {
@@ -959,8 +958,13 @@ function closeCardPopup(restoreFocus = false) {
 function positionCardPopup() {
   const area = activeCardPopup.parentElement.getBoundingClientRect();
   const card = cardPopupAnchor.getBoundingClientRect();
+  const panel = printPanel.getBoundingClientRect();
+  const top = Math.max(area.top, panel.top, 0);
+  const bottom = Math.min(area.bottom, panel.bottom, window.innerHeight);
+  const height = activeCardPopup.offsetHeight;
+  const preferred = card.bottom + height <= bottom ? card.bottom : card.top - height;
   activeCardPopup.style.left = Math.max(0, Math.min(card.left - area.left, area.width - activeCardPopup.offsetWidth)) + 'px';
-  activeCardPopup.style.top = Math.max(0, Math.min(card.bottom - area.top, area.height - activeCardPopup.offsetHeight)) + 'px';
+  activeCardPopup.style.top = (Math.max(top, Math.min(preferred, bottom - height)) - area.top) + 'px';
 }
 
 function openCardPopup(popup, anchor, focus) {
@@ -986,8 +990,17 @@ function openPlaceForm(button) {
   openCardPopup(placeForm, button, placeForm.elements.entry_no);
 }
 
+function slotPosition(element) {
+  const slot = element.closest('[data-slot]');
+  return {page: Number(slot.closest('[data-page]').dataset.page), slot: Number(slot.dataset.slot)};
+}
+
+function previewSlot(page, slot) {
+  return labelPreview.children[page]?.querySelector('[data-slot="' + slot + '"]');
+}
+
 function copyTargets(from, mode) {
-  if (mode === 'all') return [...printPages[previewPage].keys()];
+  if (mode === 'all') return Array.from({length: cardsPerPage}, (_, index) => index);
   const columns = cardColumns.length;
   const step = mode === 'right' ? 1 : columns;
   const end = mode === 'right' ? (Math.floor(from / columns) + 1) * columns : cardsPerPage;
@@ -1027,10 +1040,10 @@ labelPreview.addEventListener('click', event => {
 copyMenu.addEventListener('click', event => {
   const action = event.target.closest('[data-copy]');
   if (!action || activeCardPopup !== copyMenu || action.disabled) return;
-  const from = Number(cardPopupAnchor.closest('[data-slot]').dataset.slot);
-  const targets = copyTargets(from, action.dataset.copy).map(slot => ({page: previewPage, slot}));
-  if (copyCards(printPages[previewPage][from], targets)) {
-    labelPreview.querySelector('[data-slot="' + from + '"] button')?.focus({preventScroll: true});
+  const {page, slot: from} = slotPosition(cardPopupAnchor);
+  const targets = copyTargets(from, action.dataset.copy).map(slot => ({page, slot}));
+  if (copyCards(printPages[page][from], targets)) {
+    previewSlot(page, from)?.querySelector('button').focus({preventScroll: true});
   } else closeCardPopup(true);
 });
 placeForm.addEventListener('submit', event => {
@@ -1044,8 +1057,8 @@ placeForm.addEventListener('submit', event => {
     positionCardPopup();
     return;
   }
-  const index = Number(cardPopupAnchor.closest('[data-slot]').dataset.slot);
-  const page = printPages[previewPage] ??= Array(cardsPerPage).fill(null);
+  const {page: pageIndex, slot: index} = slotPosition(cardPopupAnchor);
+  const page = printPages[pageIndex] ??= Array(cardsPerPage).fill(null);
   if (page[index] != null) return;
   const item = queue.get(receipt.id);
   if (item) item.count = printCount(item) + 1;
@@ -1053,7 +1066,7 @@ placeForm.addEventListener('submit', event => {
   page[index] = receipt.id;
   arrangePrint = true;
   renderQueue();
-  labelPreview.querySelector('[data-slot="' + index + '"] button')?.focus({preventScroll: true});
+  previewSlot(pageIndex, index)?.querySelector('button').focus({preventScroll: true});
 });
 function removePreviewCard(pageIndex, slot) {
   const page = printPages[pageIndex];
@@ -1083,13 +1096,18 @@ labelPreview.addEventListener('contextmenu', event => {
     return;
   }
   if (drag || event.pointerType === 'touch' || event.sourceCapabilities?.firesTouchEvents) return;
-  removePreviewCard(previewPage, Number(card.closest('[data-slot]').dataset.slot));
+  const {page, slot} = slotPosition(card);
+  removePreviewCard(page, slot);
 });
 document.addEventListener('pointerdown', event => {
   if (activeCardPopup && !activeCardPopup.contains(event.target)) closeCardPopup();
 });
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && activeCardPopup) closeCardPopup(true);
+  if (drag && event.key === 'Shift') drag.shiftKey = true;
+});
+document.addEventListener('keyup', event => {
+  if (drag && event.key === 'Shift') drag.shiftKey = false;
 });
 
 function crossesSlot(from, to, rect) {
@@ -1120,39 +1138,23 @@ function previewDragCard(className) {
   return copy;
 }
 
-function previewSlot(index) {
-  return labelPreview.querySelector('[data-slot="' + index + '"]');
-}
-
-function showDragCopy(slot) {
-  slot.classList.add('drag-copy-target');
-  slot.append(previewDragCard('drag-copy'));
-}
-
-function showDragPage() {
-  drag.sourceElement = previewPage === drag.sourcePage ? previewSlot(drag.sourceSlot) : null;
-  if (drag.sourceElement) {
-    drag.sourceElement.classList.add('drag-source');
-    drag.sourceElement.classList.toggle('drag-copy-source', drag.copying);
-  }
-  for (const index of drag.copies.get(previewPage) ?? []) showDragCopy(previewSlot(index));
-}
-
-function previewDragCopies(point) {
+function previewDragCopies(from, to) {
   drag.copying = true;
-  drag.sourceElement?.classList.add('drag-copy-source');
-  const page = printPages[previewPage];
-  const copies = drag.copies.get(previewPage) ?? new Set();
-  const crossed = [...labelPreview.querySelectorAll('[data-slot]')].filter(slot => {
-    const index = Number(slot.dataset.slot);
-    return page[index] !== drag.cardId && !copies.has(index) &&
-      crossesSlot(drag.previous, point, slot.getBoundingClientRect());
-  });
-  for (const slot of crossed) {
-    copies.add(Number(slot.dataset.slot));
-    showDragCopy(slot);
+  drag.sourceElement.classList.add('drag-copy-source');
+  const top = Math.min(from.y, to.y);
+  const bottom = Math.max(from.y, to.y);
+  for (const preview of labelPreview.children) {
+    const bounds = preview.getBoundingClientRect();
+    if (bounds.top > bottom || bounds.bottom < top) continue;
+    const page = printPages[Number(preview.dataset.page)];
+    for (const slot of preview.querySelectorAll('[data-slot]')) {
+      if (page[Number(slot.dataset.slot)] === drag.cardId || drag.copies.has(slot) ||
+          !crossesSlot(from, to, slot.getBoundingClientRect())) continue;
+      drag.copies.add(slot);
+      slot.classList.add('drag-copy-target');
+      slot.append(previewDragCard('drag-copy'));
+    }
   }
-  if (copies.size) drag.copies.set(previewPage, copies);
 }
 
 function dragTargetAt(point) {
@@ -1160,22 +1162,32 @@ function dragTargetAt(point) {
   return slot && labelPreview.contains(slot) ? slot : null;
 }
 
-function turnPageAtDragEdge(point) {
-  const bounds = labelPreview.getBoundingClientRect();
-  let direction = 0;
-  if (point.y >= bounds.top && point.y <= bounds.bottom) {
-    if (point.x < bounds.left && previewPage > 0) direction = -1;
-    else if (point.x > bounds.right && previewPage + 1 < printPages.length) direction = 1;
-  }
-  if (direction === drag.edge) return;
-  drag.edge = direction;
-  window.clearTimeout(drag.pageTimer);
-  if (!direction) return;
-  drag.pageTimer = window.setTimeout(() => {
-    previewPage += direction;
-    drag.target = null;
-    renderPrintPage(true);
-  }, 350);
+function highlightDragTarget(point) {
+  drag.target?.classList.remove('drop-target');
+  drag.target = dragTargetAt(point);
+  if (drag.target !== drag.sourceElement) drag.target?.classList.add('drop-target');
+}
+
+function scrollPrintDrag() {
+  drag.scrollFrame = 0;
+  const point = drag.previous;
+  const bounds = printPanel.getBoundingClientRect();
+  const top = Math.max(bounds.top, 0);
+  const bottom = Math.min(bounds.bottom, window.innerHeight);
+  if (point.x < bounds.left || point.x > bounds.right || point.y < top || point.y > bottom) return;
+  const edge = Math.min(44, (bottom - top) / 2);
+  const scroll = Math.max(0, point.y - bottom + edge) - Math.max(0, top + edge - point.y);
+  if (!scroll) return;
+  const previousTop = printPanel.scrollTop;
+  const previousWindowTop = window.scrollY;
+  const step = Math.sign(scroll) * Math.ceil(Math.abs(scroll) / 3);
+  printPanel.scrollTop += step;
+  if (printPanel.scrollTop === previousTop) window.scrollBy(0, step);
+  const distance = printPanel.scrollTop - previousTop + window.scrollY - previousWindowTop;
+  if (!distance) return;
+  if (drag.shiftKey) previewDragCopies({x: point.x, y: point.y - distance}, point);
+  highlightDragTarget(point);
+  drag.scrollFrame = requestAnimationFrame(scrollPrintDrag);
 }
 
 function clearCardDrag() {
@@ -1183,8 +1195,14 @@ function clearCardDrag() {
   const active = drag;
   drag = null;
   window.clearTimeout(active.longPressTimer);
-  window.clearTimeout(active.pageTimer);
+  cancelAnimationFrame(active.scrollFrame);
   active.follower?.remove();
+  active.sourceElement.classList.remove('drag-source', 'drag-copy-source');
+  active.target?.classList.remove('drop-target');
+  for (const slot of active.copies) {
+    slot.classList.remove('drag-copy-target');
+    slot.querySelector('.drag-copy').remove();
+  }
   if (labelPreview.hasPointerCapture(active.pointerId)) labelPreview.releasePointerCapture(active.pointerId);
 }
 
@@ -1193,14 +1211,15 @@ labelPreview.addEventListener('pointerdown', event => {
   skipPreviewClick = false;
   const card = event.target.closest('.preview-card');
   if (!card) return;
-  const slot = card.closest('[data-slot]');
-  const sourceSlot = Number(slot.dataset.slot);
+  const sourceElement = card.closest('[data-slot]');
+  const {page: sourcePage, slot: sourceSlot} = slotPosition(card);
   const start = {x: event.clientX, y: event.clientY};
-  drag = {pointerId: event.pointerId, sourcePage: previewPage, sourceSlot, cardId: printPages[previewPage][sourceSlot],
-    original: slot.querySelector('.card-label'), start, previous: start, target: null, moving: false, edge: 0,
-    copying: false, copies: new Map()};
+  const canDrag = event.pointerType !== 'touch' || Boolean(event.target.closest('.preview-drag-handle'));
+  drag = {pointerId: event.pointerId, sourcePage, sourceSlot, sourceElement, cardId: printPages[sourcePage][sourceSlot],
+    original: sourceElement.querySelector('.card-label'), start, previous: start, target: null, moving: false,
+    canDrag, copying: false, copies: new Set(), scrollFrame: 0};
   card.setPointerCapture(event.pointerId);
-  if (event.pointerType === 'touch') {
+  if (!canDrag) {
     const active = drag;
     active.longPressTimer = window.setTimeout(() => confirmHeldCard(active), cardLongPressDelay);
   }
@@ -1211,6 +1230,10 @@ labelPreview.addEventListener('pointermove', event => {
   if (!drag.moving) {
     if (Math.hypot(point.x - drag.start.x, point.y - drag.start.y) < 7) return;
     window.clearTimeout(drag.longPressTimer);
+    if (!drag.canDrag) {
+      skipPreviewClick = true;
+      return;
+    }
     drag.moving = true;
     labelPreview.setPointerCapture(event.pointerId);
     const card = drag.original.getBoundingClientRect();
@@ -1219,45 +1242,37 @@ labelPreview.addEventListener('pointermove', event => {
     drag.follower = previewDragCard('drag-follower');
     drag.follower.style.transform = 'scale(' + (labelPreview.style.getPropertyValue('--preview-scale') || 1) + ')';
     document.body.append(drag.follower);
-    showDragPage();
+    drag.sourceElement.classList.add('drag-source');
   }
   drag.follower.style.left = (point.x - drag.offsetX) + 'px';
   drag.follower.style.top = (point.y - drag.offsetY) + 'px';
-  if (event.shiftKey) previewDragCopies(point);
+  drag.shiftKey = event.shiftKey;
+  if (drag.shiftKey) previewDragCopies(drag.previous, point);
   drag.previous = point;
-  drag.target?.classList.remove('drop-target');
-  drag.target = dragTargetAt(point);
-  if (drag.target !== drag.sourceElement) drag.target?.classList.add('drop-target');
-  turnPageAtDragEdge(point);
+  highlightDragTarget(point);
+  if (!drag.scrollFrame) drag.scrollFrame = requestAnimationFrame(scrollPrintDrag);
 });
 function finishCardDrag(event) {
   if (!drag || event.pointerId !== drag.pointerId) return;
-  // Moving pointer capture from the card button to the preview keeps it active across page renders.
+  // Ignore the card button losing capture when the preview takes over the drag.
   if (event.type === 'lostpointercapture' && drag.moving && event.target !== labelPreview) return;
   const dropped = event.type === 'pointerup';
   const point = {x: event.clientX, y: event.clientY};
   const active = drag;
-  if (dropped && active.moving && event.shiftKey) previewDragCopies(point);
+  if (dropped && active.moving && event.shiftKey) previewDragCopies(active.previous, point);
   clearCardDrag();
   if (!active.moving) return;
   skipPreviewClick = true;
-  if (!dropped) {
-    renderPrintPage();
-    return;
-  }
+  if (!dropped) return;
   if (active.copying) {
-    const targets = [...active.copies].flatMap(([page, slots]) => [...slots].map(slot => ({page, slot})));
-    if (!copyCards(active.cardId, targets)) renderPrintPage();
+    copyCards(active.cardId, [...active.copies].map(slotPosition));
     return;
   }
   const target = dragTargetAt(point);
-  if (!target || (active.sourcePage === previewPage && Number(target.dataset.slot) === active.sourceSlot)) {
-    renderPrintPage();
-    return;
-  }
+  if (!target || target === active.sourceElement) return;
+  const {page: targetPage, slot: targetSlot} = slotPosition(target);
   const from = printPages[active.sourcePage];
-  const to = printPages[previewPage];
-  const targetSlot = Number(target.dataset.slot);
+  const to = printPages[targetPage];
   [from[active.sourceSlot], to[targetSlot]] = [to[targetSlot], from[active.sourceSlot]];
   arrangePrint = true;
   updatePrintPreview();
@@ -1265,12 +1280,6 @@ function finishCardDrag(event) {
 for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
   labelPreview.addEventListener(event, finishCardDrag);
 }
-$('print-page-controls').addEventListener('click', event => {
-  if (event.target.id === 'print-page-previous') previewPage--;
-  else if (event.target.id === 'print-page-next') previewPage++;
-  else return;
-  renderPrintPage();
-});
 
 function renderQueue() {
   $('label-queue').hidden = queue.size === 0;

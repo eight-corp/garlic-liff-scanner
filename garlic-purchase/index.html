@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>にんにく仕入管理</title>
-  <link rel="stylesheet" href="styles.css?v=continuous-receipt-list">
+  <link rel="stylesheet" href="styles.css?v=stacked-print-preview">
   <script src="../shared/business-auth.js?v=20260928-session-persistence" defer></script>
   <script src="../shared/business-config.js" defer></script>
   <link rel="stylesheet" href="../shared/supplier-tabs.css">
@@ -14,7 +14,7 @@
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"
     integrity="sha384-lQXOAyZwHXE55JFyrOMB7nY2Wv+m5ZWNtJcHrd1rceRQXAYNLak8ukN5TjBTcIwz"
     crossorigin="anonymous" defer></script>
-  <script src="app.js?v=continuous-receipt-list" defer></script>
+  <script src="app.js?v=stacked-print-preview" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -79,11 +79,6 @@
           </table>
         </div>
         <p id="print-count" class="result" aria-live="polite"></p>
-        <div id="print-page-controls" class="pager" hidden>
-          <button id="print-page-previous" type="button" aria-label="前の印刷ページ">前へ</button>
-          <span id="print-page" aria-live="polite"></span>
-          <button id="print-page-next" type="button" aria-label="次の印刷ページ">次へ</button>
-        </div>
         <div class="print-preview-area">
           <div id="label-preview"></div>
           <div id="card-copy-menu" class="card-popup" hidden>
