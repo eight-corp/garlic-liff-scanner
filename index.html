@@ -1373,107 +1373,51 @@
     }
     .label-sheet {
       display: grid;
-      margin: 14px auto;
-      background: #fff;
-    }
-    .label-sheet.layout-aone {
-      grid-template-columns: repeat(2, 120mm);
-      column-gap: 10mm;
-      row-gap: 0;
-      grid-template-rows: repeat(3, 63mm);
-      width: 250mm;
-      min-height: 189mm;
-    }
-    .label-sheet.layout-six {
       grid-template-columns: calc(50% + 2.5mm) calc(50% - 2.5mm);
       grid-template-rows: repeat(3, minmax(0, 1fr));
       width: 297mm;
       height: 210mm;
-      padding: 0;
+      margin: 14px auto;
+      background: #fff;
     }
     @media screen and (min-width: 970px) {
-      body.batch-embedded #printArea {
-        width: 297mm;
-        height: 210mm;
-        box-shadow: 0 0 0 1px #c9cfd4;
-      }
-      body.batch-embedded #printArea.layout-aone {
-        padding: 15.5mm 23.5mm 5.5mm;
-      }
-      body.batch-embedded #printArea.layout-aone .qr-label { border-color: transparent; }
+      body.batch-embedded #printArea { box-shadow: 0 0 0 1px #c9cfd4; }
     }
     @media screen and (min-width: 970px) and (max-width: 1168px) {
       body.batch-embedded #printArea { zoom: .82; }
     }
     .qr-label {
-      width: 120mm;
-      height: 63mm;
-      padding: 5mm;
-      border: 1px dashed #c9cfd4;
       display: grid;
-      grid-template-columns: 38mm minmax(0, 1fr);
-      grid-template-rows: auto minmax(0, 1fr);
+      grid-template-columns: 58mm minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr);
       column-gap: 4mm;
-      row-gap: 1.5mm;
-      align-items: start;
+      min-height: 0;
+      padding: 6mm;
       overflow: hidden;
       break-inside: avoid;
     }
-    .qr-label.blank { border-color: transparent; }
-    .label-sheet.layout-six .qr-label {
-      width: 100%;
-      height: 100%;
-      padding: 6mm;
-      border: none;
-    }
-    .label-sheet.layout-six .qr-label:nth-child(odd) {
-      border-right: 0.25mm dotted #777;
-    }
-    .label-sheet.layout-six .qr-label:nth-child(-n + 4) {
-      border-bottom: 0.25mm dotted #777;
-    }
-    .qr-code {
-      grid-column: 1;
-      grid-row: 2;
-      margin-top: 1.5mm;
-    }
-    .qr-code svg {
-      width: 37mm;
-      height: 37mm;
-      display: block;
-    }
+    .qr-label:nth-child(odd) { border-right: 0.25mm dotted #777; }
+    .qr-label:nth-child(-n + 4) { border-bottom: 0.25mm dotted #777; }
+    .qr-code { min-height: 0; }
+    .qr-code svg { display: block; width: 100%; height: 100%; }
     .qr-meta {
-      grid-column: 2;
-      grid-row: 2;
+      display: flex;
+      flex-direction: column;
+      gap: 1.3mm;
       min-width: 0;
       font-size: 10px;
-      line-height: 1.22;
     }
-    .qr-title-line .pallet-no,
-    .qr-title-line .qr-weight {
-      margin-bottom: 0;
-      font-size: 46px;
+    .qr-meta .pallet-no {
+      font-size: 38px;
       line-height: 1;
       font-weight: 900;
       white-space: nowrap;
     }
-    .qr-title-line {
-      grid-column: 1 / -1;
-      grid-row: 1;
-      display: grid;
-      grid-template-columns: max-content max-content minmax(0, 1fr);
-      gap: 5mm;
-      align-items: baseline;
-      margin-bottom: 0;
-    }
     .qr-date {
-      justify-self: end;
-      white-space: nowrap;
       font-size: 14px;
+      line-height: 1.2;
       font-weight: 800;
-    }
-    .qr-weight {
-      margin-bottom: 0;
+      white-space: nowrap;
     }
     .detail-mini {
       width: 100%;
@@ -1542,25 +1486,10 @@
       }
       .label-sheet {
         page-break-after: always;
-      }
-      .label-sheet.layout-aone {
-        margin: 15.5mm 23.5mm 5.5mm;
-      }
-      .label-sheet.layout-six {
-        width: 297mm;
-        height: 210mm;
         margin: 0;
-        padding: 0;
       }
-      .qr-label {
-        border: none;
-      }
-      .label-sheet.layout-six .qr-label:nth-child(odd) {
-        border-right: 0.25mm dotted #000;
-      }
-      .label-sheet.layout-six .qr-label:nth-child(-n + 4) {
-        border-bottom: 0.25mm dotted #000;
-      }
+      .qr-label:nth-child(odd) { border-right-color: #000; }
+      .qr-label:nth-child(-n + 4) { border-bottom-color: #000; }
     }
   </style>
 <script src="./shared/business-auth.js"></script>
@@ -1741,7 +1670,7 @@
     </section>
 
     <section id="qrPanel" class="panel hidden" data-panel="qr">
-      <div class="panel-note muted">標準カメラ用QR / A-one 72206 / A4横 / 2列3行</div>
+      <div class="panel-note muted">標準カメラ用QR / A4横 / 2列3行</div>
       <div class="qr-pick-grid">
         <label class="pallet-pick-field">左列パレット番号
           <input id="qrLeftNo" autocomplete="off">
@@ -1751,18 +1680,12 @@
           <input id="qrRightNo" autocomplete="off">
           <div class="pallet-suggestions hidden" data-pallet-suggestions></div>
         </label>
-        <label>印刷配置
-          <select id="qrLayoutMode">
-            <option value="aone">A-one 72206</option>
-            <option value="six">印刷余白考慮 6等分（余白6mm）</option>
-          </select>
-        </label>
       </div>
       <div class="action-row">
         <button type="button" id="clearQrBtn" class="secondary">入力クリア</button>
         <button type="button" id="printBtn">印刷</button>
       </div>
-      <div id="printArea" class="label-sheet layout-aone"></div>
+      <div id="printArea" class="label-sheet"></div>
     </section>
 
     <section id="inboundPanel" class="panel" data-panel="inbound">
@@ -2076,7 +1999,7 @@
       lockedPallets: { inbound: '', outbound: '', moveStart: '', moveDone: '' },
       inventorySelectedPalletNo: '',
       busy: false,
-      qrPrint: { left: '', right: '', layout: localStorage.getItem('garlic.qrLayout') || 'aone' },
+      qrPrint: { left: '', right: '' },
       masterDraftKey: '',
       masterUnavailable: new Set(),
       producerListQuery: '',
@@ -2207,11 +2130,6 @@
         state.qrPrint.right = $('qrRightNo').value.trim();
         renderPrintArea();
         renderPalletSuggestions('qrRightNo', 'right');
-      });
-      $('qrLayoutMode').addEventListener('change', () => {
-        state.qrPrint.layout = $('qrLayoutMode').value === 'six' ? 'six' : 'aone';
-        localStorage.setItem('garlic.qrLayout', state.qrPrint.layout);
-        renderPrintArea();
       });
       $('clearQrBtn').addEventListener('click', () => {
         state.qrPrint.left = '';
@@ -3500,14 +3418,11 @@
     function renderPrintArea() {
       const left = findPallet(state.qrPrint.left || $('qrLeftNo').value);
       const right = findPallet(state.qrPrint.right || $('qrRightNo').value);
-      const layout = state.qrPrint.layout === 'six' ? 'six' : 'aone';
       const labels = [];
       for (let row = 0; row < 3; row++) {
         labels.push(left ? qrLabelHtml(left) : '<div class="qr-label blank"></div>');
         labels.push(right ? qrLabelHtml(right) : '<div class="qr-label blank"></div>');
       }
-      $('qrLayoutMode').value = layout;
-      $('printArea').className = `label-sheet layout-${layout}`;
       $('printArea').innerHTML = labels.join('');
     }
 
@@ -3515,13 +3430,10 @@
       const details = detailsFor(pallet.palletNo);
       return `
         <div class="qr-label">
-          <div class="qr-title-line">
-            <div class="pallet-no">${esc(pallet.palletNo)}</div>
-            <div class="qr-weight">${num(pallet.weight)}kg</div>
-            <div class="qr-date">${esc(formatReiwaDate(pallet.registeredAtRaw || pallet.registeredAt))}</div>
-          </div>
           <div class="qr-code">${qrSvg(qrLaunchUrl(pallet.palletNo))}</div>
           <div class="qr-meta">
+            <div class="qr-date">${esc(formatReiwaDate(pallet.registeredAtRaw || pallet.registeredAt))}</div>
+            <div class="pallet-no">${esc(pallet.palletNo)}</div>
             ${details.length ? detailMiniTable(details) : '<div>明細なし</div>'}
           </div>
         </div>
@@ -3535,8 +3447,8 @@
     }
 
     function detailMiniTable(details) {
-      return `<table class="detail-mini"><thead><tr><th>生産者</th><th>規格</th><th>重量</th><th>コンテナ数</th></tr></thead><tbody>${
-        details.map(d => `<tr><td>${esc(qrProducerLabel(d))}</td><td>${esc(d.standard)}</td><td>${num(d.weight)}</td><td>${esc(detailContainerCountText(d))}</td></tr>`).join('')
+      return `<table class="detail-mini"><thead><tr><th>規格</th><th>重量</th><th>コンテナ数</th></tr></thead><tbody>${
+        details.map(d => `<tr><td>${esc(d.standard)}</td><td>${num(d.weight)}</td><td>${esc(detailContainerCountText(d))}</td></tr>`).join('')
       }</tbody></table>`;
     }
 
@@ -3545,7 +3457,7 @@
       const qr = qrcode(0, 'M');
       qr.addData(text);
       qr.make();
-      return qr.createSvgTag(5, 1);
+      return qr.createSvgTag({ cellSize: 5, margin: 20, scalable: true });
     }
 
     function formatReiwaDate(value) {
@@ -5240,9 +5152,6 @@
     function resolveProducerName(detail) {
       const producer = resolveProducerForDetail(detail);
       return (producer && producer.producerName) || detail.producerName || '';
-    }
-    function qrProducerLabel(detail) {
-      return [detail.producerNo, resolveProducerName(detail)].filter(Boolean).join(' ');
     }
     function producerLabel(detail) { return [detail.producerNo, resolveProducerName(detail)].filter(Boolean).join(' '); }
     function detailContainerCountText(detail) { return cleanText(detail && (detail.containerCount ?? detail.memo)); }
