@@ -254,9 +254,6 @@ begin
     v_detail_price := coalesce(nullif(btrim(coalesce(v_detail->>'price', '')), '')::numeric, 0);
     v_detail_memo := coalesce(v_detail->>'memo', '');
 
-    if v_producer_no = '' then
-      raise exception '明細%行目の生産者番号を入力してください。', v_detail_no;
-    end if;
     if v_standard = '' then
       raise exception '明細%行目の規格を入力してください。', v_detail_no;
     end if;

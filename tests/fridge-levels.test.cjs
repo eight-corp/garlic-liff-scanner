@@ -33,6 +33,10 @@ test('the migration preserves stock and supports levels four and five with the e
     await db.exec(sql('schema.sql').replace('create extension if not exists pgcrypto;', '')
       .replace(/(max_levels|level_no) between 1 and 5/g, '$1 between 1 and 3'));
     const legacyRpc = sql('rpc.sql')
+      .replace("    if v_standard = '' then", `    if v_producer_no = '' then
+      raise exception '明細%行目の生産者番号を入力してください。', v_detail_no;
+    end if;
+    if v_standard = '' then`)
       .replace(/\r?\n  v_level integer;/, '')
       .replace(/\n  -- Create any newly added levels[\s\S]*?\n  perform public\.write_history\(v_worker, 'マスタ設定'/,
         "\n\n  perform public.write_history(v_worker, 'マスタ設定'")
@@ -137,6 +141,21 @@ test('the migration preserves stock and supports levels four and five with the e
       [['P4', 'COLD-B'], ['P5', 'COLD-B']]);
     await batch('W002', 'outbound', ['P4', 'P5']);
     assert.equal((await snapshot('W002')).pallets.filter(p => p.status === '保管中').length, 0);
+
+    const register = details => as('W002', 'select public.upsert_pallet($1)', [JSON.stringify({
+      workerId: 'W002', palletNo: '2026-0100', cropYear: 2026, serialNo: 100, details
+    })]);
+    await assert.rejects(register([{ standard: 'L', weight: 200, memo: '10' }]), /生産者番号/);
+    await db.exec(sql('allow-pallet-details-without-producer.sql'));
+    await register([{ standard: 'L', weight: 200, memo: '10' }]);
+    await register([{ producerNo: '8278', standard: 'L', weight: 201, memo: '10' },
+      { standard: 'M', weight: 25, memo: 'スチール' }]);
+    const registration = await db.query(`select producer_no, standard, weight, memo
+      from public.pallet_details where pallet_no='2026-0100' order by detail_no`);
+    assert.deepEqual(registration.rows, [
+      { producer_no: '8278', standard: 'L', weight: '201.00', memo: '10' },
+      { producer_no: '', standard: 'M', weight: '25.00', memo: 'スチール' }
+    ]);
   } finally {
     await db.close();
   }

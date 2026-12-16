@@ -754,18 +754,16 @@
       width: auto;
       white-space: nowrap;
     }
+    .register-list-table th:nth-child(4),
+    .register-list-table td:nth-child(4),
     .register-list-table th:nth-child(5),
-    .register-list-table td:nth-child(5),
-    .register-list-table th:nth-child(6),
-    .register-list-table td:nth-child(6) { text-align: right; }
-    .register-list-table th:nth-child(8),
-    .register-list-table td:nth-child(8) { text-align: center; }
-    .register-producer-cell,
+    .register-list-table td:nth-child(5) { text-align: right; }
+    .register-list-table th:nth-child(7),
+    .register-list-table td:nth-child(7) { text-align: center; }
     .register-standard-cell {
       white-space: normal !important;
       line-height: 1.25;
     }
-    .register-producer-cell { max-width: 120px; }
     .register-standard-cell { max-width: 90px; }
     .register-location-cell {
       max-width: 150px;
@@ -1559,11 +1557,10 @@
       <h3>明細</h3>
       <div class="table-wrap register-detail-wrap">
         <table id="detailTable">
-          <thead><tr><th>生産者</th><th>規格</th><th>重量</th><th>コンテナ数</th><th></th></tr></thead>
+          <thead><tr><th>規格</th><th>重量</th><th>コンテナ数</th><th></th></tr></thead>
           <tbody id="detailRows"></tbody>
         </table>
       </div>
-      <datalist id="producerOptions"></datalist>
       <div class="action-row modal-actions">
         <button type="button" id="cancelPalletConfirmBtn" class="secondary">キャンセル</button>
         <button type="button" id="addDetailBtn" class="secondary">明細追加</button>
@@ -1659,7 +1656,7 @@
       <h3>登録済みパレット</h3>
       <div class="table-wrap">
         <table class="register-list-table">
-          <thead><tr><th>パレット</th><th>状態</th><th>生産者</th><th>規格</th><th>重量</th><th>コンテナ数</th><th>場所</th><th>操作</th></tr></thead>
+          <thead><tr><th>パレット</th><th>状態</th><th>規格</th><th>重量</th><th>コンテナ数</th><th>場所</th><th>操作</th></tr></thead>
           <tbody id="registeredPalletRows"></tbody>
         </table>
       </div>
@@ -2051,7 +2048,6 @@
       document.querySelectorAll('[data-launch-action]').forEach(btn => btn.addEventListener('click', () => applyLaunchAction(btn.dataset.launchAction)));
       document.querySelectorAll('[data-unlock-pallet]').forEach(btn => btn.addEventListener('click', unlockActionPallets));
       document.addEventListener('click', event => {
-        if (!event.target.closest('.producer-cell')) closeProducerSuggestions();
         if (!event.target.closest('.pallet-pick-field')) closePalletSuggestions();
       });
       bindMasterScrollAssist();
@@ -2444,7 +2440,6 @@
       state.workers = state.data.master.workers || state.workers;
       renderWorkers();
       renderSelectors();
-      renderProducerOptions();
       if (!state.editPalletNo && !$('detailRows').children.length) addDetailRow();
       renderRegisterTable();
       renderQrChoices();
@@ -3035,7 +3030,6 @@
         <tr class="selectable-row ${p.palletNo === state.editPalletNo ? 'selected' : ''}" data-edit-pallet="${esc(p.palletNo)}">
           <td>${esc(p.palletNo)}</td>
           <td>${esc(p.status)}</td>
-          <td class="register-producer-cell">${esc(producerNamesForPallet(p.palletNo))}</td>
           <td class="register-standard-cell">${esc(standardIdsForPallet(p.palletNo))}</td>
           <td>${num(p.weight)}</td>
           <td>${esc(palletContainerCountText(p.palletNo))}</td>
@@ -3066,29 +3060,13 @@
 
     function addDetailRow(data = {}) {
       const tr = document.createElement('tr');
+      tr.dataset.producerNo = data.producerNo || '';
       tr.innerHTML = `
-        <td>
-          <div class="producer-cell">
-            <input data-detail="producerSearch" autocomplete="off" placeholder="名前検索" value="${esc(producerDisplayValue(data.producerNo || ''))}">
-            <input data-detail="producerNo" placeholder="生産者番号" value="${esc(data.producerNo || '')}">
-            <div class="producer-suggestions hidden" data-producer-suggestions></div>
-          </div>
-        </td>
         <td><select data-detail="standard">${standardOptions(data.standard || '')}</select></td>
         <td><input data-detail="weight" inputmode="decimal" value="${esc(data.weight || '')}"></td>
         <td><input data-detail="memo" inputmode="numeric" value="${esc(detailContainerCountText(data))}"></td>
         <td><button type="button" class="secondary small">削除</button></td>
       `;
-      const producerSearch = tr.querySelector('[data-detail="producerSearch"]');
-      producerSearch.addEventListener('focus', () => renderProducerSuggestions(tr, producerSearch.value));
-      producerSearch.addEventListener('input', event => {
-        applyProducerSearch(tr, event.target.value);
-        renderProducerSuggestions(tr, event.target.value);
-      });
-      tr.querySelector('[data-detail="producerNo"]').addEventListener('input', event => {
-        const producer = findProducerFromInputCode(event.target.value);
-        if (producer) producerSearch.value = producerChoiceDisplay(producer);
-      });
       tr.querySelector('[data-detail="weight"]').addEventListener('input', updateRegisterWeight);
       tr.querySelector('[data-detail="memo"]').addEventListener('input', handleDetailContainerCountChange);
       tr.querySelector('button').addEventListener('click', () => {
@@ -3101,89 +3079,6 @@
 
     function standardOptions(selected) {
       return activeStandards().map(s => `<option value="${esc(s.standardId)}" ${s.standardId === selected ? 'selected' : ''}>${esc(s.standardId)}</option>`).join('');
-    }
-
-    function renderProducerOptions() {
-      const list = $('producerOptions');
-      if (!list) return;
-      list.innerHTML = activeProducers()
-        .map(p => `<option value="${esc(producerChoiceDisplay(p))}"></option>`)
-        .join('');
-    }
-
-    function producerDisplayValue(producerNo) {
-      const producer = findProducerFromInputCode(producerNo) || findProducer(producerNo);
-      return producer ? producerChoiceDisplay(producer) : cleanText(producerNo);
-    }
-
-    function applyProducerSearch(row, value) {
-      const producer = findProducerByDisplay(value);
-      if (producer) row.querySelector('[data-detail="producerNo"]').value = buildStoredProducerNo(producer);
-    }
-
-    function renderProducerSuggestions(row, value) {
-      closeProducerSuggestions(row);
-      const box = row.querySelector('[data-producer-suggestions]');
-      if (!box) return;
-      const query = cleanText(value).toLowerCase();
-      const producers = activeProducers()
-        .filter(p => {
-          if (!query) return true;
-          return producerSearchText(p).toLowerCase().includes(query);
-        })
-        .slice(0, 60);
-      if (!producers.length) {
-        box.innerHTML = '<div class="producer-no-match">該当なし</div>';
-      } else {
-        box.innerHTML = producers.map(p => `
-          <button type="button" class="producer-option" data-producer-pick="${esc(p.producerNo)}" data-producer-source="${esc(p.producerSource)}">
-            <span class="producer-name">${esc(p.producerName || '(名称なし)')}</span>
-          </button>
-        `).join('');
-      }
-      box.classList.remove('hidden');
-      box.querySelectorAll('[data-producer-pick]').forEach(btn => {
-        btn.addEventListener('pointerdown', event => {
-          event.preventDefault();
-          selectProducer(row, btn.dataset.producerPick, btn.dataset.producerSource);
-        });
-        btn.addEventListener('click', event => {
-          event.preventDefault();
-          selectProducer(row, btn.dataset.producerPick, btn.dataset.producerSource);
-        });
-      });
-    }
-
-    function selectProducer(row, producerNo, sourceHint = '') {
-      const producer = findProducer(producerNo, sourceHint);
-      if (!producer) return;
-      row.querySelector('[data-detail="producerSearch"]').value = producerChoiceDisplay(producer);
-      row.querySelector('[data-detail="producerNo"]').value = buildStoredProducerNo(producer);
-      closeProducerSuggestions();
-    }
-
-    function closeProducerSuggestions(exceptRow = null) {
-      document.querySelectorAll('[data-producer-suggestions]').forEach(box => {
-        if (exceptRow && exceptRow.contains(box)) return;
-        box.classList.add('hidden');
-      });
-    }
-
-    function findProducerByDisplay(value) {
-      const text = cleanText(value);
-      if (!text) return null;
-      const lower = text.toLowerCase();
-      return activeProducers().find(p => {
-        const values = [
-          producerChoiceDisplay(p),
-          producerOptionCode(p),
-          p.producerNo,
-          p.producerName,
-          p.producerDisplayNo,
-          buildStoredProducerNo(p)
-        ];
-        return values.some(v => cleanText(v) === text) || producerSearchText(p).toLowerCase() === lower;
-      }) || null;
     }
 
     function openRegisterModal() {
@@ -3275,7 +3170,7 @@
     function collectDetails() {
       updateRegisterWeight();
       return Array.from($('detailRows').querySelectorAll('tr')).map(tr => ({
-        producerNo: normalizeProducerNoForSave(tr.querySelector('[data-detail="producerNo"]').value),
+        producerNo: tr.dataset.producerNo,
         standard: tr.querySelector('[data-detail="standard"]').value,
         weight: tr.querySelector('[data-detail="weight"]').value,
         price: 0,
@@ -4277,7 +4172,6 @@
       if (request !== producerReadVersion || !state.data || (commonMode && !commonAllows('viewer'))) return;
       state.data.master.producers = rows.map(mapProducer);
       renderProducerList();
-      renderProducerOptions();
       renderRegisterTable();
       renderSearch();
     }
@@ -4954,11 +4848,6 @@
       return findProducerByParsedInfo(info, target);
     }
 
-    function findProducerFromInputCode(value) {
-      const info = parseProducerInputCode(value);
-      if (!info.baseNumber) return null;
-      return findProducerByParsedInfo(info, cleanText(value));
-    }
 
     function findProducerByParsedInfo(info, target = '') {
       if (!info || !info.source || !info.baseNumber) return null;
@@ -5045,16 +4934,6 @@
       return padNumber(baseNumber, source === 'D' ? 2 : 3);
     }
 
-    function parseProducerInputCode(value) {
-      const raw = cleanText(value);
-      const digits = raw.replace(/[^\d]/g, '');
-      if (!digits) return { raw, source: '', baseNo: '', baseNumber: 0, displayNo: '' };
-      if (digits.length === 7 || digits.length === 8) return parseProducerNo(raw, 'D');
-      if (digits.length === 4 || digits.length === 5) return parseProducerNo(raw, 'A');
-      if (digits.length === 3) return parseProducerNo(raw, 'A');
-      if (digits.length === 2) return parseProducerNo(raw, 'D');
-      return parseProducerNo(raw, 'A');
-    }
 
     function normalizeProducerSource(value) {
       const text = cleanText(value).toUpperCase();
@@ -5063,15 +4942,6 @@
       return '';
     }
 
-    function producerChoiceDisplay(producer) {
-      const p = enrichProducer(producer);
-      return p.producerName || '(名称なし)';
-    }
-
-    function producerOptionCode(producer) {
-      const p = enrichProducer(producer);
-      return `${p.producerSource}列 ${p.producerDisplayNo} → ${buildStoredProducerNo(p)}`;
-    }
 
     function producerSearchText(producer) {
       const p = enrichProducer(producer);
@@ -5083,21 +4953,6 @@
         p.producerSource,
         buildStoredProducerNo(p)
       ].filter(Boolean).join(' ');
-    }
-
-    function normalizeProducerNoForSave(value) {
-      const text = cleanText(value);
-      if (!text) return '';
-      if (isStoredProducerNo(text)) return text.replace(/[^\d]/g, '');
-      const producer = findProducerFromInputCode(text) || findProducer(text);
-      if (producer) return buildStoredProducerNo(producer);
-      const info = parseProducerInputCode(text);
-      return info.baseNumber ? buildStoredProducerNo(info) : text;
-    }
-
-    function isStoredProducerNo(value) {
-      const digits = cleanText(value).replace(/[^\d]/g, '');
-      return /^\d{4,5}$/.test(digits) || /^\d{7,8}$/.test(digits);
     }
 
     function buildStoredProducerNo(producer) {
@@ -5146,9 +5001,6 @@
     function detailsFor(palletNo) { return state.data ? state.data.details.filter(d => d.palletNo === palletNo).sort((a, b) => a.detailNo - b.detailNo) : []; }
     function producerNosForPallet(palletNo) {
       return [...new Set(detailsFor(palletNo).map(d => cleanText(d.producerNo)).filter(Boolean))].join(' / ');
-    }
-    function producerNamesForPallet(palletNo) {
-      return [...new Set(detailsFor(palletNo).map(d => cleanText(resolveProducerName(d))).filter(Boolean))].join(' / ');
     }
     function standardIdsForPallet(palletNo) {
       return [...new Set(detailsFor(palletNo).map(d => cleanText(d.standard)).filter(Boolean))].join(' / ');
