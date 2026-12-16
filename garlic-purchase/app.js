@@ -705,7 +705,8 @@ const cardBodyBottom = 158.06;
 const cardBodyHeight = cardBodyBottom - cardBodyTop;
 const cardWidth = 180.74;
 const cardHeadingWidth = 56.46;
-const cardOutline = '<path d="M0 28.44H94.08V0H180.74V158.06H0Z M94.08 28.44H180.74" stroke-width="1.68"/>' +
+const cardFooterBaseline = 168.38;
+const cardOutline = '<path d="M0 28.44H180.74V158.06H0Z" stroke-width="1.68"/>' +
   '<path d="M56.46 29.28V157.22" stroke-width=".84"/>';
 
 function cardGrid(rowCount, rowTop) {
@@ -755,11 +756,8 @@ function cardPriceQr(receipt) {
         path += 'M' + (start + quiet) + ' ' + (y + quiet) + 'h' + (x - start) + 'v1H' + (start + quiet) + 'z';
       }
     }
-    const qrSize = 26;
-    const inset = (cardBodyTop - qrSize) / 2;
-    const x = (cardWidth - qrSize - inset).toFixed(2);
-    const scale = qrSize / extent;
-    priceQrCache.set(reference, '<g class="card-price-qr" transform="translate(' + x + ' ' + inset.toFixed(2) + ') scale(' + scale +
+    const scale = 28.4 / extent;
+    priceQrCache.set(reference, '<g class="card-price-qr" transform="translate(151.5 -0.85) scale(' + scale +
       ')" shape-rendering="crispEdges"><title>仕入価格の確認</title><rect width="' + extent +
       '" height="' + extent + '" fill="#fff"/><path fill="#000" d="' + path + '"/></g>');
   }
@@ -790,7 +788,6 @@ function labelCard(r, index, priceReceipt = r) {
   return '<article class="card-label"' + position + '>' +
     '<svg viewBox="-1 -1 183 179" role="img" aria-label="コンテナラベル">' +
     '<g stroke="#000" fill="none">' + cardGrid(labels.length, row => rowTop(row).toFixed(2)) + '</g>' +
-    cardText(cardCompany, 3.12, 23.64, 15.48, {width: 55, anchor: 'start'}) +
     cardPriceQr(priceReceipt) +
     headings +
     cardText(managementNo(r), (cardHeadingWidth + cardWidth) / 2, cardBodyTop + rowHeight / 2, 20.64 * rowScale,
@@ -802,7 +799,8 @@ function labelCard(r, index, priceReceipt = r) {
     (8.64 * rowScale).toFixed(2) + '" letter-spacing=".12">白・黒・むき</text>' + circles +
     (showPrice ? rowText(4, formatPrice(r, '￥', '～'), 119.04, 19.62, 20.64, {width: 118.08}) : '') +
     (returnValue ? rowText(labels.length - 1, returnValue, 119.04, 17.85, 14, {width: 118.08}) : '') +
-    cardText('担当: ' + (r.handler ?? ''), 179.90, 168.38, 10.32, {width: 179, anchor: 'end'}) + '</svg></article>';
+    cardText(cardCompany, 3.12, cardFooterBaseline, 10.32, {width: 48, anchor: 'start'}) +
+    cardText('担当: ' + (r.handler ?? ''), 179.90, cardFooterBaseline, 10.32, {width: 125, anchor: 'end'}) + '</svg></article>';
 }
 
 const cardTextMetrics = document.createElement('canvas').getContext('2d');
