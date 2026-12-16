@@ -413,6 +413,10 @@
       margin: 0 auto;
       padding: 8px 8px var(--bottom-nav-space);
     }
+    @media screen {
+      body.batch-embedded .app-header, body.batch-embedded .tabs { display: none; }
+      body.batch-embedded main { padding: 0 0 8px; }
+    }
     .tabs {
       position: fixed;
       right: 0;
@@ -2029,10 +2033,12 @@
       if (workerSection) workerSection.hidden = true;
       if (!canWrite) {
         setLaunchActionPending(false);
-        if (['inbound','outbound','move','register'].includes(state.tab)) setTab('search');
+        if (['inbound','outbound','move','register'].includes(state.tab)) setTab(batchEmbedded ? 'qr' : 'search');
       }
     }
     const APP_HOME_URL = location.origin + location.pathname;
+    const batchTab = window.parent !== window ? new URLSearchParams(location.search).get('batchTab') : null;
+    const batchEmbedded = ['register', 'qr'].includes(batchTab);
     const state = {
       data: null,
       workers: [],
@@ -2074,6 +2080,16 @@
       bindEvents();
       renderIcons();
       setDefaultYear();
+      if (batchEmbedded) {
+        document.body.classList.add('batch-embedded');
+        setTab(batchTab);
+        window.addEventListener('message', event => {
+          if (event.origin !== location.origin || event.source !== window.parent ||
+              event.data?.type !== 'garlic-batch-tab' || !['register', 'qr'].includes(event.data.tab)) return;
+          setTab(event.data.tab);
+          if (event.data.refresh && state.loggedIn && state.data && !state.busy) refreshAll();
+        });
+      }
       if (state.launch.palletNo) {
         $('launchPanel').classList.remove('hidden');
         $('launchPalletNo').textContent = state.launch.palletNo;
@@ -2525,7 +2541,7 @@
 
     function setTab(tab) {
       if (commonMode && commonSession && ['inbound','outbound','move','register'].includes(tab) &&
-          !commonAllows('operator')) tab = 'search';
+          !commonAllows('operator')) tab = batchEmbedded ? 'qr' : 'search';
       state.tab = tab;
       if (tab === 'master' && $('sharedProducerSection').open) {
         refreshProducerMaster().catch(error => showToast(error.message, true));

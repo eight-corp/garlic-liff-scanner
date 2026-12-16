@@ -14,7 +14,8 @@ button, select, input { font: inherit; min-height: 44px; padding: 7px 12px; bord
 button { cursor: pointer; }
 button:disabled { opacity: .55; cursor: default; }
 button[aria-pressed="true"], .primary, #camera, #commit { background: #176750; border-color: #176750; color: white; font-weight: 700; }
-.tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 14px; }
+.tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; margin-bottom: 14px; }
+.tabs button { padding-inline: 4px; }
 section > label, section .section-row label { display: grid; gap: 4px; }
 .scan-actions { margin-top: 10px; align-items: stretch; }
 #manual { flex: 1 1 235px; flex-wrap: nowrap; }
@@ -29,7 +30,7 @@ th { background: #e6eee9; }
 td:first-child { white-space: nowrap; font-weight: 700; }
 .commit { position: sticky; bottom: 0; background: #f6f8f7; padding: 10px 0; }
 #commit { width: 100%; }
-footer { margin-block: 15px; }
+#pallet-tools { display: block; width: 100%; height: max(320px, calc(100dvh - 145px)); border: 0; }
 dialog { width: min(94%, 520px); max-height: 92dvh; border: 1px solid #aebdb5; border-radius: 8px; padding: 12px; }
 dialog::backdrop { background: #17271dcc; }
 video { width: 100%; aspect-ratio: 4 / 3; margin-top: 8px; background: #202824; object-fit: contain; }

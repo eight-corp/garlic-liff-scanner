@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
   <title>にんにく冷蔵庫 一括入出庫</title>
-  <link rel="stylesheet" href="./style.css?v=stock-print">
+  <link rel="stylesheet" href="./style.css?v=register-print">
   <script src="../shared/business-auth.js" defer></script>
   <script src="../shared/business-config.js" defer></script>
   <script src="./stock-print.js?v=1" defer></script>
-  <script src="./app.js?v=stock-print" defer></script>
+  <script src="./app.js?v=register-print" defer></script>
 </head>
 <body>
   <header><div class="shell header-row">
@@ -25,6 +25,8 @@
         <button type="button" data-mode="inbound">入庫</button>
         <button type="button" data-mode="outbound">出庫</button>
         <button type="button" data-mode="inventory">在庫</button>
+        <button type="button" data-mode="register">登録</button>
+        <button type="button" data-mode="qr">印刷</button>
       </nav>
       <section id="operations" aria-label="一括入出庫">
         <label id="destination">入庫先<select id="cooler"></select></label>
@@ -70,7 +72,7 @@
           <button id="stock-outbound" type="button" class="primary" disabled>出庫へ</button>
         </div>
       </section>
-      <footer><a href="../">現行版（パレット登録・QR印刷）</a></footer>
+      <iframe id="pallet-tools" title="パレット登録・QR印刷" hidden></iframe>
     </div>
   </main>
 </body>

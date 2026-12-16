@@ -186,18 +186,35 @@ function renderStockActions() {
 
 function render() {
   for (const button of document.querySelectorAll('[data-mode]')) {
-    button.hidden = !canWrite && button.dataset.mode !== 'inventory';
+    button.hidden = !canWrite && !['inventory', 'qr'].includes(button.dataset.mode);
     button.disabled = busy;
     button.setAttribute('aria-pressed', button.dataset.mode === mode);
   }
-  $('operations').hidden = mode === 'inventory';
+  $('operations').hidden = !queues[mode];
   $('inventory').hidden = mode !== 'inventory';
+  $('pallet-tools').hidden = !isPalletTool(mode);
   $('destination').hidden = mode !== 'inbound';
   for (const id of ['camera', 'number', 'cooler', 'reload']) $(id).disabled = busy;
   $('known-pallets').replaceChildren(...[...pallets.values()].filter(p => queues[mode] && !eligibility(p)).map(p => new Option(p.number)));
   if (mode === 'inventory') renderStock();
   else renderQueue();
 }
+
+function isPalletTool(tab) { return tab === 'register' || tab === 'qr'; }
+
+function showPalletTool(refresh) {
+  if (!isPalletTool(mode)) return;
+  const frame = $('pallet-tools');
+  if (!frame.hasAttribute('src')) {
+    frame.src = '../?batchTab=' + mode + '&v=batch-pallet-tools';
+    return;
+  }
+  frame.contentWindow.postMessage({ type: 'garlic-batch-tab', tab: mode, refresh }, location.origin);
+}
+
+$('pallet-tools').addEventListener('load', () => {
+  if ($('pallet-tools').hasAttribute('src')) showPalletTool(false);
+});
 
 function addPallet(value, messageId) {
   const number = palletNumber(value);
@@ -332,9 +349,13 @@ async function refresh(messageId) {
 
 for (const button of document.querySelectorAll('[data-mode]')) button.onclick = () => {
   if (busy) return;
+  const previous = mode;
   mode = button.dataset.mode;
+  if (mode === previous) return;
   notice('feedback', '');
   render();
+  if (isPalletTool(mode)) showPalletTool(!isPalletTool(previous));
+  else if (isPalletTool(previous)) refresh(mode === 'inventory' ? 'inventory-feedback' : 'feedback');
 };
 $('manual').onsubmit = event => {
   event.preventDefault();
