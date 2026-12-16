@@ -1407,15 +1407,30 @@
       min-width: 0;
       font-size: 10px;
     }
-    .qr-meta .pallet-no {
-      font-size: 38px;
+    .qr-title-line {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 1mm 2mm;
+    }
+    .qr-title-line .pallet-no {
+      font-size: 34px;
       line-height: 1;
       font-weight: 900;
       white-space: nowrap;
     }
     .qr-date {
+      text-align: right;
       font-size: 14px;
       line-height: 1.2;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+    .qr-total-weight {
+      margin-left: auto;
+      font-size: 24px;
+      line-height: 1;
       font-weight: 800;
       white-space: nowrap;
     }
@@ -3433,7 +3448,10 @@
           <div class="qr-code">${qrSvg(qrLaunchUrl(pallet.palletNo))}</div>
           <div class="qr-meta">
             <div class="qr-date">${esc(formatReiwaDate(pallet.registeredAtRaw || pallet.registeredAt))}</div>
-            <div class="pallet-no">${esc(pallet.palletNo)}</div>
+            <div class="qr-title-line">
+              <div class="pallet-no">${esc(pallet.palletNo)}</div>
+              <div class="qr-total-weight">${num(pallet.weight)} kg</div>
+            </div>
             ${details.length ? detailMiniTable(details) : '<div>明細なし</div>'}
           </div>
         </div>
