@@ -38,7 +38,6 @@ const receiptReturn = receipt => String(receipt.return_containers ?? '').trim();
 const formatPrice = (receipt, symbol, separator) => [receipt.price_low, receipt.price_high]
   .filter(value => value != null).map(value => symbol + number(value)).join(separator);
 
-const pageSize = 30;
 const queue = new Map();
 const receiptStatusPending = new Set();
 let state = {suppliers: [], receipts: [], years: [], masters: [], handlers: []};
@@ -49,7 +48,6 @@ let canManageMasters = false;
 let showPrice = true;
 let editingMaster;
 let activeYear = currentYear;
-let page = 0;
 let requestNo = 0;
 let suppliersRequestNo = 0;
 let editingReceipt;
@@ -261,13 +259,8 @@ function renderReceiptGradeFilter() {
 
 function renderReceipts() {
   const rows = receiptList.rows(state.receipts);
-  const pages = Math.max(1, Math.ceil(rows.length / pageSize));
-  page = Math.min(page, pages - 1);
   $('receipt-count').textContent = rows.length + '件';
-  $('page').textContent = (page + 1) + ' / ' + pages;
-  $('previous').disabled = page === 0;
-  $('next').disabled = page + 1 >= pages;
-  $('receipt-rows').innerHTML = rows.slice(page * pageSize, (page + 1) * pageSize).map(receipt => {
+  $('receipt-rows').innerHTML = rows.map(receipt => {
     const r = receipt;
     const id = escapeHtml(r.id);
     const active = r.active !== false;
@@ -362,8 +355,8 @@ async function load(year, useLatest = false) {
   }
   suppliersRequestNo++;
   state = data;
+  if (year !== activeYear) $('receipt-table-scroll').scrollTop = 0;
   activeYear = year;
-  page = 0;
   const years = [...new Set([currentYear - 1, currentYear, currentYear + 1, year, ...data.years])].sort((a, b) => b - a);
   $('year').replaceChildren(...years.map(item => new Option(yearLabel(item), item)));
   $('year').value = String(year);
@@ -1344,7 +1337,7 @@ $('year').addEventListener('change', async () => {
 });
 function applyPriceDisplay(visible) {
   showPrice = visible;
-  if (!visible && receiptList.resetColumn('price')) page = 0;
+  if (!visible && receiptList.resetColumn('price')) $('receipt-table-scroll').scrollTop = 0;
   $('show-price').checked = visible;
   for (const field of document.querySelectorAll('[data-price-field]')) field.hidden = !visible;
   renderReceipts();
@@ -1361,7 +1354,7 @@ window.addEventListener('storage', event => {
   if (event.key === priceDisplayKey) applyPriceDisplay(event.newValue !== 'false');
 });
 function refreshReceiptList() {
-  page = 0;
+  $('receipt-table-scroll').scrollTop = 0;
   renderReceipts();
 }
 
@@ -1441,8 +1434,6 @@ clearColumnFilter.addEventListener('click', () => {
   column.render();
   column.fields[0][1].focus({preventScroll: true});
 });
-$('previous').addEventListener('click', () => { page--; renderReceipts(); });
-$('next').addEventListener('click', () => { page++; renderReceipts(); });
 bindSupplierTabs($('purchase-supplier-tabs'), () => {
   filterPopover.hidePopover();
   renderSuppliers();

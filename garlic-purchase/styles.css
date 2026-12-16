@@ -44,6 +44,10 @@ label input, label select, label textarea { min-width: 0; width: 100%; font-weig
 .price-card-amount dd { font-size: 1.3rem; font-weight: 700; }
 .receipt-workspace { display: grid; gap: 20px; align-items: start; }
 .receipt-workspace > .panel { min-width: 0; max-height: calc(100dvh - 32px); overflow: auto; }
+.receipt-workspace > .receipt-list { display: flex; flex-direction: column; overflow: hidden; }
+#receipt-table-scroll { min-height: 0; overscroll-behavior: contain; }
+#receipt-columns { position: sticky; top: 0; z-index: 1; }
+#receipt-columns th { box-shadow: inset 0 -1px #e4ebe5; }
 .receipt-list th, .receipt-list td { padding-inline: clamp(6px, .6vw, 12px); }
 .receipt-list :is(th, td):not(:last-child) { white-space: normal; }
 .receipt-list .receipt-card-count { text-align: right; }

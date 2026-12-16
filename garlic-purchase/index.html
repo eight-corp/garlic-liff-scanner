@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>にんにく仕入管理</title>
-  <link rel="stylesheet" href="styles.css?v=table-column-filters">
+  <link rel="stylesheet" href="styles.css?v=continuous-receipt-list">
   <script src="../shared/business-auth.js?v=20260928-session-persistence" defer></script>
   <script src="../shared/business-config.js" defer></script>
   <link rel="stylesheet" href="../shared/supplier-tabs.css">
@@ -14,7 +14,7 @@
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"
     integrity="sha384-lQXOAyZwHXE55JFyrOMB7nY2Wv+m5ZWNtJcHrd1rceRQXAYNLak8ukN5TjBTcIwz"
     crossorigin="anonymous" defer></script>
-  <script src="app.js?v=purchase-label-terminology" defer></script>
+  <script src="app.js?v=continuous-receipt-list" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -38,7 +38,7 @@
       <button type="button" data-view="masters" aria-pressed="false">規格一覧</button>
     </nav>
     <div id="receipts" class="receipt-workspace">
-      <section class="panel receipt-list" aria-label="仕入一覧" tabindex="0">
+      <section class="panel receipt-list" aria-label="仕入一覧">
         <div class="bar">
           <label>産年<select id="year"></select></label>
           <button id="receipt-create" class="primary" type="button" hidden>＋ ラベルを登録</button>
@@ -48,7 +48,7 @@
           <p class="result" id="receipt-count"></p>
           <button id="receipt-filter-clear" type="button" hidden>絞り込み解除</button>
         </div>
-        <div class="table-wrap"><table>
+        <div id="receipt-table-scroll" class="table-wrap" role="region" aria-label="仕入明細" tabindex="0"><table>
           <thead id="receipt-columns">
             <tr>
               <th scope="col" data-column="entry_no">№</th>
@@ -66,9 +66,6 @@
           </thead>
           <tbody id="receipt-rows"></tbody>
         </table></div>
-        <div class="pager">
-          <button type="button" id="previous">前へ</button><span id="page"></span><button type="button" id="next">次へ</button>
-        </div>
       </section>
       <section id="labels" class="panel receipt-print" aria-labelledby="print-title" tabindex="0">
         <div class="bar print-toolbar">
