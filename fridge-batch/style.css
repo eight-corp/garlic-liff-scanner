@@ -4,6 +4,9 @@
 body { margin: 0; }
 header { background: white; border-bottom: 1px solid #d6ded8; }
 .shell { width: min(100% - 24px, 920px); margin-inline: auto; }
+@media screen and (min-width: 1024px) {
+  main.shell.wide-print { width: calc(100% - 24px); }
+}
 .header-row, .section-row, .scan-actions, #manual { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
 .header-row { padding-block: 12px; }
 .header-row a, .section-row > button:last-child { margin-left: auto; }
@@ -30,7 +33,10 @@ th { background: #e6eee9; }
 td:first-child { white-space: nowrap; font-weight: 700; }
 .commit { position: sticky; bottom: 0; background: #f6f8f7; padding: 10px 0; }
 #commit { width: 100%; }
-#pallet-tools { display: block; width: 100%; height: max(320px, calc(100dvh - 145px)); border: 0; }
+.pallet-tools-open { display: flex; flex-direction: column; height: 100dvh; }
+.pallet-tools-open > main, .pallet-tools-open #workspace { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.pallet-tools-open .tabs { flex-shrink: 0; }
+#pallet-tools { display: block; flex: 1; min-height: 0; width: 100%; border: 0; }
 dialog { width: min(94%, 520px); max-height: 92dvh; border: 1px solid #aebdb5; border-radius: 8px; padding: 12px; }
 dialog::backdrop { background: #17271dcc; }
 video { width: 100%; aspect-ratio: 4 / 3; margin-top: 8px; background: #202824; object-fit: contain; }

@@ -416,6 +416,17 @@
     @media screen {
       body.batch-embedded .app-header, body.batch-embedded .tabs { display: none; }
       body.batch-embedded main { padding: 0 0 8px; }
+      body.batch-embedded #registerPanel:not(.hidden) {
+        display: flex;
+        flex-direction: column;
+        height: calc(100dvh - 8px);
+        margin-bottom: 0;
+      }
+      body.batch-embedded #registerPanel > .table-wrap {
+        flex: 1;
+        min-height: 0;
+        max-height: none;
+      }
     }
     .tabs {
       position: fixed;
@@ -1379,6 +1390,11 @@
       width: 297mm;
       height: 210mm;
       padding: 0;
+    }
+    @media screen and (min-width: 970px) {
+      body.batch-embedded #printArea { width: 100%; }
+      body.batch-embedded #printArea.layout-aone { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      body.batch-embedded #printArea .qr-label { width: 100%; }
     }
     .qr-label {
       width: 120mm;
