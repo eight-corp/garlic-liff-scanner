@@ -634,8 +634,6 @@ function renderReceiptPreview() {
   const preview = $('receipt-preview-card');
   preview.innerHTML = labelCard({
     ...draft, management_no: code,
-    supplier_name: editingReceipt?.supplier_kind === draft.supplier_kind && editingReceipt.supplier_code === draft.supplier_code
-      ? editingReceipt.supplier_name : supplier?.name,
     handler: draft.handler_worker_id ? handler?.workerName : editingReceipt?.handler
   }, undefined, editingReceipt ?? null);
   fitCardText(preview);
@@ -705,22 +703,24 @@ const cardPosition = index => 'left:' + cardColumns[index % cardColumns.length] 
 const cardBodyTop = 28.44;
 const cardBodyBottom = 158.06;
 const cardBodyHeight = cardBodyBottom - cardBodyTop;
+const cardWidth = 180.74;
+const cardHeadingWidth = 56.46;
 const cardOutline = '<path d="M0 28.44H94.08V0H180.74V158.06H0Z M94.08 28.44H180.74" stroke-width="1.68"/>' +
   '<path d="M56.46 29.28V157.22" stroke-width=".84"/>';
 
 function cardGrid(rowCount, rowTop) {
   const horizontal = Array.from({length: rowCount - 1}, (_, i) => 'M.84 ' + rowTop(i + 1) + 'H179.90').join(' ');
-  const vertical = 'M94.14 29.28V' + rowTop(1) + ' M121.88 ' + rowTop(3) + 'V' + rowTop(4);
+  const vertical = 'M121.88 ' + rowTop(3) + 'V' + rowTop(4);
   return cardOutline + '<path d="' + horizontal + ' ' + vertical + '" stroke-width=".14"/>';
 }
 const sheetGuides = '<svg class="sheet-guides" viewBox="0 0 841.68 595.2" aria-hidden="true">' +
   '<path d="M213.32 17.34V564.06 M420.95 17.34V564.06 M628.60 17.34V564.06 ' +
   'M19.14 198.68H822.78 M19.14 393.01H822.78" fill="none" stroke="#000" stroke-width=".14"/></svg>';
-function cardText(value, x, y, size, {width, anchor = 'middle', bold = false, proportional = false, centered = false} = {}) {
+function cardText(value, x, y, size, {width, anchor = 'middle', bold = false, centered = false} = {}) {
   const text = String(value ?? '').replace(/\s+/g, ' ').trim();
   if (!text) return '';
   const fit = width ? ' data-fit-width="' + width + '"' : '';
-  const style = bold ? ' class="card-number"' : proportional ? ' class="card-producer"' : '';
+  const style = bold ? ' class="card-number"' : '';
   const baseline = centered ? ' dominant-baseline="central" data-center-y="' + y + '"' : '';
   return '<text x="' + x + '" y="' + y + '" font-size="' + size +
     '" text-anchor="' + anchor + '"' + baseline + style + fit + '>' + escapeHtml(text) + '</text>';
@@ -755,8 +755,11 @@ function cardPriceQr(receipt) {
         path += 'M' + (start + quiet) + ' ' + (y + quiet) + 'h' + (x - start) + 'v1H' + (start + quiet) + 'z';
       }
     }
-    const scale = 28.4 / extent;
-    priceQrCache.set(reference, '<g class="card-price-qr" transform="translate(61 -0.85) scale(' + scale +
+    const qrSize = 26;
+    const inset = (cardBodyTop - qrSize) / 2;
+    const x = (cardWidth - qrSize - inset).toFixed(2);
+    const scale = qrSize / extent;
+    priceQrCache.set(reference, '<g class="card-price-qr" transform="translate(' + x + ' ' + inset.toFixed(2) + ') scale(' + scale +
       ')" shape-rendering="crispEdges"><title>仕入価格の確認</title><rect width="' + extent +
       '" height="' + extent + '" fill="#fff"/><path fill="#000" d="' + path + '"/></g>');
   }
@@ -784,18 +787,14 @@ function labelCard(r, index, priceReceipt = r) {
     '" cy="' + rowY(3, 14.31) + '" rx="' + radii[i] + '" ry="' + (10.82 * rowScale).toFixed(2) +
     '" fill="none" stroke="#000" stroke-width=".645"/></g>' :
     '').join('');
-  const code = r.supplier_code == null ? '' : supplierCode(r.supplier_kind, r.supplier_code);
-
   return '<article class="card-label"' + position + '>' +
     '<svg viewBox="-1 -1 183 179" role="img" aria-label="コンテナラベル">' +
     '<g stroke="#000" fill="none">' + cardGrid(labels.length, row => rowTop(row).toFixed(2)) + '</g>' +
     cardText(cardCompany, 3.12, 23.64, 15.48, {width: 55, anchor: 'start'}) +
     cardPriceQr(priceReceipt) +
-    cardText(managementNo(r), 137.40, cardBodyTop / 2, 24.12, {width: 80, bold: true, centered: true}) +
     headings +
-    cardText(code, 75.69, cardBodyTop + rowHeight / 2, (code.length > 2 ? 19.08 : 26) * rowScale,
-      {width: 34, centered: true}) +
-    rowText(0, r.supplier_name, 137.88, 19.80, 19.92, {width: 80, proportional: true}) +
+    cardText(managementNo(r), (cardHeadingWidth + cardWidth) / 2, cardBodyTop + rowHeight / 2, 20.64 * rowScale,
+      {width: cardWidth - cardHeadingWidth - 8, bold: true, centered: true}) +
     rowText(1, r.receipt_date ? dateLabel(r.receipt_date) : '', 118.86, 18.06, 15.48, {width: 120}) +
     rowText(2, r.grade, 119.04, 19.64, 20.64, {width: 118.08}) +
     rowText(3, r.brix == null ? '' : number(r.brix), 89.52, 19.98, 20.64, {width: 61}) +

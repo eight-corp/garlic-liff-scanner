@@ -328,7 +328,6 @@ dialog::backdrop { background: #10291878; }
 .card-label { position: absolute; width: 180.74pt; height: 173pt; }
 .card-label svg { position: absolute; top: -1pt; left: -1pt; width: 183pt; height: 179pt; overflow: visible; }
 .card-label text { fill: black; font-family: "MS Gothic", "Yu Gothic", Meiryo, sans-serif; }
-.card-label .card-producer { font-family: "MS PGothic", "MS Gothic", "Yu Gothic", Meiryo, sans-serif; }
 .card-label .card-number { stroke: black; stroke-width: .57; }
 .card-label .card-mark-text { stroke: black; stroke-width: .24; }
 #print-output { position: absolute; left: -1200pt; top: 0; visibility: hidden; pointer-events: none; }
