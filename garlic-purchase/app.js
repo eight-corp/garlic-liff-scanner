@@ -1321,6 +1321,67 @@ $('print-button').addEventListener('click', () => {
 });
 window.addEventListener('afterprint', () => $('print-output').replaceChildren());
 
+function bindReceiptSplitter() {
+  const workspace = $('receipts');
+  const splitter = $('receipt-splitter');
+  const storageKey = 'garlic.purchase.receiptListWidth';
+  const min = Number(splitter.getAttribute('aria-valuemin'));
+  const max = Number(splitter.getAttribute('aria-valuemax'));
+  let listPercent = 50;
+  let pointer = null;
+
+  function setListPercent(value) {
+    listPercent = Math.max(min, Math.min(value, max));
+    const rounded = Math.round(listPercent);
+    workspace.style.setProperty('--receipt-list-fraction', String(listPercent / 100));
+    splitter.setAttribute('aria-valuenow', String(rounded));
+    splitter.setAttribute('aria-valuetext', rounded + '%');
+  }
+
+  function rememberWidth() {
+    try { localStorage.setItem(storageKey, String(listPercent)); } catch {}
+  }
+
+  try {
+    const saved = Number.parseFloat(localStorage.getItem(storageKey));
+    if (Number.isFinite(saved)) setListPercent(saved);
+  } catch {}
+
+  splitter.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || !event.isPrimary || pointer) return;
+    pointer = {
+      id: event.pointerId, x: event.clientX, startPercent: listPercent,
+      availableWidth: workspace.clientWidth - splitter.offsetWidth
+    };
+    event.preventDefault();
+    splitter.focus({preventScroll: true});
+    splitter.setPointerCapture(event.pointerId);
+    workspace.classList.add('is-resizing');
+  });
+  splitter.addEventListener('pointermove', event => {
+    if (event.pointerId !== pointer?.id) return;
+    setListPercent(pointer.startPercent + (event.clientX - pointer.x) / pointer.availableWidth * 100);
+  });
+  splitter.addEventListener('lostpointercapture', event => {
+    if (event.pointerId !== pointer?.id) return;
+    pointer = null;
+    workspace.classList.remove('is-resizing');
+    rememberWidth();
+  });
+  splitter.addEventListener('keydown', event => {
+    const changes = {ArrowLeft: listPercent - 5, ArrowRight: listPercent + 5, Home: min, End: max};
+    if (!Object.hasOwn(changes, event.key)) return;
+    event.preventDefault();
+    setListPercent(changes[event.key]);
+    rememberWidth();
+  });
+  splitter.addEventListener('dblclick', () => {
+    setListPercent(50);
+    rememberWidth();
+  });
+}
+bindReceiptSplitter();
+
 for (const button of document.querySelectorAll('[data-view]')) {
   button.addEventListener('click', () => {
     showView(button.dataset.view);

@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>にんにく仕入管理</title>
-  <link rel="stylesheet" href="styles.css?v=stacked-print-preview">
+  <link rel="stylesheet" href="styles.css?v=resizable-receipt-panes">
   <script src="../shared/business-auth.js?v=20260928-session-persistence" defer></script>
   <script src="../shared/business-config.js" defer></script>
   <link rel="stylesheet" href="../shared/supplier-tabs.css">
@@ -14,7 +14,7 @@
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"
     integrity="sha384-lQXOAyZwHXE55JFyrOMB7nY2Wv+m5ZWNtJcHrd1rceRQXAYNLak8ukN5TjBTcIwz"
     crossorigin="anonymous" defer></script>
-  <script src="app.js?v=stacked-print-preview" defer></script>
+  <script src="app.js?v=resizable-receipt-panes" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -38,7 +38,7 @@
       <button type="button" data-view="masters" aria-pressed="false">規格一覧</button>
     </nav>
     <div id="receipts" class="receipt-workspace">
-      <section class="panel receipt-list" aria-label="仕入一覧">
+      <section id="receipt-list-panel" class="panel receipt-list" aria-label="仕入一覧">
         <div class="bar">
           <label>産年<select id="year"></select></label>
           <button id="receipt-create" class="primary" type="button" hidden>＋ ラベルを登録</button>
@@ -67,6 +67,10 @@
           <tbody id="receipt-rows"></tbody>
         </table></div>
       </section>
+      <div id="receipt-splitter" role="separator" tabindex="0" aria-label="仕入一覧の幅"
+        aria-orientation="vertical" aria-controls="receipt-list-panel" aria-valuemin="25" aria-valuemax="75"
+        aria-valuenow="50" aria-valuetext="50%"
+        title="左右にドラッグして幅を調整。ダブルクリックで均等に戻す"></div>
       <section id="labels" class="panel receipt-print" aria-labelledby="print-title" tabindex="0">
         <div class="bar print-toolbar">
           <h2 id="print-title">ラベル印刷</h2>
