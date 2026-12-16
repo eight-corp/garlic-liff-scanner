@@ -1392,9 +1392,18 @@
       padding: 0;
     }
     @media screen and (min-width: 970px) {
-      body.batch-embedded #printArea { width: 100%; }
-      body.batch-embedded #printArea.layout-aone { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      body.batch-embedded #printArea .qr-label { width: 100%; }
+      body.batch-embedded #printArea {
+        width: 297mm;
+        height: 210mm;
+        box-shadow: 0 0 0 1px #c9cfd4;
+      }
+      body.batch-embedded #printArea.layout-aone {
+        padding: 15.5mm 23.5mm 5.5mm;
+      }
+      body.batch-embedded #printArea.layout-aone .qr-label { border-color: transparent; }
+    }
+    @media screen and (min-width: 970px) and (max-width: 1168px) {
+      body.batch-embedded #printArea { zoom: .82; }
     }
     .qr-label {
       width: 120mm;
