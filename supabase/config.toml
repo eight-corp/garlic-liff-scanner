@@ -1,0 +1,12 @@
+[auth]
+enable_signup = false
+site_url = "https://eight-corp.github.io/garlic-liff-scanner/menu.html"
+additional_redirect_urls = ["https://eight-corp.github.io/garlic-liff-scanner/menu.html"]
+minimum_password_length = 12
+
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true
+
+[functions.business-mfa-admin]
+verify_jwt = false

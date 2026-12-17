@@ -22,8 +22,8 @@
     if (token && baseUrl && target.origin===new URL(baseUrl).origin) headers.set('x-business-session',token);
     return nativeFetch(input,{...init,headers});
   }
-  async function rpc(name,args={}) {
-    const response=await authorizedFetch(baseUrl+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:apiKey,Authorization:'Bearer '+apiKey,'Content-Type':'application/json'},body:JSON.stringify(args)});
+  async function rpc(name,args={},accessToken=apiKey) {
+    const response=await authorizedFetch(baseUrl+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:apiKey,Authorization:'Bearer '+accessToken,'Content-Type':'application/json'},body:JSON.stringify(args)});
     const data=await response.json();
     if(!response.ok || data?.ok===false) {
       const error=new Error(data.error||data.message||'処理に失敗しました。');
@@ -44,6 +44,14 @@
     },
     users:app=>rpc('business_login_users',{p_app_id:app}),
     async login(workerId,pin,app){const data=await rpc('business_login',{p_worker_id:workerId,p_pin:pin,p_app_id:app});setToken(data.token);return rpc('business_session');},
+    async exchangeLogin(accessToken,app){const data=await rpc('business_mfa_exchange',{p_app_id:app},accessToken);setToken(data.token);return rpc('business_session');},
+    async manageMfa(action,workerId){
+      const response=await authorizedFetch(baseUrl+'/functions/v1/business-mfa-admin',{
+        method:'POST',headers:{apikey:apiKey,'Content-Type':'application/json'},body:JSON.stringify({action,workerId}),
+      });
+      const data=await response.json();
+      if(!response.ok || !data.ok)throw new Error(data.error||'認証設定を更新できませんでした。');
+    },
     async session(){if(!getToken())return null;try{return await rpc('business_session');}catch(error){if(error.invalidSession)setToken('');return null;}},
     async logout(){try{await rpc('business_logout');}finally{setToken('');}},
     allows(session,app,minimum='viewer'){const levels={admin:3,operator:2,viewer:1};return (levels[session?.permissions?.[app]]||0)>=(levels[minimum]||99);}

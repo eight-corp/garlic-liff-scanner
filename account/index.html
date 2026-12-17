@@ -12,6 +12,7 @@
 <label>ユーザー<select id="loginUser" autocomplete="username" required></select></label>
 <label>共通PIN<input id="loginPin" type="password" inputmode="numeric" autocomplete="current-password" required maxlength="12"></label>
 <button>ログイン</button></form>
+<p><a href="../menu.html?login=modern&amp;target=management">メールアドレスと認証アプリでログイン</a></p>
 <details><summary>初回の管理者設定</summary><p class="muted">データベース管理者から受け取った初期設定コードを入力してください。コードの有効期限は15分です。</p>
 <form id="setupForm"><label>初期設定コード<input id="setupToken" type="password" autocomplete="off" required></label><label>新しい共通PIN（6～12桁）<input id="setupPin" type="password" inputmode="numeric" autocomplete="new-password" pattern="[0-9]{6,12}" required></label><label>確認用PIN<input id="setupPinConfirm" type="password" inputmode="numeric" autocomplete="new-password" required></label><button>初期設定を完了</button></form></details>
 </section>
@@ -27,4 +28,4 @@
 <details class="card"><summary>新しいユーザーを追加</summary><div id="newUser"></div></details>
 </div>
 <dialog id="pinDialog" aria-labelledby="pinDialogTitle"><h2 id="pinDialogTitle">共通PINの設定</h2><p id="pinTargetName" class="muted"></p><label>新しい共通PIN（6～12桁）<input id="dialogPin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="12"></label><label>確認用PIN<input id="dialogPinConfirm" type="password" inputmode="numeric" autocomplete="new-password" maxlength="12"></label><p id="pinDialogError" role="alert"></p><div class="row"><button type="button" id="pinApply">入力内容を反映</button><button type="button" id="pinCancel" class="secondary">キャンセル</button></div><p class="muted">反映後、対象ユーザーの行が黄色になります。右端の「変更を保存」を押すと確定します。</p></dialog>
-</main><script src="../shared/business-auth.js?v=20260928-session-persistence"></script><script src="../shared/business-config.js?v=20260910-save-feedback"></script><script src="admin.js?v=20261112-user-order"></script></body></html>
+</main><script src="../shared/business-auth.js?v=business-mfa"></script><script src="../shared/business-config.js?v=20260910-save-feedback"></script><script src="admin.js?v=business-mfa"></script></body></html>

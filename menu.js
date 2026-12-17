@@ -19,7 +19,7 @@ async function loadLoginUsers(){
  for(const {appId,users} of lists)for(const user of users)if(!loginUsers.has(user.workerId))loginUsers.set(user.workerId,{...user,appId});
  const sortedUsers=[...loginUsers.values()].sort((a,b)=>a.displayOrder-b.displayOrder||a.workerId.localeCompare(b.workerId,'en'));
  $('loginUser').innerHTML=sortedUsers.map(user=>`<option value="${esc(user.workerId)}">${esc(user.workerName)}</option>`).join('');
- if(!loginUsers.size)throw new Error('ログイン可能なユーザーが設定されていません。');
+ $('loginForm').hidden=!loginUsers.size;
  const remembered=lastUser();if(loginUsers.has(remembered))$('loginUser').value=remembered;
 }
 async function showLogin(){
@@ -32,6 +32,14 @@ async function showMenu(session){
   return;
  }
  $('loginPanel').hidden=true;$('menuPanel').hidden=false;
+ $('modernSetupGuide').hidden=true;
+ try{
+  const loginState=await auth.rpc('business_mfa_status');
+  $('modernSetupGuide').hidden=loginState.modern;
+  $('modernInvitationPending').hidden=loginState.ready;
+  $('startModernSetup').disabled=!loginState.ready;
+  $('startModernSetup').title=loginState.ready?'':'全体管理者に招待メールの送信を依頼してください。';
+ }catch{}
  $('signedIn').textContent=`${session.workerName}（ログイン中）`;
  let visible=0;
  document.querySelectorAll('.card[data-app]').forEach(card=>{
@@ -57,4 +65,7 @@ $('loginForm').addEventListener('submit',async event=>{
  finally{button.disabled=false;}
 });
 $('logout').addEventListener('click',async()=>{const button=$('logout');button.disabled=true;try{await auth.logout();await showLogin();setStatus('ログアウトしました。');}catch(error){setStatus(error.message,'menuStatus');}finally{button.disabled=false;}});
+$('modernLogin').addEventListener('click',()=>window.BusinessLoginMfa.open());
+$('startModernSetup').addEventListener('click',()=>window.BusinessLoginMfa.open('招待メールで設定したメールアドレスとパスワードを入力してください。'));
+void window.BusinessLoginMfa.start(showMenu);
 refresh().catch(error=>setStatus(error.message));

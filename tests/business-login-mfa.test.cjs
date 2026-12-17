@@ -1,0 +1,90 @@
+const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const { createRequire } = require('node:module');
+const test = require('node:test');
+const requireOrders = createRequire(path.join(__dirname, '../orders/package.json'));
+const { PGlite } = requireOrders('@electric-sql/pglite');
+const { pgcrypto } = requireOrders('@electric-sql/pglite/contrib/pgcrypto');
+
+test('approved users switch individually, and only an administrator can enroll or reset another user', async () => {
+  const db = new PGlite({ extensions: { pgcrypto } });
+  try {
+    await db.exec(`
+      create role anon; create role authenticated; create role service_role;
+      create schema extensions; create extension pgcrypto with schema extensions;
+      create schema auth;
+      create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,encrypted_password text);
+      create table auth.sessions(id uuid primary key,user_id uuid,aal text,factor_id uuid,created_at timestamptz default now(),not_after timestamptz);
+      create table auth.mfa_factors(id uuid primary key,user_id uuid,factor_type text,status text,created_at timestamptz default now());
+      create function auth.jwt() returns jsonb language sql stable as $$ select current_setting('request.jwt.claims',true)::jsonb $$;
+      create function auth.uid() returns uuid language sql stable as $$ select (auth.jwt()->>'sub')::uuid $$;
+      create table public.workers(worker_id text primary key,worker_name text,active boolean,role text,note text,display_order integer default 0);
+      insert into public.workers values ('admin','全体管理者',true,'admin',''),('worker','登録名',true,'operator','');
+    `);
+    const sql = name => fs.readFileSync(path.join(__dirname, '../supabase', name), 'utf8');
+    await db.exec(sql('common-users-001.sql'));
+    await db.exec(sql('common-users-004-remove-legacy-pin-conflict.sql'));
+    await db.exec(sql('common-users-007-login-display-order.sql'));
+    await db.exec(`update business_private.users set system_admin=(worker_id='admin'),
+      pin_hash=extensions.crypt('124578',extensions.gen_salt('bf',4));`);
+    await db.exec(sql('migrations/20261217042620_business_login_mfa.sql'));
+    const call = (functionName, args = [], token = '', claims = {}, role = '') => db.transaction(async tx => {
+      await tx.query("select set_config('request.headers',$1,true),set_config('request.jwt.claims',$2,true)", [
+        JSON.stringify({ 'x-business-session': token }), JSON.stringify(claims),
+      ]);
+      if (role) await tx.exec('set local role ' + role);
+      const bind = args.map((_, i) => '$'+(i+1)).join(',');
+      return (await tx.query(`select public.${functionName}(${bind}) as data`,args)).rows[0].data;
+    });
+    const login = id => call('business_login',[id,'124578',id==='admin'?'management':'garlic_fridge']);
+    const admin = (await login('admin')).token;
+    const worker = (await login('worker')).token;
+    const secondPinSession = (await login('worker')).token;
+    const save = (id,email,token) => call('business_admin_save',[id,'登録名',true,'{"garlic_fridge":"operator"}',null,email],token);
+    const target = (action,id,token,role) => call('business_mfa_admin_target',[id,action],token,{},role);
+    const finish = (action,id,authId) => call('business_mfa_admin_complete',[id,action,authId],admin,{},'service_role');
+    await assert.rejects(save('new','new@example.test',worker), /管理者/);
+    await assert.rejects(target('invite','worker',admin,'anon'), /permission denied/);
+    await assert.rejects(target('invite','worker',worker,'service_role'), /管理者/);
+    await assert.rejects(call('business_admin_save',['new','新規',true,'{}','124578'],admin), /メールアドレス/);
+    await save('new','new@example.test',admin);
+    assert.equal((await login('new')).ok,false);
+    await save('worker','Worker@example.test',admin);
+    assert.equal((await target('invite','worker',admin,'service_role')).email,'worker@example.test');
+    const authId = randomUUID();
+    const addFactor = async () => {
+      const session = randomUUID(), factor = randomUUID();
+      await db.query("insert into auth.mfa_factors(id,user_id,factor_type,status) values($1,$2,'totp','verified')",[factor,authId]);
+      await db.query("insert into auth.sessions(id,user_id,aal,factor_id) values($1,$2,'aal2',$3)",[session,authId,factor]);
+      return { sub:authId, session_id:session, aal:'aal2' };
+    };
+    await db.query("insert into auth.users values($1,'worker@example.test',now(),'test-hash')",[authId]);
+    await finish('invite','worker',authId);
+    const claims = await addFactor();
+    const exchange = (jwt,token='') => call('business_mfa_exchange',['menu'],token,jwt,'authenticated');
+    await assert.rejects(exchange({...claims,aal:'aal1'},worker), /本人確認/);
+    await assert.rejects(exchange(claims), /PINでログイン/);
+    assert.equal((await login('worker')).ok,true);
+    const modern = (await exchange(claims,worker)).token;
+    assert.equal((await login('worker')).ok,false);
+    assert.equal((await call('business_session',[],secondPinSession)).ok,false);
+    assert.equal((await call('business_session',[],modern)).workerName,'登録名');
+    assert.equal((await call('business_login_users',['garlic_fridge'])).some(user=>user.workerId==='worker'),false);
+    await assert.rejects(target('reset','worker',modern,'service_role'), /管理者/);
+    await target('reset','worker',admin,'service_role');
+    assert.equal((await call('business_session',[],modern)).ok,false);
+    await assert.rejects(exchange(claims), /認証状態/);
+    await assert.rejects(finish('reset','worker',authId), /状態が変わりました/);
+    await db.query('delete from auth.mfa_factors where user_id=$1',[authId]);
+    await finish('reset','worker',authId);
+    await assert.rejects(exchange(claims), /認証状態/);
+    assert.ok((await exchange(await addFactor())).token);
+    assert.equal((await login('worker')).ok,false);
+    const audited = await db.query("select action from business_private.audit where target_id='worker' and action like 'mfa_%' order by id");
+    assert.deepEqual(audited.rows.map(row=>row.action),['mfa_invite_completed','mfa_activated','mfa_reset_started','mfa_reset_completed']);
+  } finally {
+    await db.close();
+  }
+});

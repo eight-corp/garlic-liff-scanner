@@ -57,12 +57,17 @@
     <section id="loginPanel" class="panel">
       <p class="eyebrow">業務管理メニュー</p>
       <h1>ログイン</h1>
-      <p>共通ユーザーと共通PINを入力してください。</p>
+      <p>切り替え済みの方は、メールアドレスと認証アプリでログインしてください。</p>
       <p id="status" role="status" aria-live="polite"></p>
+      <button id="modernLogin" type="button">新しい方法でログイン</button>
+      <div class="login-setup-guide">
+        <p>初回の切り替えでは、AndroidまたはiPhoneに認証アプリを用意し、従来のPINでログインして設定を開始します。新規ユーザーは、全体管理者からの招待メールを開いてください。</p>
+        <p><a href="https://support.google.com/accounts/answer/1066447?hl=ja" target="_blank" rel="noopener noreferrer">Google認証システムの使い方</a> ／ <a href="https://support.microsoft.com/ja-jp/authenticator/how-to-add-your-accounts-to-microsoft-authenticator" target="_blank" rel="noopener noreferrer">Microsoft Authenticatorの使い方</a></p>
+      </div>
       <form id="loginForm">
         <label>ユーザー<select id="loginUser" autocomplete="username" required></select></label>
         <label>共通PIN<input id="loginPin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="12" required></label>
-        <button>ログイン</button>
+        <button>従来のPINでログイン</button>
       </form>
     </section>
     <div id="menuPanel" hidden>
@@ -73,6 +78,12 @@
       </header>
       <div class="session"><strong id="signedIn"></strong><button id="logout">ログアウト</button></div>
       <p id="menuStatus" role="status" aria-live="polite"></p>
+      <section id="modernSetupGuide" hidden>
+        <p>AndroidまたはiPhoneの認証アプリを使って、新しいログインを設定します。</p>
+        <p id="modernInvitationPending" hidden>全体管理者に、登録済みメールアドレスへの招待を依頼してください。</p>
+        <p><a href="https://support.google.com/accounts/answer/1066447?hl=ja" target="_blank" rel="noopener noreferrer">Google認証システムの使い方</a> ／ <a href="https://support.microsoft.com/ja-jp/authenticator/how-to-add-your-accounts-to-microsoft-authenticator" target="_blank" rel="noopener noreferrer">Microsoft Authenticatorの使い方</a></p>
+        <button id="startModernSetup" type="button">新しいログインへ切り替え</button>
+      </section>
       <nav aria-label="管理システム一覧">
       <!-- リンクを変更するときは、各カードの href を編集してください。 -->
       <a class="card" data-app="black_garlic" href="https://eight-corp.github.io/black-garlic-manager/?openExternalBrowser=1&amp;v=20260912-menu-login" target="_blank" rel="noopener noreferrer">
@@ -133,8 +144,34 @@
       </footer>
     </div>
   </main>
-  <script src="./shared/business-auth.js?v=20260928-session-persistence"></script>
+  <dialog id="modernDialog" aria-labelledby="modernTitle">
+    <div class="session"><h2 id="modernTitle">新しいログイン</h2><button id="closeModern" type="button">閉じる</button></div>
+    <p id="modernStatus" role="status" aria-live="polite"></p>
+    <form id="modernCredentials">
+      <label>メールアドレス<input id="modernEmail" type="email" autocomplete="username" required></label>
+      <label>パスワード<input id="modernPassword" type="password" autocomplete="current-password" required></label>
+      <button>次へ</button>
+      <button id="resetPassword" type="button">パスワードを忘れた方</button>
+    </form>
+    <form id="modernPasswordSetup" hidden>
+      <label>新しいパスワード<input id="newPassword" type="password" autocomplete="new-password" minlength="12" required></label>
+      <label>確認用パスワード<input id="confirmPassword" type="password" autocomplete="new-password" minlength="12" required></label>
+      <button>パスワードを設定</button>
+    </form>
+    <form id="modernFactor" hidden>
+      <div id="totpSetup" hidden>
+        <p>AndroidまたはiPhoneの認証アプリでQRコードを読み取ります。スマホ1台で設定する場合は設定キーを入力できます。</p>
+        <img id="totpQr" alt="認証アプリへの登録用QRコード" width="200" height="200">
+        <details><summary>設定キーを手入力する</summary><code id="totpSecret"></code></details>
+        <p><a href="https://support.google.com/accounts/answer/1066447?hl=ja" target="_blank" rel="noopener noreferrer">Google認証システム</a> ／ <a href="https://support.microsoft.com/ja-jp/authenticator/how-to-add-your-accounts-to-microsoft-authenticator" target="_blank" rel="noopener noreferrer">Microsoft Authenticator</a></p>
+      </div>
+      <label>認証アプリの6桁コード<input id="totpCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
+      <button>認証する</button>
+    </form>
+  </dialog>
+  <script src="./shared/business-auth.js?v=business-mfa"></script>
   <script src="./shared/business-config.js"></script>
-  <script src="./menu.js?v=purchase-number-return"></script>
+  <script src="./shared/business-login-mfa.js?v=1"></script>
+  <script src="./menu.js?v=business-mfa"></script>
 </body>
 </html>
