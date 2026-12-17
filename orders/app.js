@@ -2317,7 +2317,7 @@ document.addEventListener('submit',async event=>{
       pending.focus();
       return;
     }
-    if(ctx.inline)state.entrySaving=true;
+    if(ctx.inline){state.entrySaving=true;notice('');}
     try{await busy(ctx.inline?$('entry-body'):$('order-dialog'),async()=>{
       const d=ctx.draft;
       if(!d.header.client_id||!d.header.requested_ship_date||(!d.amending&&!d.header.delivery_name.trim()))throw new Error('取引先名・納品先名・出荷日を入力してください。');
@@ -2337,9 +2337,12 @@ document.addEventListener('submit',async event=>{
         data=await rpc('orders_save',{p_order_id:d.id,p_revision:d.revision,p_header:{...d.header,attachments},p_items:items,p_submit:submit});
       }
       state.progressDrafts.clear();
-      if(ctx.inline){state.entryDraft=null;state.entryDirty=false;if(state.view==='input')renderInput();}
-      await applyDetail(data,d.amending?'注文の変更を保存しました。':submit?'事務確認を依頼しました。':'注文入力を保存しました。');
-      if(ctx.inline&&!$('order-dialog').open)$('order-dialog').showModal();
+      const message=d.amending?'注文の変更を保存しました。':submit?'事務確認を依頼しました。':'注文入力を保存しました。';
+      if(ctx.inline){
+        state.entryDraft=null;state.entryDirty=false;
+        if(state.view==='input')renderInput();
+        notice(message);
+      }else await applyDetail(data,message);
     },ctx.error);}finally{if(ctx.inline)state.entrySaving=false;}
     return;
   }

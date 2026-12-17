@@ -243,7 +243,12 @@ try {
       assert.equal(await entry.getByLabel('注文ケース数',{exact:true}).inputValue(),'10');
       assert.equal((await rpc('sales','orders_list')).total,0);
       await entry.getByRole('button',{name:'事務確認を依頼',exact:true}).click();
-      await order.getByRole('status').filter({hasText:'事務確認を依頼しました。'}).waitFor();
+      await sales.locator('#notice').getByText('事務確認を依頼しました。',{exact:true}).waitFor();
+      assert.equal(await order.isVisible(),false);
+      assert.equal(await entry.getByLabel('取引先名',{exact:true}).inputValue(),'');
+      await sales.getByRole('button',{name:'進捗一覧',exact:true}).click();
+      await sales.getByRole('button',openClientOrder).click();
+      await order.waitFor({state:'visible'});
       assert.equal(await order.getByRole('heading',{name:'注文詳細',exact:true}).count(),1);
       assert.doesNotMatch(await order.innerText(),/注文日|J-000001/);
       assert.equal(await order.locator('dt').filter({hasText:'カテゴリ'}).count(),0);
@@ -253,6 +258,7 @@ try {
       assert.equal(await order.getByRole('button',{name:'注文を確定',exact:true}).count(),0);
       assert.equal(await order.locator('img').count(),0,'Customer text is never interpreted as markup');
       await order.getByRole('button',{name:'注文を閉じる',exact:true}).click();
+      await sales.getByRole('button',{name:'注文入力',exact:true}).click();
       assert.equal(await entry.getByLabel('取引先名',{exact:true}).inputValue(),'');
       await sales.getByRole('button',{name:'注文検索',exact:true}).click();
       const office=await pageFor('office');
@@ -1080,7 +1086,11 @@ try {
       await entry.getByLabel('着日',{exact:true}).fill('2100-01-02');
       await entry.getByLabel('注文ケース数',{exact:true}).fill('1');
       await entry.getByRole('button',{name:'注文入力を保存',exact:true}).click();
-      await order.getByRole('status').filter({hasText:'注文入力を保存しました。'}).waitFor();
+      await sales.locator('#notice').getByText('注文入力を保存しました。',{exact:true}).waitFor();
+      assert.equal(await order.isVisible(),false);
+      const savedDraft=(await rpc('sales','orders_list')).rows.find(row=>row.status==='draft');
+      await sales.getByRole('button',{name:'進捗一覧',exact:true}).click();
+      await sales.locator(`tr[data-order="${savedDraft.id}"] [data-action="open-order"]`).first().click();
       await order.getByText('2100/01/02',{exact:true}).waitFor();
       await order.getByRole('button',{name:'注文を変更',exact:true}).click();
       assert.equal(await order.getByLabel('着日',{exact:true}).inputValue(),'2100-01-02');
@@ -1094,6 +1104,7 @@ try {
       await order.getByText('2100/01/03',{exact:true}).waitFor();
       assert.match(await order.locator('[data-line-quantity="ordered"] .progress-quantity-breakdown').innerText(),/^2 ケース \/ バラ /);
       await order.getByRole('button',{name:'注文を閉じる',exact:true}).click();
+      await sales.getByRole('button',{name:'注文入力',exact:true}).click();
       assert.equal(await entry.getByLabel('注文ケース数',{exact:true}).inputValue(),'');
       assert.equal(await entry.getByLabel('取引先名',{exact:true}).inputValue(),'');
       office.once('dialog',dialog=>dialog.accept());
@@ -1151,11 +1162,15 @@ try {
       await officeEntry.getByRole('button',{name:photoButton,exact:true}).waitFor();
       if(artifacts)await office.screenshot({path:path.join(artifacts,`orders-office-entry-${width}.png`),fullPage:true});
       await officeEntry.getByRole('button',{name:'事務確認を依頼',exact:true}).click();
-      await officeOrder.getByRole('status').filter({hasText:'事務確認を依頼しました。'}).waitFor();
+      await office.locator('#notice').getByText('事務確認を依頼しました。',{exact:true}).waitFor();
+      assert.equal(await officeOrder.isVisible(),false,'An approver stays on order entry after submitting');
+      assert.equal(await officeEntry.getByLabel('取引先名',{exact:true}).inputValue(),'');
       const officeRecords=(await rpc('office','orders_list')).rows;
       assert.equal(officeRecords[0].created_by,'office');
       assert.equal(officeRecords[0].item_count,2);
       assert.deepEqual(officeRecords[0].departments,['dry','black']);
+      await office.getByRole('button',{name:'進捗一覧',exact:true}).click();
+      await office.locator(`tr[data-order="${officeRecords[0].id}"] [data-action="open-order"]`).first().click();
       await officeOrder.getByRole('button',{name:photoButton,exact:true}).click();
       const photoDialog=office.getByRole('dialog',{name:'保存した注文画像'});
       const photo=photoDialog.getByRole('img',{name:testPhoto.name,exact:true});
@@ -1171,7 +1186,6 @@ try {
       await photoDialog.getByRole('button',{name:'画像を閉じる',exact:true}).click();
       assert.equal(await officeOrder.isVisible(),true);
       await officeOrder.getByRole('button',{name:'注文を閉じる',exact:true}).click();
-      await office.getByRole('button',{name:'進捗一覧',exact:true}).click();
       await office.getByRole('heading',{name:'進捗一覧',exact:true}).waitFor();
       const rows=office.locator('.list-table tbody tr[data-order]');
       const badges=rows.locator('.badge'),menu=office.locator('#progress-column-menu');
