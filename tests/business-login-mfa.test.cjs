@@ -33,6 +33,7 @@ test('approved users switch individually, and only an administrator can enroll o
     await db.exec(sql('migrations/20261217045321_business_login_combined_profile_save.sql'));
     await db.exec(sql('migrations/20261217050151_business_login_mfa.sql'));
     await db.exec(sql('migrations/20261217051040_business_login_pending_email_correction.sql'));
+    await db.exec(sql('migrations/20261217052821_business_session_rolling_expiry.sql'));
     const call = (functionName, args = [], token = '', claims = {}, role = '') => db.transaction(async tx => {
       await tx.query("select set_config('request.headers',$1,true),set_config('request.jwt.claims',$2,true)", [
         JSON.stringify({ 'x-business-session': token }), JSON.stringify(claims),
@@ -45,6 +46,21 @@ test('approved users switch individually, and only an administrator can enroll o
     const admin = (await login('admin')).token;
     const worker = (await login('worker')).token;
     const secondPinSession = (await login('worker')).token;
+    const expireIn = (token,seconds) => db.query(
+      "update business_private.sessions set expires_at=now()+$2*interval '1 second' where token_hash=encode(extensions.digest($1,'sha256'),'hex')",
+      [token,seconds],
+    );
+    const remaining = async token => Number((await db.query(
+      "select extract(epoch from expires_at-now()) as ttl from business_private.sessions where token_hash=encode(extensions.digest($1,'sha256'),'hex')",
+      [token],
+    )).rows[0]?.ttl);
+    await expireIn(worker,600);
+    assert.equal((await call('business_session',[],worker)).ok,true);
+    assert.ok(await remaining(worker)>11*3600);
+    const expiredPin=(await login('worker')).token;
+    await expireIn(expiredPin,-60);
+    assert.equal((await call('business_session',[],expiredPin)).ok,false);
+    assert.ok(await remaining(expiredPin)<0);
     const save = (id,email,token) => call('business_admin_save',[id,'登録名',true,'{"garlic_fridge":"operator"}',null,email],token);
     const target = (action,id,token,role) => call('business_mfa_admin_target',[id,action],token,{},role);
     const finish = (action,id,authId) => call('business_mfa_admin_complete',[id,action,authId],admin,{},'service_role');
@@ -91,7 +107,9 @@ test('approved users switch individually, and only an administrator can enroll o
     await assert.rejects(correctEmail('worker','wrong@example.test','worker@example.test'), /切り替え済み/);
     assert.equal((await login('worker')).ok,false);
     assert.equal((await call('business_session',[],secondPinSession)).ok,false);
+    await expireIn(modern,600);
     assert.equal((await call('business_session',[],modern)).workerName,'登録名');
+    assert.ok(await remaining(modern)>29*86400);
     assert.equal((await call('business_login_users',['garlic_fridge'])).some(user=>user.workerId==='worker'),false);
     await assert.rejects(target('reset','worker',modern,'service_role'), /管理者/);
     await target('reset','worker',admin,'service_role');
@@ -101,7 +119,10 @@ test('approved users switch individually, and only an administrator can enroll o
     await db.query('delete from auth.mfa_factors where user_id=$1',[authId]);
     await finish('reset','worker',authId);
     await assert.rejects(exchange(claims), /認証状態/);
-    assert.ok((await exchange(await addFactor())).token);
+    const restored=(await exchange(await addFactor())).token;
+    assert.ok(restored);
+    await call('business_logout',[],restored);
+    assert.equal((await call('business_session',[],restored)).ok,false);
     assert.equal((await login('worker')).ok,false);
     const audited = await db.query("select action from business_private.audit where target_id='worker' and action like 'mfa_%' order by id");
     assert.deepEqual(audited.rows.map(row=>row.action),['mfa_invite_completed','mfa_activated','mfa_reset_started','mfa_reset_completed']);

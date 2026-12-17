@@ -2,7 +2,7 @@
 
 const dryingTypes = ['スチール', 'パレット', 'コンテナ'];
 const dryingApp = 'garlic_drying';
-const dryingMenu = '../menu.html?openExternalBrowser=1';
+const dryingMenu = '../menu.html';
 const dryingAuth = window.BusinessAuth;
 dryingAuth.init(window.BusinessConfig.url, window.BusinessConfig.key);
 

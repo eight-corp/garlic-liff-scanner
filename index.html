@@ -2753,7 +2753,7 @@
     }
 
     function returnToMenu() {
-      location.href = new URL(location.pathname.includes('/supabase/') ? '../menu.html?openExternalBrowser=1' : './menu.html?openExternalBrowser=1', location.href).href;
+      location.href = new URL(location.pathname.includes('/supabase/') ? '../menu.html' : './menu.html', location.href).href;
     }
 
     async function logoutToMenu() {
