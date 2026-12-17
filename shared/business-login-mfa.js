@@ -23,6 +23,8 @@
     byId('totpSetup').hidden = true;
     byId('totpQr').removeAttribute('src');
     byId('totpSecret').textContent = '';
+    byId('totpCopyStatus').textContent = '';
+    byId('totpManualSetup').open = false;
     byId('totpCode').value = '';
   }
 
@@ -65,9 +67,23 @@
     show('modernFactor', '認証アプリに登録し、表示されたコードを入力してください。');
   }
 
+  byId('copyTotpSecret').addEventListener('click', async () => {
+    const key = byId('totpSecret').textContent;
+    if (!key) return;
+    const status = byId('totpCopyStatus');
+    try {
+      await navigator.clipboard.writeText(key);
+      if (byId('totpSecret').textContent === key) status.textContent = '設定キーをコピーしました。';
+    } catch {
+      if (byId('totpSecret').textContent === key) status.textContent = '設定キーを長押ししてコピーしてください。';
+    }
+  });
+
   byId('closeModern').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => {
     factorId = '';
+    byId('setupEmail').textContent = '';
+    byId('setupEmail').hidden = true;
     clearSetup();
     for (const id of forms) byId(id).reset();
   });
@@ -146,6 +162,10 @@
             access_token: params.get('access_token'), refresh_token: params.get('refresh_token'),
           });
           if (result.error) throw new Error('メールのリンクが無効です。最新のメールを開いてください。');
+          const email = result.data.user?.email;
+          const emailLabel = byId('setupEmail');
+          emailLabel.textContent = email ? '登録済みのメールアドレス：' + email : '';
+          emailLabel.hidden = !email;
           show('modernPasswordSetup');
         });
       } else if (new URLSearchParams(location.search).get('login') === 'modern') show('modernCredentials');

@@ -47,6 +47,25 @@
     #loginMigrationGuide::backdrop { background: #14251cb3; }
     #loginMigrationGuide p { line-height: 1.6; }
     .guide-links { padding-left: 22px; line-height: 1.9; }
+    .login-setup-guide { margin-top: 20px; line-height: 1.7; }
+    .login-setup-guide > p { margin: 8px 0; }
+    .login-setup-guide .guide-links { margin: 8px 0; }
+    .login-setup-guide details { margin-top: 14px; border: 1px solid #dce3dd; border-radius: 10px; background: #f7faf7; }
+    .login-setup-guide summary { padding: 12px; color: #286641; font-weight: 700; cursor: pointer; }
+    .login-setup-guide ol { margin: 0; padding: 0 14px 4px 36px; }
+    .login-setup-guide li { margin-bottom: 12px; }
+    .login-setup-guide li::marker { color: #286641; font-weight: 700; }
+    .login-setup-guide li p { margin: 4px 0 0; }
+    .guide-help { margin: 8px 0; line-height: 1.6; }
+    #loginGuidePage { margin-top: 0; max-width: 660px; }
+    #modernDialog { width: min(480px, calc(100% - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; border: 1px solid #dce3dd; border-radius: 14px; }
+    #modernDialog::backdrop { background: #14251cb3; }
+    #totpQr { display: block; max-width: 100%; height: auto; }
+    #totpSetup details { padding: 10px; border: 1px solid #dce3dd; border-radius: 8px; }
+    #totpSetup summary { color: #286641; font-weight: 700; cursor: pointer; }
+    #totpSecret { display: block; margin: 8px 0; overflow-wrap: anywhere; user-select: all; }
+    #totpCopyStatus:empty { display: none; }
+    #setupEmail { overflow-wrap: anywhere; }
     .role { display: inline-block; margin-top: 10px; padding: 4px 9px; border-radius: 999px; color: var(--accent); background: var(--tint); font-size: 12px; font-weight: 700; }
     #status { min-height: 1.5em; color: #9b3027; white-space: pre-wrap; }
     .empty { padding: 22px; background: #fff; border: 1px dashed #b7c6ba; border-radius: 12px; color: #607167; }
@@ -62,19 +81,41 @@
     <section id="loginPanel" class="panel">
       <p class="eyebrow">業務管理メニュー</p>
       <h1>ログイン</h1>
-      <p>切り替え済みの方は、メールアドレスと認証アプリでログインしてください。</p>
+      <p>切り替え済みの方は、ご自身のメールアドレス、パスワード、スマホの認証アプリに表示される6桁のコードでログインしてください。</p>
       <p id="status" role="status" aria-live="polite"></p>
       <button id="modernLogin" type="button">新しい方法でログイン</button>
-      <div class="login-setup-guide">
-        <p>初回の切り替えでは、AndroidまたはiPhoneに認証アプリを用意し、従来のPINでログインして設定を開始します。新規ユーザーは、全体管理者からの招待メールを開いてください。</p>
-        <p><a href="https://support.google.com/accounts/answer/1066447?hl=ja" target="_blank" rel="noopener noreferrer">Google認証システムの使い方</a> ／ <a href="https://support.microsoft.com/ja-jp/authenticator/how-to-add-your-accounts-to-microsoft-authenticator" target="_blank" rel="noopener noreferrer">Microsoft Authenticatorの使い方</a></p>
-      </div>
+      <section id="loginSetupGuide" class="login-setup-guide" aria-labelledby="loginGuideHeading">
+        <h2 id="loginGuideHeading">新しいログインの準備</h2>
+        <p>業務メニューのログインを、スマホの認証アプリを使う方法に切り替えます。今後は、ご自身のメールアドレス・パスワード・認証アプリの6桁コードを使います。</p>
+        <p><strong>事前に登録するため、普段確認できるご自身のメールアドレスを、案内をお送りした私宛てに、個別のLINEまたはSMSでお知らせください。</strong> お知らせいただくのはメールアドレスだけです。登録した宛先に招待メールをお送りします。</p>
+        <p>お使いのスマホに認証アプリを1つ用意してください。すでにどちらかをお使いの方は、そのアプリを使えます。</p>
+        <ul class="guide-links">
+          <li><a href="https://support.google.com/accounts/answer/1066447?hl=ja" target="_blank" rel="noopener noreferrer">Google認証システムの入れ方・使い方（日本語）</a></li>
+          <li><a href="https://support.microsoft.com/ja-jp/authenticator/how-to-add-your-accounts-to-microsoft-authenticator" target="_blank" rel="noopener noreferrer">Microsoft Authenticatorのアカウント追加方法（日本語）</a></li>
+        </ul>
+        <p id="openSetupGuide"><a href="./menu.html?guide=login" target="_blank" rel="noopener noreferrer">初回登録の手順を別タブで開く</a>。スマホで認証アプリと行き来するときに、この手順を見直せます。</p>
+        <details id="loginInstructions">
+          <summary>招待メールが届いたら（初回登録の8ステップ）</summary>
+          <ol>
+            <li><strong>招待メールを開きます。</strong> 差出人の表示は「Supabase Auth」、件名は「You've been invited」が目印です。従来のPINを使っている方は、先に同じブラウザーで業務メニューにPINでログインしておいてください。見つからないときは迷惑メールフォルダも確認してください。</li>
+            <li><strong>パスワードを設定し、設定キーをコピーします。</strong> メールの「Accept invitation」をタップします。登録済みのメールアドレスを確認し、業務メニューで使う12文字以上の新しいパスワードを2回入力して「パスワードを設定」を押します。QRコードが表示されたら、スマホ1台で設定する方はその下の「設定キーを手入力する」を開き、「設定キーをコピー」を押します。
+              <p>パソコンなど別の画面にQRコードを表示している場合は、スマホの認証アプリでQRコードを読み取って登録できます。</p></li>
+            <li><strong>認証アプリを開き、アカウントを追加します。</strong> QRコードの画面を閉じたり、再読み込みしたりせず、スマホのアプリ切り替えで認証アプリを開きます。</li>
+            <li><strong>Microsoft Authenticatorでの追加方法。</strong> 画面上部の「＋」をタップし、「その他のアカウント」（「他のアカウント」と表示される場合があります）を選びます。カメラの画面が出たら、手動でコードを入力する項目を選びます。Google認証システムの場合は「＋」から「セットアップキーを入力」を選びます。</li>
+            <li><strong>アカウント名と設定キーを入力します。</strong> アカウント名は、例えば「業務メニュー」と入力します。「秘密鍵」または「キー」にコピーした設定キーを貼り付け、追加します。Google認証システムでキーの種類を選ぶ場合は「時間ベース」を選びます。</li>
+            <li><strong>認証アプリに表示された6桁のコードをコピーします。</strong> Microsoft Authenticatorでは、追加した「業務メニュー」を開き、表示されたワンタイムパスコードをタップしてコピーします。コピー操作が分からない場合は、表示された6桁を確認してください。コードは30秒ごとに切り替わるので、残り時間が少ないときは次のコードを待ちます。</li>
+            <li><strong>業務メニューに戻り、認証を完了します。</strong> 元のブラウザーのタブに戻り、「認証アプリの6桁コード」欄に貼り付けるか数字を入力して、「認証する」を押します。業務メニューが表示されれば完了です。</li>
+            <li><strong>次回からの使い方。</strong> 同じ端末・同じブラウザーで定期的に使う場合は、ログアウトするまで基本的にログインが維持されます。ログイン画面が出たら、登録したメールアドレスとパスワードを入力し、認証アプリにその時表示されている6桁のコードでログインしてください。</li>
+          </ol>
+        </details>
+      </section>
       <form id="loginForm">
         <label>ユーザー<select id="loginUser" autocomplete="username" required></select></label>
         <label>共通PIN<input id="loginPin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="12" required></label>
         <button>従来のPINでログイン</button>
       </form>
     </section>
+    <section id="loginGuidePage" class="panel" hidden></section>
     <div id="menuPanel" hidden>
       <header>
         <p class="eyebrow">日々の業務を、ここから。</p>
@@ -86,7 +127,7 @@
       <section id="modernSetupGuide" hidden>
         <p>AndroidまたはiPhoneの認証アプリを使って、新しいログインを設定します。</p>
         <p id="modernInvitationPending" hidden>全体管理者に、登録済みメールアドレスへの招待を依頼してください。</p>
-        <p><a href="https://support.google.com/accounts/answer/1066447?hl=ja" target="_blank" rel="noopener noreferrer">Google認証システムの使い方</a> ／ <a href="https://support.microsoft.com/ja-jp/authenticator/how-to-add-your-accounts-to-microsoft-authenticator" target="_blank" rel="noopener noreferrer">Microsoft Authenticatorの使い方</a></p>
+        <p><a href="./menu.html?guide=login" target="_blank" rel="noopener noreferrer">初回登録の手順を別タブで開く</a></p>
         <button id="startModernSetup" type="button">新しいログインへ切り替え</button>
       </section>
       <nav aria-label="管理システム一覧">
@@ -157,6 +198,7 @@
       <li><a href="https://support.google.com/accounts/answer/1066447?hl=ja" target="_blank" rel="noopener noreferrer">Google認証システムの使い方</a></li>
       <li><a href="https://support.microsoft.com/ja-jp/authenticator/how-to-add-your-accounts-to-microsoft-authenticator" target="_blank" rel="noopener noreferrer">Microsoft Authenticatorの使い方</a></li>
     </ul>
+    <p><a href="./menu.html?guide=login" target="_blank" rel="noopener noreferrer">初回登録の手順を別タブで開く</a></p>
     <p id="migrationInvitationPending" hidden>全体管理者に登録済みメールアドレスへの招待を依頼してください。</p>
     <button id="startMigrationFromGuide" type="button" hidden>新しいログインへ切り替え</button>
     <form method="dialog"><button autofocus>スキップして業務メニューへ</button></form>
@@ -164,6 +206,7 @@
   <dialog id="modernDialog" aria-labelledby="modernTitle">
     <div class="session"><h2 id="modernTitle">新しいログイン</h2><button id="closeModern" type="button">閉じる</button></div>
     <p id="modernStatus" role="status" aria-live="polite"></p>
+    <p class="guide-help"><a href="./menu.html?guide=login" target="_blank" rel="noopener noreferrer">初回登録の手順を別タブで開く</a></p>
     <form id="modernCredentials">
       <label>メールアドレス<input id="modernEmail" type="email" autocomplete="username" required></label>
       <label>パスワード<input id="modernPassword" type="password" autocomplete="current-password" required></label>
@@ -171,6 +214,7 @@
       <button id="resetPassword" type="button">パスワードを忘れた方</button>
     </form>
     <form id="modernPasswordSetup" hidden>
+      <p id="setupEmail" hidden></p>
       <label>新しいパスワード<input id="newPassword" type="password" autocomplete="new-password" minlength="12" required></label>
       <label>確認用パスワード<input id="confirmPassword" type="password" autocomplete="new-password" minlength="12" required></label>
       <button>パスワードを設定</button>
@@ -179,7 +223,13 @@
       <div id="totpSetup" hidden>
         <p>AndroidまたはiPhoneの認証アプリでQRコードを読み取ります。スマホ1台で設定する場合は設定キーを入力できます。</p>
         <img id="totpQr" alt="認証アプリへの登録用QRコード" width="200" height="200">
-        <details><summary>設定キーを手入力する</summary><code id="totpSecret"></code></details>
+        <details id="totpManualSetup">
+          <summary>設定キーを手入力する</summary>
+          <p>設定キーをコピーし、認証アプリの「秘密鍵」または「キー」に貼り付けます。</p>
+          <code id="totpSecret"></code>
+          <button id="copyTotpSecret" type="button">設定キーをコピー</button>
+          <p id="totpCopyStatus" role="status" aria-live="polite"></p>
+        </details>
         <p><a href="https://support.google.com/accounts/answer/1066447?hl=ja" target="_blank" rel="noopener noreferrer">Google認証システム</a> ／ <a href="https://support.microsoft.com/ja-jp/authenticator/how-to-add-your-accounts-to-microsoft-authenticator" target="_blank" rel="noopener noreferrer">Microsoft Authenticator</a></p>
       </div>
       <label>認証アプリの6桁コード<input id="totpCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
@@ -188,7 +238,7 @@
   </dialog>
   <script src="./shared/business-auth.js?v=business-mfa"></script>
   <script src="./shared/business-config.js"></script>
-  <script src="./shared/business-login-mfa.js?v=1"></script>
-  <script src="./menu.js?v=business-header"></script>
+  <script src="./shared/business-login-mfa.js?v=login-setup-guide"></script>
+  <script src="./menu.js?v=login-setup-guide"></script>
 </body>
 </html>

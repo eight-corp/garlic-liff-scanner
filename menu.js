@@ -101,10 +101,19 @@ $('logout').addEventListener('click',async()=>{
 });
 $('openLoginMigrationGuide').addEventListener('click',openLoginMigrationGuide);
 $('modernLogin').addEventListener('click',()=>window.BusinessLoginMfa.open());
-$('startModernSetup').addEventListener('click',()=>window.BusinessLoginMfa.open('招待メールで設定したメールアドレスとパスワードを入力してください。'));
+$('startModernSetup').addEventListener('click',()=>window.BusinessLoginMfa.open('パスワードを設定済みの方は、登録したメールアドレスとパスワードを入力してください。初回は招待メールの「Accept invitation」から始めてください。'));
 $('startMigrationFromGuide').addEventListener('click',()=>{
  $('loginMigrationGuide').close();
- window.BusinessLoginMfa.open('招待メールで設定したメールアドレスとパスワードを入力してください。');
+ window.BusinessLoginMfa.open('パスワードを設定済みの方は、登録したメールアドレスとパスワードを入力してください。初回は招待メールの「Accept invitation」から始めてください。');
 });
-void window.BusinessLoginMfa.start(showMenu);
-refresh().catch(error=>setStatus(error.message));
+if(new URLSearchParams(location.search).get('guide')==='login'){
+ $('loginPanel').hidden=true;
+ $('loginGuidePage').append($('loginSetupGuide'));
+ $('loginGuidePage').hidden=false;
+ $('openSetupGuide').hidden=true;
+ $('loginInstructions').open=true;
+ document.title='初回登録の手順 | 業務管理メニュー';
+}else{
+ void window.BusinessLoginMfa.start(showMenu);
+ refresh().catch(error=>setStatus(error.message));
+}
