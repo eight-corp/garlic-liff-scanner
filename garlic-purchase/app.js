@@ -705,7 +705,6 @@ const cardWidth = 180.74;
 const cardHeadingWidth = 56.46;
 const cardSupplierRow = 1;
 const cardQrColumnLeft = 136;
-const cardQrMaxSize = 38.4;
 const cardFooterBaseline = 168.38;
 const cardOutline = '<path d="M0 0H180.74V158.06H0Z" stroke-width="1.68"/>' +
   '<path d="M56.46 .84V157.22" stroke-width=".84"/>';
@@ -785,7 +784,7 @@ function labelCard(r, index, priceReceipt = r) {
     return (rowTop(row) + padding + offset * rowScale).toFixed(2);
   };
   const supplierCenterY = rowTop(cardSupplierRow) + supplierHeight / 2;
-  const qrSize = Math.min(cardQrMaxSize, supplierHeight - 3);
+  const qrSize = supplierHeight - .5;
   const rowText = (row, value, x, offset, size, options) =>
     cardText(value, x, rowY(row, offset), Number((size * rowScale).toFixed(2)), options);
   const headings = labels.map((label, row) => rowText(row, label, 28.68, 17.4, 12, {width: 50})).join('');
@@ -801,8 +800,8 @@ function labelCard(r, index, priceReceipt = r) {
     '').join('');
   return '<article class="card-label"' + position + '>' +
     '<svg viewBox="-1 -1 183 179" role="img" aria-label="コンテナラベル">' +
-    '<g stroke="#000" fill="none">' + cardGrid(labels.length, row => rowTop(row).toFixed(2)) + '</g>' +
     cardPriceQr(priceReceipt, supplierCenterY, qrSize) +
+    '<g stroke="#000" fill="none">' + cardGrid(labels.length, row => rowTop(row).toFixed(2)) + '</g>' +
     headings +
     rowText(0, r.receipt_date ? dateLabel(r.receipt_date) : '', 118.86, 18.06, 15.48, {width: 120}) +
     cardText(managementNo(r), besideQrCenter, supplierCenterY, 20.64 * rowScale,
