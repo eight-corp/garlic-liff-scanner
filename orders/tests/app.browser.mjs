@@ -18,10 +18,13 @@ async function assertDetailHeader(dialog){
   const fields=await dialog.locator('#detail-header > div').evaluateAll(rows=>rows.map(row=>{
     const label=row.querySelector('dt'),value=row.querySelector('dd');
     const labelRect=label.getBoundingClientRect(),valueRect=value.getBoundingClientRect(),rowRect=row.getBoundingClientRect();
-    return {label:label.textContent.trim(),labelRight:labelRect.right,left:valueRect.left,right:valueRect.right,rowRight:rowRect.right,top:rowRect.top,bottom:rowRect.bottom};
+    return {label:label.textContent.trim(),fontSize:getComputedStyle(value).fontSize,labelRight:labelRect.right,left:valueRect.left,right:valueRect.right,rowRight:rowRect.right,top:rowRect.top,bottom:rowRect.bottom};
   }));
   assert.deepEqual(fields.filter(field=>field.label!=='配送業者').map(field=>field.label),['取引先','納品先','出荷日','納品日','備考']);
   assert.ok(fields.every((field,index)=>field.left>=field.labelRight&&field.right<=field.rowRight+1&&Math.abs(field.left-fields[0].left)<1&&(!index||field.top>=fields[index-1].bottom)), 'Order detail values align to the right of their labels');
+  const nameSize=dialog.page().viewportSize().width<=760?'16px':'18px';
+  assert.deepEqual(fields.slice(0,2).map(field=>field.fontSize),[nameSize,nameSize]);
+  assert.deepEqual(fields.slice(2).map(field=>field.fontSize),fields.slice(2).map(()=>'18px'));
 }
 const browser=await chromium.launch({channel:'chrome',headless:true});
 try {
@@ -439,7 +442,7 @@ try {
       assert.equal(await order.locator('.detail-quantity-summary').count(),0);
       assert.equal(await order.evaluate(dialog=>{
         const size=selector=>parseFloat(getComputedStyle(dialog.querySelector(selector)).fontSize);
-        return size('#detail-header dd')-size('#detail-header dt')===4&&
+        return size('#detail-header .order-date dd')-size('#detail-header .order-date dt')===4&&
           size('#detail-requested_ship_date')-size('#detail-header dt label')===4&&
           size('.detail-table .item-quantities')-size('.detail-table th')===4&&
           size('.detail-table .detail-note input')-size('.detail-table th')===4;

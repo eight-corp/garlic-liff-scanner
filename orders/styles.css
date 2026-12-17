@@ -253,6 +253,9 @@ img[data-rotation="270"] { rotate: 270deg; }
 #detail-header .order-date-input { width: 100%; min-width: 0; max-width: 16em; }
 #detail-header dd, #detail-header input, .detail-table .detail-product,
 .detail-table .item-quantities, .detail-table .detail-note, .detail-table .detail-note input { font-size: 18px; }
+@media (max-width: 760px), (hover: none) and (pointer: coarse) and (max-height: 600px) {
+  #detail-header > div:nth-child(-n+2) dd { font-size: 16px; }
+}
 #action-body :is(#line-progress-form, #shipment-form) label { font-size: 14px; }
 #action-body :is(#line-progress-form, #shipment-form) :is(input, select, textarea) { font-size: 18px; }
 .detail-table .progress-cell { min-width: 0; white-space: nowrap; }
