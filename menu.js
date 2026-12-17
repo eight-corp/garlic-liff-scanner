@@ -14,8 +14,8 @@ function openLoginMigrationGuide(){
  const dialog=$('loginMigrationGuide');
  if(!dialog.open)dialog.showModal();
 }
-function offerLoginMigrationGuide(workerId,freshLogin){
- const key='business.loginMigrationGuide.v1:'+workerId;
+function offerLoginMigrationGuide(workerId,freshLogin,invited){
+ const key='business.loginMigrationGuide.v2:'+workerId+(invited?':invited':':pending');
  let seen=seenMigrationGuide.has(key);
  try{seen=seen||sessionStorage.getItem(key)==='seen';}catch{}
  if(seen&&!freshLogin)return;
@@ -50,6 +50,7 @@ async function showMenu(session,freshLogin=false){
  $('modernSetupGuide').hidden=true;
  $('openLoginMigrationGuide').hidden=true;
  let offerMigration=false;
+ let invited=false;
  try{
   const loginState=await auth.rpc('business_mfa_status');
   $('modernSetupGuide').hidden=loginState.modern;
@@ -57,6 +58,7 @@ async function showMenu(session,freshLogin=false){
   $('migrationInvitationPending').hidden=loginState.ready;
   $('startMigrationFromGuide').hidden=!loginState.ready;
   offerMigration=!loginState.modern;
+  invited=loginState.ready;
   $('modernInvitationPending').hidden=loginState.ready;
   $('startModernSetup').disabled=!loginState.ready;
   $('startModernSetup').title=loginState.ready?'':'全体管理者に招待メールの送信を依頼してください。';
@@ -72,7 +74,7 @@ async function showMenu(session,freshLogin=false){
  });
  $('managementLink').hidden=!session.systemAdmin;
  $('noApps').hidden=visible>0;
- if(offerMigration&&!$('modernDialog').open)offerLoginMigrationGuide(session.workerId,freshLogin);
+ if(offerMigration&&!$('modernDialog').open)offerLoginMigrationGuide(session.workerId,freshLogin,invited);
 }
 async function refresh(){
  const session=await auth.session();
