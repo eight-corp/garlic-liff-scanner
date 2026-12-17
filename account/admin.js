@@ -4,20 +4,30 @@ auth.init(window.BusinessConfig.url,window.BusinessConfig.key);
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 let current=null,data=null,pinTargetFormId='',statusTimer=0,activeOrderDirty=false;
+let loginEmails=new Map();
+let detailWorkerId='';
 const roleOptions=[['','利用不可'],['admin','管理者'],['operator','作業者'],['viewer','閲覧者']];
 const shortNames={garlic_fridge:'冷蔵庫',black_garlic:'室管理',black_garlic_shipping:'注文管理',order_approval:'注文承認',garlic_drying:'乾燥設備',frozen_ingredients:'資材在庫',purchase_statements:'仕切書読込',rice_shipping:'米穀出荷',garlic_purchase:'にんにく仕入'};
 const gasApps=new Set(['garlic_drying']);
 const plannedApps=new Set();
 const lastUserKey='business.lastUser.v1';
 
-function status(message,success=false){clearTimeout(statusTimer);$('status').textContent=message;$('status').classList.toggle('success',success);if(message&&success)statusTimer=setTimeout(()=>status(''),5000);}
+function status(message,success=false){
+ clearTimeout(statusTimer);
+ const notice=$($('userSettingsDialog').open?'userSettingsStatus':'status');
+ notice.textContent=message;
+ notice.classList.toggle('success',success);
+ if(message&&success)statusTimer=setTimeout(()=>{notice.textContent='';},5000);
+}
 function lastUser(){try{return localStorage.getItem(lastUserKey)||'';}catch{return '';}}
 function rememberUser(workerId){try{localStorage.setItem(lastUserKey,workerId);}catch{}}
 async function busy(form,fn){const buttons=[...form.querySelectorAll('button')];buttons.forEach(button=>button.disabled=true);let succeeded=false;try{status('');await fn();succeeded=true;}catch(error){status(error.message);}finally{buttons.forEach(button=>button.disabled=false);}return succeeded;}
-async function showLogin(){current=null;$('managementPanel').hidden=true;$('loginPanel').hidden=false;const users=await auth.users('management');$('loginUser').innerHTML=users.map(user=>`<option value="${esc(user.workerId)}">${esc(user.workerName)}</option>`).join('');const remembered=lastUser();if(users.some(user=>user.workerId===remembered))$('loginUser').value=remembered;}
+async function showLogin(){current=null;if($('userSettingsDialog').open)$('userSettingsDialog').close();$('managementPanel').hidden=true;$('loginPanel').hidden=false;const users=await auth.users('management');$('loginUser').innerHTML=users.map(user=>`<option value="${esc(user.workerId)}">${esc(user.workerName)}</option>`).join('');const remembered=lastUser();if(users.some(user=>user.workerId===remembered))$('loginUser').value=remembered;}
 async function refresh(){
  current=await auth.session();if(!current?.systemAdmin){await showLogin();return;}
- data=await auth.rpc('business_admin_data');
+ const [adminData,emails]=await Promise.all([auth.rpc('business_admin_data'),auth.rpc('business_admin_login_emails')]);
+ data=adminData;
+ loginEmails=new Map(Object.entries(emails));
  const approval=data.apps.find(app=>app.app_id==='order_approval');
  if(approval){
   data.apps=data.apps.filter(app=>app.app_id!=='order_approval');
@@ -29,30 +39,64 @@ async function refresh(){
 }
 
 function appHeaders(){return data.apps.map(app=>`<th scope="col" data-app-header="${esc(app.app_id)}">${esc(shortNames[app.app_id]||app.app_name)}<span class="app-state">${app.app_id==='black_garlic_shipping'?'アクセス権':app.app_id==='order_approval'?'承認権限':app.migrated?'切替済':plannedApps.has(app.app_id)?'準備中':gasApps.has(app.app_id)?'GAS版':'未移行'}</span></th>`).join('');}
-function permissionCell(user,app,formId){
- if(app.app_id==='order_approval')return `<td class="role-cell"><input class="compact-check" type="checkbox" form="${formId}" data-app="order_approval" value="operator" aria-label="注文承認の権限" ${['operator','admin'].includes(user.permissions?.order_approval)?'checked':''}></td>`;
- return `<td class="role-cell"><select class="cell-input" form="${formId}" data-app="${esc(app.app_id)}" aria-label="${app.app_id==='black_garlic_shipping'?'注文管理のアクセス権':esc(app.app_name)+'の権限'}">${roleOptions.map(([value,label])=>`<option value="${value}" ${value===(user.permissions?.[app.app_id]||'')?'selected':''}>${label}</option>`).join('')}</select></td>`;
+function permissionControl(user,app,formId){
+ if(app.app_id==='order_approval')return `<input class="compact-check" type="checkbox" form="${formId}" data-app="order_approval" value="operator" aria-label="注文承認の権限" ${['operator','admin'].includes(user.permissions?.order_approval)?'checked':''}>`;
+ return `<select class="cell-input" form="${formId}" data-app="${esc(app.app_id)}" aria-label="${app.app_id==='black_garlic_shipping'?'注文管理のアクセス権':esc(app.app_name)+'の権限'}">${roleOptions.map(([value,label])=>`<option value="${value}" ${value===(user.permissions?.[app.app_id]||'')?'selected':''}>${label}</option>`).join('')}</select>`;
 }
-function loginCell(user,formId,isNew){
- const email=`<input class="cell-input" type="email" form="${formId}" name="loginEmail" aria-label="ログイン用メールアドレス" value="${esc(user.loginEmail||'')}" ${isNew?'required':''} ${user.authLinked?'readonly':''}>`;
- const invite=!isNew&&user.enabled&&user.loginEmail&&!user.authLinked?`<button class="secondary" type="button" data-mfa="invite" data-user-id="${esc(user.workerId)}">招待メールを送る</button>`:'';
+function permissionCell(user,app,formId){
+ return `<td class="role-cell">${permissionControl(user,app,formId)}</td>`;
+}
+function mfaActions(user){
+ const invite=user.enabled&&user.loginEmail&&!user.authLinked?`<button class="secondary" type="button" data-mfa="invite" data-user-id="${esc(user.workerId)}">招待メールを送る</button>`:'';
  const reset=user.enabled&&user.migrated&&user.workerId!==current?.workerId?`<button class="secondary" type="button" data-mfa="reset" data-user-id="${esc(user.workerId)}">認証アプリをリセット</button>`:'';
  const label=user.resetPending?'リセット保留':user.migrated?'切り替え済み':user.authLinked?'招待済み':'未設定';
- return `<td class="login-email-cell">${email}${isNew?'':`<span class="pin-state">${label}</span>`}${invite}${reset}</td>`;
+ return `<span class="pin-state">${label}</span>${invite}${reset}`;
 }
 function pinCell(user,formId,isNew){
  if(isNew||user.modernOnly)return '<td class="pin-cell">―</td>';
- return `<td class="pin-cell"><button type="button" class="secondary" data-pin-form="${formId}">${user.pinSet?'変更':'設定'}</button><span class="pin-state">${user.pinSet?'設定済':'未設定'}</span></td>`;
+ return `${pinCell(user,formId,isNew)}`;
+}
+function loginEmailCell(user,isNew,formId){
+ if(isNew)return `<td><input class="cell-input" type="email" form="${formId}" name="loginEmail" aria-label="ログイン用メールアドレス" maxlength="254" required></td>`;
+ if(user.authLinked)return `<td>${esc(user.loginEmail)}${mfaActions(user)}</td>`;
+ const value=loginEmails.get(user.workerId)||'';
+ return `<td><form class="login-email-form" data-email-user="${esc(user.workerId)}"><input type="email" aria-label="${esc(user.workerName)}のログイン用メールアドレス" name="loginEmail" class="cell-input" maxlength="254" value="${esc(value)}"><button type="submit" class="secondary">メール保存</button></form>${mfaActions(user)}</td>`;
 }
 function userRow(user,key,isNew=false,reorderable=false,index=0,total=0){
  const formId=`user-form-${key}`;
- const idCell=isNew?`<input class="cell-input" form="${formId}" name="workerId" aria-label="ユーザーID" required>`:`<span title="${esc(user.workerId)}">${esc(user.workerId)}</span><input form="${formId}" name="workerId" type="hidden" value="${esc(user.workerId)}">`;
+ const idCell=isNew?`<input class="cell-input" form="${formId}" name="workerId" aria-label="ユーザーID" required>`:`<button type="button" class="secondary user-id-button" data-user-settings="${esc(user.workerId)}" title="${esc(user.workerId)}">${esc(user.workerId)}</button><input form="${formId}" name="workerId" type="hidden" value="${esc(user.workerId)}">`;
  const orderCell=reorderable?`<button type="button" class="secondary order-button" data-move-user="${esc(user.workerId)}" data-direction="up" aria-label="${esc(user.workerName)}を上へ" ${index===0?'disabled':''}>↑</button><button type="button" class="secondary order-button" data-move-user="${esc(user.workerId)}" data-direction="down" aria-label="${esc(user.workerName)}を下へ" ${index===total-1?'disabled':''}>↓</button>`:'―';
- return `<tr><td class="order-cell">${orderCell}</td><td class="id-cell">${idCell}</td><td class="name-cell"><input class="cell-input" form="${formId}" name="workerName" value="${esc(user.workerName)}" aria-label="氏名" required></td><td><input class="compact-check" form="${formId}" name="enabled" type="checkbox" aria-label="共通管理で有効" ${user.enabled?'checked':''}></td>${data.apps.map(app=>permissionCell(user,app,formId)).join('')}${pinCell(user,formId,isNew)}${loginCell(user,formId,isNew)}<td class="system-cell">${isNew?'―':`<button type="button" class="secondary" data-system="${user.systemAdmin?'false':'true'}" data-form-id="${formId}">${user.systemAdmin?'解除':'設定'}</button>${user.systemAdmin?'<span class="admin-mark"> 管理者</span>':''}`}</td><td class="action-cell"><form id="${formId}" data-user="${esc(user.workerId)}" data-new="${isNew}" data-pin-set="${user.pinSet}"><input name="pin" type="hidden"><input name="pinConfirm" type="hidden"><button class="save-button">${isNew?'追加':'保存'}</button></form></td></tr>`;
+ return `<tr><td class="order-cell">${orderCell}</td><td class="id-cell">${idCell}</td><td class="name-cell"><input class="cell-input" form="${formId}" name="workerName" value="${esc(user.workerName)}" aria-label="氏名" required></td>${loginEmailCell(user,isNew,formId)}<td><input class="compact-check" form="${formId}" name="enabled" type="checkbox" aria-label="共通管理で有効" ${user.enabled?'checked':''}></td>${data.apps.map(app=>permissionCell(user,app,formId)).join('')}<td class="pin-cell"><button type="button" class="secondary" data-pin-form="${formId}">${user.pinSet?'変更':'設定'}</button><span class="pin-state">${user.pinSet?'設定済':'未設定'}</span></td><td class="system-cell">${isNew?'―':`<button type="button" class="secondary" data-system="${user.systemAdmin?'false':'true'}" data-form-id="${formId}">${user.systemAdmin?'解除':'設定'}</button>${user.systemAdmin?'<span class="admin-mark"> 管理者</span>':''}`}</td><td class="action-cell"><form id="${formId}" data-user="${esc(user.workerId)}" data-new="${isNew}" data-pin-set="${user.pinSet}"><input name="pin" type="hidden"><input name="pinConfirm" type="hidden"><button class="save-button">${isNew?'追加':'保存'}</button></form></td></tr>`;
+}
+function renderUserSettings(){
+ const user=data.users.find(item=>item.workerId===detailWorkerId);
+ if(!user)return false;
+ const formId='user-form-settings';
+ $('userSettingsBody').innerHTML=`
+ <form id="${formId}" class="user-settings-card" data-profile data-user="${esc(user.workerId)}" data-pin-set="${user.pinSet}">
+   <p>ユーザーID　${esc(user.workerId)}</p>
+   <input name="workerId" type="hidden" value="${esc(user.workerId)}">
+   <input name="pin" type="hidden"><input name="pinConfirm" type="hidden">
+   <div class="grid">
+     <label>氏名<input name="workerName" value="${esc(user.workerName)}" required></label>
+     <label>ログイン用メールアドレス<input type="email" name="loginEmail" value="${esc(loginEmails.get(user.workerId)||'')}" maxlength="254" ${user.authLinked?'readonly':''}></label>
+     <label><input type="checkbox" name="enabled" ${user.enabled?'checked':''}> 共通管理で有効</label>
+   </div>
+   <fieldset><legend>各アプリの権限</legend><div class="grid">
+     ${data.apps.map(app=>`<label>${esc(shortNames[app.app_id]||app.app_name)}${permissionControl(user,app,formId)}</label>`).join('')}
+   </div></fieldset>
+   <div class="row">
+     ${user.modernOnly?'':`<button type="button" class="secondary" data-pin-form="${formId}">共通PINを${user.pinSet?'変更':'設定'}</button>`}
+     ${mfaActions(user)}
+     <button type="button" class="secondary" data-system="${!user.systemAdmin}" data-form-id="${formId}">${user.systemAdmin?'全体管理者を解除':'全体管理者に設定'}</button>
+     <button class="save-button">保存</button>
+   </div>
+ </form>`;
+ return true;
 }
 function userTable(users,prefix,isNew=false,reorderable=false){
  if(!users.length)return '<p class="empty">該当するユーザーはいません。</p>';
- return `<div class="table-wrap"><table><thead><tr><th>表示順</th><th>ID</th><th>氏名</th><th>有効</th>${appHeaders()}<th>共通PIN</th><th>ログイン用メールアドレス</th><th>全体管理</th><th>保存</th></tr></thead><tbody>${users.map((user,index)=>userRow(user,`${prefix}-${index}`,isNew,reorderable,index,users.length)).join('')}</tbody></table></div>`;
+ return `<div class="table-wrap"><table><thead><tr><th>表示順</th><th>ID</th><th>氏名</th><th>ログイン用メールアドレス</th><th>有効</th>${appHeaders()}<th>共通PIN</th><th>全体管理</th><th>保存</th></tr></thead><tbody>${users.map((user,index)=>userRow(user,`${prefix}-${index}`,isNew,reorderable,index,users.length)).join('')}</tbody></table></div>`;
 }
 function render(){
  const filter=$('filter').value.trim();
@@ -66,6 +110,7 @@ function render(){
  if(filter&&inactive.length)$('inactiveSection').open=true;
  $('newUser').innerHTML=userTable([{workerId:'',workerName:'',enabled:true,permissions:{},pinSet:false}],'new',true);
  $('saveActiveOrder').disabled=!activeOrderDirty||Boolean(filter);
+ if($('userSettingsDialog').open&&!renderUserSettings())$('userSettingsDialog').close();
 }
 function hasDirtyRows(){return Boolean(document.querySelector('#managementPanel .dirty-row'));}
 function moveActiveUser(workerId,direction){
@@ -85,14 +130,14 @@ function openPinDialog(button){
  $('pinDialog').showModal();$('dialogPin').focus();
 }
 function markDirty(form){
- const row=form?.closest('tr'),button=form?.querySelector('.save-button');
+ const row=form?.closest('tr, .user-settings-card'),button=form?.querySelector('.save-button');
  if(!row||!button)return;
  row.classList.remove('saved-row');row.classList.add('dirty-row');
  button.textContent=form.dataset.new==='true'?'追加':'変更を保存';
 }
 function markSaved(workerId){
- const form=[...document.querySelectorAll('form[data-user]')].find(item=>item.dataset.user===workerId);
- const row=form?.closest('tr'),button=form?.querySelector('.save-button');
+ const form=$('userSettingsDialog').open?$('user-form-settings'):[...document.querySelectorAll('form[data-user]')].find(item=>item.dataset.user===workerId);
+ const row=form?.closest('tr, .user-settings-card'),button=form?.querySelector('.save-button');
  if(!row||!button)return;
  row.classList.add('saved-row');button.textContent='保存済み ✓';
  setTimeout(()=>{if(!row.isConnected)return;row.classList.remove('saved-row');button.textContent='保存';},5000);
@@ -117,10 +162,40 @@ $('managementPanel').addEventListener('submit',async event=>{if(!event.target.ma
  if(values.get('pin')!==values.get('pinConfirm'))throw new Error('確認用PINが一致しません。');
  if(isNew&&!String(values.get('loginEmail')||'').trim())throw new Error('ログイン用メールアドレスを入力してください。');
  const permissions=Object.fromEntries([...form.elements].filter(element=>element.dataset?.app).map(control=>[control.dataset.app,control.type==='checkbox'?(control.checked?'operator':''):control.value]));
- await auth.rpc('business_admin_save',{p_worker_id:workerId,p_worker_name:String(values.get('workerName')).trim(),p_enabled:values.get('enabled')==='on',p_permissions:permissions,p_new_pin:values.get('pin')||null,p_login_email:String(values.get('loginEmail')||'').trim()});
+ const args={p_worker_id:workerId,p_worker_name:String(values.get('workerName')).trim(),p_enabled:values.get('enabled')==='on',p_permissions:permissions,p_new_pin:values.get('pin')||null};
+ if(form.hasAttribute('data-profile')){
+  await auth.rpc('business_admin_save_user_profile',{...args,p_login_email:String(values.get('loginEmail')).trim(),p_expected_login_email:loginEmails.get(workerId)||null});
+ }else await auth.rpc('business_admin_save',isNew?{...args,p_login_email:String(values.get('loginEmail')).trim()}:args);
  await refresh();markSaved(workerId);status(isNew?'ユーザーを追加しました。':'保存しました。',true);
  });if(!succeeded&&saveButton.isConnected)saveButton.textContent=isNew?'追加':'変更を保存';});
 $('managementPanel').addEventListener('click',event=>{const moveButton=event.target.closest('[data-move-user]');if(moveButton){moveActiveUser(moveButton.dataset.moveUser,moveButton.dataset.direction);return;}const pinButton=event.target.closest('[data-pin-form]');if(pinButton){openPinDialog(pinButton);return;}const button=event.target.closest('[data-system]');if(!button)return;const form=document.getElementById(button.dataset.formId);busy(form,async()=>{if(!confirm((button.dataset.system==='true'?'全体管理者に設定':'全体管理者を解除')+'：'+form.elements.workerName.value+'。実行しますか？'))return;await auth.rpc('business_admin_set_system_admin',{p_worker_id:form.dataset.user,p_enabled:button.dataset.system==='true'});await refresh();status('全体管理者の設定を更新しました。',true);});});
+$('managementPanel').addEventListener('click',event=>{
+ const button=event.target.closest('[data-user-settings]');
+ if(!button)return;
+ detailWorkerId=button.dataset.userSettings;
+ $('userSettingsStatus').textContent='';
+ if(renderUserSettings())$('userSettingsDialog').showModal();
+});
+$('closeUserSettings').addEventListener('click',()=>$('userSettingsDialog').close());
+$('userSettingsDialog').addEventListener('close',()=>{detailWorkerId='';$('userSettingsBody').replaceChildren();});
+$('managementPanel').addEventListener('submit',event=>{
+ const form=event.target;
+ if(!form.matches('form[data-email-user]'))return;
+ event.preventDefault();
+ const workerId=form.dataset.emailUser,input=form.elements.loginEmail;
+ void busy(form,async()=>{
+  const value=await auth.rpc('business_admin_set_login_email',{
+   p_worker_id:workerId,p_login_email:input.value,p_expected_login_email:loginEmails.get(workerId)||null,
+  });
+  if(value)loginEmails.set(workerId,value);else loginEmails.delete(workerId);
+  input.value=value||'';
+  const user=data.users.find(item=>item.workerId===workerId);
+  if(user)user.loginEmail=value;
+  form.parentElement.querySelectorAll('[data-mfa], .pin-state').forEach(element=>element.remove());
+  if(user)form.insertAdjacentHTML('afterend',mfaActions(user));
+  status('ログイン用メールアドレスを保存しました。',true);
+ });
+});
 $('managementPanel').addEventListener('click',event=>{
  const button=event.target.closest('[data-mfa]');if(!button)return;
  if(hasDirtyRows()){status('先にユーザー情報の変更を保存してください。');return;}
@@ -128,7 +203,7 @@ $('managementPanel').addEventListener('click',event=>{
  const reset=button.dataset.mfa==='reset';
  const message=reset?user.workerName+'さんの本人確認を済ませましたか？ 認証アプリとログイン中のセッションを無効にします。':user.loginEmail+' 宛てに招待メールを送信しますか？';
  if(!confirm(message))return;
- void busy(button.closest('tr'),async()=>{
+ void busy(button.closest('tr, form'),async()=>{
   await auth.manageMfa(button.dataset.mfa,user.workerId);
   await refresh();status(reset?'認証アプリをリセットしました。':'招待メールを送信しました。',true);
  });

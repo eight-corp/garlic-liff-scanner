@@ -29,7 +29,8 @@ test('approved users switch individually, and only an administrator can enroll o
     await db.exec(sql('common-users-007-login-display-order.sql'));
     await db.exec(`update business_private.users set system_admin=(worker_id='admin'),
       pin_hash=extensions.crypt('124578',extensions.gen_salt('bf',4));`);
-    await db.exec(sql('migrations/20261217042620_business_login_mfa.sql'));
+    await db.exec(sql('migrations/20261217044526_business_login_email_preparation.sql'));
+    await db.exec(sql('migrations/20261217044600_business_login_mfa.sql'));
     const call = (functionName, args = [], token = '', claims = {}, role = '') => db.transaction(async tx => {
       await tx.query("select set_config('request.headers',$1,true),set_config('request.jwt.claims',$2,true)", [
         JSON.stringify({ 'x-business-session': token }), JSON.stringify(claims),
