@@ -274,7 +274,7 @@ try {
       await office.getByRole('button',{name:'進捗一覧',exact:true}).click();
       await office.getByRole('heading',{name:'進捗一覧',exact:true}).waitFor();
       await assertCenteredFilterHeadings(office.locator('#progress-column-table'));
-      assert.deepEqual(await office.locator('.list-table thead th span').allTextContents(),['状態','取引先','出荷日','商品名','合計注文数','残りの準備数','備考']);
+      assert.deepEqual(await office.locator('.list-table thead th span').allTextContents(),['状態','納品先','出荷日','商品名','合計注文数','残りの準備数','備考']);
       await office.waitForFunction(()=>{
         const el=document.querySelector('#progress-column-table .order-line-name');
         return el?.isConnected&&getComputedStyle(el).whiteSpace==='nowrap';
@@ -311,7 +311,7 @@ try {
       await sales.clock.fastForward(60_001);
       await sales.waitForFunction(()=>document.querySelector('.list-table tbody .badge')?.textContent==='作業前',{},{timeout:12000});
       await sales.getByRole('button',{name:'進捗一覧',exact:true}).click();
-      await sales.getByRole('button',{name:'取引先を絞り込む',exact:true}).waitFor();
+      await sales.getByRole('button',{name:'納品先を絞り込む',exact:true}).waitFor();
       await sales.getByRole('button',openClientOrder).click();
       const lineRow=order.locator('.detail-table tbody tr').first();
       await sales.waitForFunction(()=>{
@@ -1206,7 +1206,8 @@ try {
       assert.deepEqual(await rows.evaluateAll(els=>els.map(row=>row.classList.contains('order-group-start'))),[false,false,true,true]);
       assert.equal(await rows.nth(2).locator('td').first().evaluate(cell=>getComputedStyle(cell).borderTopWidth),'2px');
       const mixedRows=rows.filter({has:office.getByRole('button',{name:'テスト取引先 本店の注文を開く',exact:true})});
-      assert.equal(await mixedRows.count(),3);
+      assert.equal(await mixedRows.count(),2);
+      assert.equal(await rows.getByRole('button',{name:'テスト取引先 本店 / テスト納品先の注文を開く',exact:true}).count(),1);
       assert.deepEqual(await rows.evaluateAll(els=>els.slice(0,2).map(row=>[row.dataset.order,row.querySelector('.order-line-name').textContent,row.querySelector('.progress-quantity-total').textContent])),
         [[officeRecords[0].id,'乾燥にんにく','12 個'],[officeRecords[0].id,'黒にんにく','個数未設定']]);
       if(artifacts)await office.screenshot({path:path.join(artifacts,`orders-progress-lines-${width}.png`)});
@@ -1271,7 +1272,7 @@ try {
       assert.deepEqual(await badges.allTextContents(),['事務確認待ち','事務確認待ち']);
       await menu.getByRole('searchbox').press('Escape');
       await menu.waitFor({state:'hidden'});
-      await office.getByRole('button',{name:'取引先を絞り込む',exact:true}).click();
+      await office.getByRole('button',{name:'納品先を絞り込む',exact:true}).click();
       await menu.getByRole('checkbox',{name:'テスト取引先 本店',exact:true}).waitFor();
       await menu.getByRole('searchbox').fill('一致しない名前');
       await office.locator('#order-list-empty').waitFor({state:'visible'});

@@ -16,6 +16,10 @@ test('progress column candidates and combined filters span pages and preserve vi
     assert.equal((await list({})).rows.length,50);
     assert.equal((await list({offset:50})).rows.at(-1).id,s.orderId);
     assert.deepEqual((await list({facet:'client_name'})).values.sort(),[s.client.name,'別取引先'].sort());
+    assert.deepEqual((await list({facet:'delivery_display'})).values.sort(),[s.client.name+' / '+s.delivery.name,'別取引先 / 青森'].sort());
+    assert.deepEqual((await list({facet:'delivery_display',facet_text:'青森'})).values,['別取引先 / 青森']);
+    assert.equal((await list({columns:{delivery_display:{include:['別取引先 / 青森']}}})).total,55);
+    assert.equal((await list({columns:{delivery_display:{text:s.delivery.name}}})).rows[0].id,s.orderId);
     assert.equal((await list({facet:'order_no',facet_text:'ｊ－０００００１'})).values[0],'J-000001');
     assert.deepEqual((await list({facet:'requested_ship_date',facet_text:'１０／２５'})).values,['2026/10/25']);
     assert.deepEqual((await list({facet:'unexpected'})).values,[]);

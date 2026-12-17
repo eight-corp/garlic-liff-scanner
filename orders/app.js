@@ -32,7 +32,7 @@ const searchColumns=[
   shipmentProgressColumn,['creator_name','登録担当者'],['updated_at','更新日時']
 ];
 const {cancelled:cancelledLabel,...progressStatuses}=statuses;
-const progressColumns=[['progress','状態',progressStatuses],['client_name','取引先'],['requested_ship_date','出荷日'],
+const progressColumns=[['progress','状態',progressStatuses],['delivery_display','納品先'],['requested_ship_date','出荷日'],
   ['product_name','商品名'],['packed_quantity','合計注文数'],['unprepared_quantity','残りの準備数'],['work_note','備考']];
 const numericListColumns=new Set(['shipment_progress','packed_quantity','unprepared_quantity']);
 const productColumns=[['category','カテゴリ'],['name','商品名'],['specification','規格'],['measure_unit','出荷集計の単位'],['pack_size','入数'],
@@ -95,8 +95,12 @@ function listRows(columns,progress){
   const products=progress?new Map(state.boot.products.map(product=>[product.id,product])):null;
   return state.list.rows.map((o,index,rows)=>{
     const startsOrder=progress&&index>0&&rows[index-1].id!==o.id;
+    const deliveryLabel=o.client_name&&o.delivery_name&&o.client_name!==o.delivery_name
+      ?o.client_name+' / '+o.delivery_name:o.delivery_name||o.client_name||'';
+    const orderLink=name=>`<button type="button" class="order-link" data-action="open-order" data-id="${o.id}" aria-label="${esc(name)}の注文を開く">${esc(name)}</button>`;
     const cells={
-      client_name:`<button type="button" class="order-link" data-action="open-order" data-id="${o.id}" aria-label="${esc(o.client_name)}の注文を開く">${esc(o.client_name)}</button>`,
+      client_name:orderLink(o.client_name),
+      delivery_display:orderLink(deliveryLabel),
       delivery_name:esc(o.delivery_name),requested_ship_date:date(o.requested_ship_date),progress:progress?progressBadges(o.line_statuses??[o.line_progress??o.progress]):badge(o.progress),
       product_name:progress?lineProductWithPhotos(products.get(o.product_id),esc(o.product_name??'—')):'',
       packed_quantity:progressQuantityDisplay(o.packed_quantity,o.ordered_cases,o.ordered_loose),

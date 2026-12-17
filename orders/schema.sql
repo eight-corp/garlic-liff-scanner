@@ -570,6 +570,10 @@ returns text language sql stable set search_path=pg_catalog as $$
     when 'department' then o.department
     when 'client_name' then o.client_name
     when 'delivery_name' then o.delivery_name
+    when 'delivery_display' then case
+      when nullif(o.client_name,'') is not null and nullif(o.delivery_name,'') is not null and o.client_name<>o.delivery_name
+        then o.client_name||' / '||o.delivery_name
+      else coalesce(nullif(o.delivery_name,''),o.client_name,'') end
     when 'ordered_on' then to_char(o.ordered_on,'YYYY/MM/DD')
     when 'requested_ship_date' then to_char(o.requested_ship_date,'YYYY/MM/DD')
     when 'progress' then o.progress
