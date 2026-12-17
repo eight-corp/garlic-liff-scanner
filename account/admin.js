@@ -57,23 +57,22 @@ function pinCell(user,formId,isNew){
  return `${pinCell(user,formId,isNew)}`;
 }
 function loginEmailCell(user,isNew,formId){
- if(isNew)return `<td><input class="cell-input" type="email" form="${formId}" name="loginEmail" aria-label="ログイン用メールアドレス" maxlength="254" required></td>`;
- if(user.authLinked)return `<td>${esc(user.loginEmail)}${mfaActions(user)}</td>`;
  const value=loginEmails.get(user.workerId)||'';
- return `<td><form class="login-email-form" data-email-user="${esc(user.workerId)}"><input type="email" aria-label="${esc(user.workerName)}のログイン用メールアドレス" name="loginEmail" class="cell-input" maxlength="254" value="${esc(value)}"><button type="submit" class="secondary">メール保存</button></form>${mfaActions(user)}</td>`;
+ const label=user.workerName?user.workerName+'のログイン用メールアドレス':'ログイン用メールアドレス';
+ return `<td class="login-email-cell"><input type="email" aria-label="${esc(label)}" form="${formId}" name="loginEmail" class="cell-input" maxlength="254" value="${esc(value)}" ${isNew?'required':''} ${user.authLinked?'readonly':''}>${isNew?'':mfaActions(user)}</td>`;
 }
 function userRow(user,key,isNew=false,reorderable=false,index=0,total=0){
  const formId=`user-form-${key}`;
  const idCell=isNew?`<input class="cell-input" form="${formId}" name="workerId" aria-label="ユーザーID" required>`:`<button type="button" class="secondary user-id-button" data-user-settings="${esc(user.workerId)}" title="${esc(user.workerId)}">${esc(user.workerId)}</button><input form="${formId}" name="workerId" type="hidden" value="${esc(user.workerId)}">`;
  const orderCell=reorderable?`<button type="button" class="secondary order-button" data-move-user="${esc(user.workerId)}" data-direction="up" aria-label="${esc(user.workerName)}を上へ" ${index===0?'disabled':''}>↑</button><button type="button" class="secondary order-button" data-move-user="${esc(user.workerId)}" data-direction="down" aria-label="${esc(user.workerName)}を下へ" ${index===total-1?'disabled':''}>↓</button>`:'―';
- return `<tr><td class="order-cell">${orderCell}</td><td class="id-cell">${idCell}</td><td class="name-cell"><input class="cell-input" form="${formId}" name="workerName" value="${esc(user.workerName)}" aria-label="氏名" required></td>${loginEmailCell(user,isNew,formId)}<td><input class="compact-check" form="${formId}" name="enabled" type="checkbox" aria-label="共通管理で有効" ${user.enabled?'checked':''}></td>${data.apps.map(app=>permissionCell(user,app,formId)).join('')}<td class="pin-cell"><button type="button" class="secondary" data-pin-form="${formId}">${user.pinSet?'変更':'設定'}</button><span class="pin-state">${user.pinSet?'設定済':'未設定'}</span></td><td class="system-cell">${isNew?'―':`<button type="button" class="secondary" data-system="${user.systemAdmin?'false':'true'}" data-form-id="${formId}">${user.systemAdmin?'解除':'設定'}</button>${user.systemAdmin?'<span class="admin-mark"> 管理者</span>':''}`}</td><td class="action-cell"><form id="${formId}" data-user="${esc(user.workerId)}" data-new="${isNew}" data-pin-set="${user.pinSet}"><input name="pin" type="hidden"><input name="pinConfirm" type="hidden"><button class="save-button">${isNew?'追加':'保存'}</button></form></td></tr>`;
+ return `<tr><td class="order-cell">${orderCell}</td><td class="id-cell">${idCell}</td><td class="name-cell" data-worker-name="${esc(user.workerName)}"><input class="cell-input" form="${formId}" name="workerName" value="${esc(user.workerName)}" aria-label="氏名" required></td>${loginEmailCell(user,isNew,formId)}<td><input class="compact-check" form="${formId}" name="enabled" type="checkbox" aria-label="共通管理で有効" ${user.enabled?'checked':''}></td>${data.apps.map(app=>permissionCell(user,app,formId)).join('')}<td class="pin-cell"><button type="button" class="secondary" data-pin-form="${formId}">${user.pinSet?'変更':'設定'}</button><span class="pin-state">${user.pinSet?'設定済':'未設定'}</span></td><td class="system-cell">${isNew?'―':`<button type="button" class="secondary" data-system="${user.systemAdmin?'false':'true'}" data-form-id="${formId}">${user.systemAdmin?'解除':'設定'}</button>${user.systemAdmin?'<span class="admin-mark"> 管理者</span>':''}`}</td><td class="action-cell"><form id="${formId}" data-user="${esc(user.workerId)}" data-new="${isNew}" data-pin-set="${user.pinSet}"><input name="pin" type="hidden"><input name="pinConfirm" type="hidden"><button class="save-button">${isNew?'追加':'保存'}</button></form></td></tr>`;
 }
 function renderUserSettings(){
  const user=data.users.find(item=>item.workerId===detailWorkerId);
  if(!user)return false;
  const formId='user-form-settings';
  $('userSettingsBody').innerHTML=`
- <form id="${formId}" class="user-settings-card" data-profile data-user="${esc(user.workerId)}" data-pin-set="${user.pinSet}">
+ <form id="${formId}" class="user-settings-card" data-user="${esc(user.workerId)}" data-pin-set="${user.pinSet}">
    <p>ユーザーID　${esc(user.workerId)}</p>
    <input name="workerId" type="hidden" value="${esc(user.workerId)}">
    <input name="pin" type="hidden"><input name="pinConfirm" type="hidden">
@@ -156,16 +155,26 @@ $('saveActiveOrder').addEventListener('click',event=>busy(event.currentTarget,as
 $('logout').addEventListener('click',()=>busy($('managementPanel'),async()=>{await auth.logout();await showLogin();status('ログアウトしました。',true);}));
 $('pinCancel').addEventListener('click',()=>$('pinDialog').close());
 $('pinApply').addEventListener('click',()=>{const pin=$('dialogPin').value,confirmation=$('dialogPinConfirm').value;if(!/^[0-9]{6,12}$/.test(pin)){$('pinDialogError').textContent='共通PINは6～12桁の数字です。';return;}if(pin!==confirmation){$('pinDialogError').textContent='確認用PINが一致しません。';return;}const form=document.getElementById(pinTargetFormId);form.elements.pin.value=pin;form.elements.pinConfirm.value=confirmation;document.querySelector(`[data-pin-form="${pinTargetFormId}"]`).textContent='変更あり';markDirty(form);$('pinDialog').close();status('PINを入力しました。右端の「変更を保存」を押してください。',true);});
-$('managementPanel').addEventListener('input',event=>{const form=event.target.form;if(form?.matches('form[data-user]'))markDirty(form);});
+$('managementPanel').addEventListener('input',event=>{
+ const input=event.target;
+ const nameCell=input.closest('.name-cell');
+ if(nameCell)nameCell.dataset.workerName=input.value;
+ if(input.form?.matches('form[data-user]'))markDirty(input.form);
+});
 $('managementPanel').addEventListener('change',event=>{const form=event.target.form;if(form?.matches('form[data-user]'))markDirty(form);});
 $('managementPanel').addEventListener('submit',async event=>{if(!event.target.matches('form[data-user]'))return;event.preventDefault();const form=event.target,isNew=form.dataset.new==='true';const values=new FormData(form),workerId=String(values.get('workerId')).trim();const saveButton=form.querySelector('.save-button');saveButton.textContent=isNew?'追加中…':'保存中…';const succeeded=await busy(form,async()=>{
  if(values.get('pin')!==values.get('pinConfirm'))throw new Error('確認用PINが一致しません。');
  if(isNew&&!String(values.get('loginEmail')||'').trim())throw new Error('ログイン用メールアドレスを入力してください。');
  const permissions=Object.fromEntries([...form.elements].filter(element=>element.dataset?.app).map(control=>[control.dataset.app,control.type==='checkbox'?(control.checked?'operator':''):control.value]));
  const args={p_worker_id:workerId,p_worker_name:String(values.get('workerName')).trim(),p_enabled:values.get('enabled')==='on',p_permissions:permissions,p_new_pin:values.get('pin')||null};
- if(form.hasAttribute('data-profile')){
-  await auth.rpc('business_admin_save_user_profile',{...args,p_login_email:String(values.get('loginEmail')).trim(),p_expected_login_email:loginEmails.get(workerId)||null});
- }else await auth.rpc('business_admin_save',isNew?{...args,p_login_email:String(values.get('loginEmail')).trim()}:args);
+ const email=String(values.get('loginEmail')).trim();
+ if(isNew){
+  await auth.rpc('business_admin_save',{...args,p_login_email:email});
+ }else{
+  await auth.rpc('business_admin_save_user_profile',{
+   ...args,p_login_email:email,p_expected_login_email:loginEmails.get(workerId)||null,p_is_new:false,
+  });
+ }
  await refresh();markSaved(workerId);status(isNew?'ユーザーを追加しました。':'保存しました。',true);
  });if(!succeeded&&saveButton.isConnected)saveButton.textContent=isNew?'追加':'変更を保存';});
 $('managementPanel').addEventListener('click',event=>{const moveButton=event.target.closest('[data-move-user]');if(moveButton){moveActiveUser(moveButton.dataset.moveUser,moveButton.dataset.direction);return;}const pinButton=event.target.closest('[data-pin-form]');if(pinButton){openPinDialog(pinButton);return;}const button=event.target.closest('[data-system]');if(!button)return;const form=document.getElementById(button.dataset.formId);busy(form,async()=>{if(!confirm((button.dataset.system==='true'?'全体管理者に設定':'全体管理者を解除')+'：'+form.elements.workerName.value+'。実行しますか？'))return;await auth.rpc('business_admin_set_system_admin',{p_worker_id:form.dataset.user,p_enabled:button.dataset.system==='true'});await refresh();status('全体管理者の設定を更新しました。',true);});});
@@ -178,24 +187,6 @@ $('managementPanel').addEventListener('click',event=>{
 });
 $('closeUserSettings').addEventListener('click',()=>$('userSettingsDialog').close());
 $('userSettingsDialog').addEventListener('close',()=>{detailWorkerId='';$('userSettingsBody').replaceChildren();});
-$('managementPanel').addEventListener('submit',event=>{
- const form=event.target;
- if(!form.matches('form[data-email-user]'))return;
- event.preventDefault();
- const workerId=form.dataset.emailUser,input=form.elements.loginEmail;
- void busy(form,async()=>{
-  const value=await auth.rpc('business_admin_set_login_email',{
-   p_worker_id:workerId,p_login_email:input.value,p_expected_login_email:loginEmails.get(workerId)||null,
-  });
-  if(value)loginEmails.set(workerId,value);else loginEmails.delete(workerId);
-  input.value=value||'';
-  const user=data.users.find(item=>item.workerId===workerId);
-  if(user)user.loginEmail=value;
-  form.parentElement.querySelectorAll('[data-mfa], .pin-state').forEach(element=>element.remove());
-  if(user)form.insertAdjacentHTML('afterend',mfaActions(user));
-  status('ログイン用メールアドレスを保存しました。',true);
- });
-});
 $('managementPanel').addEventListener('click',event=>{
  const button=event.target.closest('[data-mfa]');if(!button)return;
  if(hasDirtyRows()){status('先にユーザー情報の変更を保存してください。');return;}
