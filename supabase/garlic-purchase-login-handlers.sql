@@ -4,13 +4,17 @@ begin;
 alter table garlic_purchase_private.receipts
   add column if not exists handler_worker_id text references public.workers(worker_id) on delete set null;
 
--- Match the login scopes in menu.js, using the same per-app eligibility checks.
+-- Match the business menu scopes without filtering by the account's sign-in method.
 create or replace view garlic_purchase_private.menu_login_handlers as
-select distinct u."workerId" as worker_id, u."workerName" as worker_name
-from (values ('management'), ('garlic_fridge'), ('black_garlic'), ('black_garlic_shipping'),
-  ('garlic_drying'), ('frozen_ingredients'), ('purchase_statements'), ('rice_shipping'), ('garlic_purchase')) as scope(app_id)
-cross join lateral jsonb_to_recordset(public.business_login_users(scope.app_id))
-  as u("workerId" text, "workerName" text);
+select w.worker_id,w.worker_name
+from public.workers w join business_private.users u using(worker_id)
+where u.enabled and (u.system_admin or exists(
+  select 1 from business_private.permissions p
+  where p.worker_id=w.worker_id and p.app_id in (
+    'garlic_fridge','black_garlic','black_garlic_shipping','garlic_drying',
+    'frozen_ingredients','purchase_statements','rice_shipping','garlic_purchase'
+  )
+));
 
 revoke all on garlic_purchase_private.menu_login_handlers from public, anon, authenticated;
 
