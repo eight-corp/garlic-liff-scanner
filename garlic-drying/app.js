@@ -35,7 +35,8 @@ const elements = {
   temperatureMessage: document.getElementById('temperatureMessage'),
   temperatureHistoryFilter: document.getElementById('temperatureHistoryFilter'),
   temperatureHistory: document.getElementById('temperatureHistoryList'),
-  inventoryMonth: document.getElementById('inventoryMonth'),
+  inventoryStartMonth: document.getElementById('inventoryStartMonth'),
+  inventoryEndMonth: document.getElementById('inventoryEndMonth'),
   inventoryTable: document.getElementById('inventoryTableWrap'),
   inventoryMessage: document.getElementById('inventoryMessage'),
   settingsForm: document.getElementById('equipmentSettingsForm'),
@@ -45,7 +46,6 @@ const elements = {
   settingsMessage: document.getElementById('settingsMessage'),
 };
 const appState = {
-  inventoryMonth: '',
   today: '',
   dateInitialized: false,
   equipmentByKey: new Map(),
@@ -67,7 +67,8 @@ elements.operationStartsForm.addEventListener('submit', handleOperationStartsSav
 elements.temperatureForm.addEventListener('submit', handleTemperatureSubmit);
 elements.cancelTemperatureEdit.addEventListener('click', clearTemperatureEditMode);
 elements.temperatureHistoryFilter.addEventListener('change', () => renderTemperatureHistory(appState.temperatureHistoryRows));
-elements.inventoryMonth.addEventListener('change', handleInventoryMonthChange);
+elements.inventoryStartMonth.addEventListener('change', handleInventoryPeriodChange);
+elements.inventoryEndMonth.addEventListener('change', handleInventoryPeriodChange);
 elements.settingsForm.addEventListener('submit', handleSettingsSave);
 elements.addEquipment.addEventListener('click', () => {
   elements.settingsList.appendChild(createEquipmentRow({
@@ -293,15 +294,20 @@ function handleTemperatureSubmit(event) {
     }).catch(handleTemperatureFailure);
 }
 
-function handleInventoryMonthChange() {
-  appState.inventoryMonth = elements.inventoryMonth.value;
-  loadInventoryTable(appState.inventoryMonth);
+function handleInventoryPeriodChange(event) {
+  const {inventoryStartMonth, inventoryEndMonth} = elements;
+  if (inventoryStartMonth.value > inventoryEndMonth.value) {
+    if (event.target === inventoryStartMonth) inventoryEndMonth.value = inventoryStartMonth.value;
+    else inventoryStartMonth.value = inventoryEndMonth.value;
+  }
+  loadInventoryTable();
 }
 
-function loadInventoryTable(month) {
-  if (!month || !dryingRecords) return;
-  appState.inventoryMonth = month;
-  renderInventoryTable(dryingInventory(dryingRecords, month));
+function loadInventoryTable() {
+  const startMonth = elements.inventoryStartMonth.value;
+  const endMonth = elements.inventoryEndMonth.value;
+  if (!dryingRecords || !startMonth || !endMonth) return;
+  renderInventoryTable(dryingInventory(dryingRecords, startMonth, endMonth));
 }
 
 function collectEquipmentRows() {
@@ -346,17 +352,8 @@ function render(data) {
   renderSummary(data.summary || []);
   renderHistory(data.recentEntries || []);
 
-  const table = data.inventoryTable || null;
-  const selectedMonth = appState.inventoryMonth || (table ? table.selectedMonth : '');
-  renderInventoryMonths(data.inventoryMonths || [], selectedMonth);
-  if (table && table.selectedMonth === selectedMonth) {
-    appState.inventoryMonth = table.selectedMonth;
-    renderInventoryTable(table);
-  } else if (selectedMonth) {
-    loadInventoryTable(selectedMonth);
-  } else {
-    renderInventoryTable(table);
-  }
+  renderInventoryMonths(data.inventoryMonths);
+  loadInventoryTable();
 }
 
 function startEditEntry(row) {
@@ -1016,26 +1013,18 @@ function appendHistoryActionCell(rowElement, label, actionName, handler) {
   rowElement.appendChild(cell);
 }
 
-function renderInventoryMonths(months, selectedMonth) {
-  const currentValue = selectedMonth || elements.inventoryMonth.value;
-  const hasCurrent = months.some(month => month.value === currentValue);
-
-  elements.inventoryMonth.replaceChildren();
-  months.forEach(month => {
-    const option = document.createElement('option');
-    option.value = month.value;
-    option.textContent = month.label;
-    elements.inventoryMonth.appendChild(option);
-  });
-
-  if (currentValue && !hasCurrent) {
-    const option = document.createElement('option');
-    option.value = currentValue;
-    option.textContent = formatMonthLabel(currentValue);
-    elements.inventoryMonth.appendChild(option);
+function renderInventoryMonths(months) {
+  const selects = [elements.inventoryStartMonth, elements.inventoryEndMonth];
+  const options = new Map(months.map(month => [month.value, month.label]));
+  for (const {value} of selects) {
+    if (value && !options.has(value)) options.set(value, formatMonthLabel(value));
   }
-
-  elements.inventoryMonth.value = currentValue || (months[0] ? months[0].value : '');
+  const ordered = [...options.keys()].sort().reverse();
+  for (const select of selects) {
+    const selected = select.value || months[0]?.value || '';
+    select.replaceChildren(...ordered.map(value => new Option(options.get(value), value)));
+    select.value = selected;
+  }
 }
 
 function renderInventoryTable(tableData) {
@@ -1061,7 +1050,7 @@ function renderInventoryTable(tableData) {
   }
 
   if (!typeTables.some(typeTable => (typeTable.rows || []).length > 0)) {
-    elements.inventoryTable.appendChild(createEmpty('この月は在庫数の変動がありません'));
+    elements.inventoryTable.appendChild(createEmpty('この期間は在庫数の変動がありません'));
     return;
   }
 
@@ -1085,7 +1074,7 @@ function createInventoryTypeTable(typeTable) {
   }
 
   if (!typeTable.rows || typeTable.rows.length === 0) {
-    section.appendChild(createEmpty('この月は在庫数の変動がありません'));
+    section.appendChild(createEmpty('この期間は在庫数の変動がありません'));
     return section;
   }
 
@@ -1170,7 +1159,8 @@ function setBusy(isBusy, text) {
   elements.submit.disabled = !canOperate || isBusy || elements.equipment.disabled;
   elements.cancelEdit.disabled = isBusy;
   elements.reload.disabled = isBusy;
-  elements.inventoryMonth.disabled = isBusy;
+  elements.inventoryStartMonth.disabled = isBusy;
+  elements.inventoryEndMonth.disabled = isBusy;
   elements.type.disabled = isBusy || elements.equipment.disabled;
   elements.saveOperationStarts.disabled = !canOperate || isBusy || !elements.operationStartsList.querySelector('tr[data-key]');
   elements.temperatureDate.disabled = isBusy;

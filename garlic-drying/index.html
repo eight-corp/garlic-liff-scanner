@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="robots" content="noindex, nofollow">
     <title>生にんにく乾燥設備 在庫管理</title>
-    <link rel="stylesheet" href="./styles.css?v=inventory-date-picker">
+    <link rel="stylesheet" href="./styles.css?v=inventory-month-range">
   </head>
   <body>
     <section id="loginStatus" class="panel login-status" role="status">共通ログインを確認しています。 <a href="../menu.html?openExternalBrowser=1">業務メニューへ</a></section>
@@ -165,9 +165,15 @@
         <section class="panel">
           <div class="inventory-toolbar">
             <h2>在庫一覧</h2>
-            <div class="field">
-              <label for="inventoryMonth">表示月</label>
-              <select id="inventoryMonth"></select>
+            <div class="inventory-period" role="group" aria-label="表示期間">
+              <div class="field">
+                <label for="inventoryStartMonth">開始月</label>
+                <select id="inventoryStartMonth"></select>
+              </div>
+              <div class="field">
+                <label for="inventoryEndMonth">終了月</label>
+                <select id="inventoryEndMonth"></select>
+              </div>
             </div>
           </div>
           <div class="inventory-list" id="inventoryTableWrap"></div>
@@ -192,7 +198,7 @@
 
     <script src="../shared/business-auth.js?v=20260928-session-persistence"></script>
     <script src="../shared/business-config.js"></script>
-    <script src="./data.js?v=stock-change-days"></script>
-    <script src="./app.js?v=inventory-date-picker"></script>
+    <script src="./data.js?v=inventory-month-range"></script>
+    <script src="./app.js?v=inventory-month-range"></script>
   </body>
 </html>

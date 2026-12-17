@@ -59,14 +59,14 @@ function dryingMonths({today, movements}) {
   return months;
 }
 
-function dryingInventory(records, selectedMonth) {
-  const first = selectedMonth + '-01';
+function dryingInventory(records, startMonth, endMonth) {
+  const first = startMonth + '-01';
   const typeTables = dryingTypes.map(type => {
     const equipment = records.equipment.filter(row => row.active && row.kind === type);
     const balances = new Map(equipment.map(row => [row.id, 0]));
     const changes = new Map();
     for (const row of records.movements) {
-      if (!balances.has(row.equipment_id) || row.recorded_on > records.today || row.recorded_on.slice(0, 7) > selectedMonth) continue;
+      if (!balances.has(row.equipment_id) || row.recorded_on > records.today || row.recorded_on.slice(0, 7) > endMonth) continue;
       const delta = row.inbound - row.outbound;
       if (row.recorded_on < first) balances.set(row.equipment_id, balances.get(row.equipment_id) + delta);
       else {
@@ -85,7 +85,7 @@ function dryingInventory(records, selectedMonth) {
     }
     return {title:type, totalName:'合計', equipmentNames:equipment.map(row => row.name), rows};
   });
-  return {selectedMonth, typeTables};
+  return {typeTables};
 }
 
 function dryingView(records) {
@@ -122,8 +122,6 @@ function dryingView(records) {
       noonHumidity:inventoryNumber(row.noon_humidity), eveningHumidity:inventoryNumber(row.evening_humidity),
       updatedAt:row.updated_at};
   });
-  const inventoryMonths = dryingMonths(records);
   return {today, equipment:equipmentSettings, equipmentSettings, summary, recentEntries,
-    operation:{today, starts, recentTemperatures}, inventoryMonths,
-    inventoryTable:dryingInventory(records, appState.inventoryMonth || inventoryMonths[0].value)};
+    operation:{today, starts, recentTemperatures}, inventoryMonths:dryingMonths(records)};
 }

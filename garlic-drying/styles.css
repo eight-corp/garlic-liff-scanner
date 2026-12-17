@@ -482,10 +482,20 @@ select:focus {
 
 .inventory-toolbar {
   display: grid;
-  grid-template-columns: 1fr minmax(190px, 280px);
+  grid-template-columns: 1fr minmax(0, 440px);
   gap: 14px;
   align-items: end;
   margin-bottom: 14px;
+}
+
+.inventory-period {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.inventory-period select {
+  min-width: 0;
 }
 
 .temperature-history-toolbar {
