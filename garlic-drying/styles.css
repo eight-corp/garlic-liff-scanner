@@ -157,6 +157,49 @@ select:focus {
   outline: 3px solid rgba(39, 113, 74, 0.18);
 }
 
+.inventory-date-input {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+
+.inventory-date-input input {
+  cursor: pointer;
+}
+
+.inventory-date-input svg {
+  display: none;
+}
+
+@supports selector(input::-webkit-calendar-picker-indicator) {
+  .inventory-date-input input {
+    padding-inline-end: 38px;
+  }
+
+  .inventory-date-input svg {
+    display: block;
+    position: absolute;
+    inset-inline-end: 14px;
+    top: 50%;
+    width: 20px;
+    height: 20px;
+    transform: translateY(-50%);
+    color: var(--muted);
+    pointer-events: none;
+  }
+
+  .inventory-date-input input::-webkit-calendar-picker-indicator {
+    position: absolute;
+    inset: 0;
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+}
+
 .top-input-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
