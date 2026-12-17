@@ -10,7 +10,7 @@
   const LOGIN_KEY = 'reishoku.login.v1';
   const ids = [
     'setupScreen', 'authScreen', 'appShell', 'setupForm', 'setupUrl', 'setupAnonKey',
-    'authForm', 'loginWorkerSelect', 'loginPin', 'loginMessage', 'refreshButton', 'signOutButton',
+    'authForm', 'loginWorkerSelect', 'loginPin', 'loginMessage', 'businessLoginLink', 'refreshButton', 'signOutButton',
     'syncStatus', 'categorySelect', 'workerSelect', 'inboundForm', 'inboundFridge', 'inboundMaterial', 'inboundDateType', 'inboundDateLabel', 'inboundExpiration',
     'inboundQuantity', 'inboundUnit', 'inboundNote', 'clearInboundForm', 'inboundMaterialList',
     'outboundForm', 'outboundFridge', 'outboundCategory', 'outboundMaterial',
@@ -170,12 +170,12 @@
     );
     status('接続中', true);
     if (state.commonMode) {
-      await loadCommonLoginUsers();
       const session = await state.commonAuth.session();
       if (validCommonSession(session)) return unlockCommon(session);
-      showAuth('共通PINでログインしてください。');
-      status('未ログイン');
-      return;
+      if (!session && state.commonAuth.getToken()) {
+        return showAuth('ログイン状態を確認できませんでした。接続を確認して再読み込みしてください。');
+      }
+      return showCommonLogin(session ? '資材在庫の利用権限がありません。' : '業務メニューでログインしてください。');
     }
     await loadWorkers();
     if (restoreLogin()) return unlock();
@@ -196,7 +196,15 @@
     const users = await state.commonAuth.users(APP_ID);
     state.workers = (users || []).map(mapCommonWorker);
     renderWorkers();
-    if (!state.workers.length) showAuth('資材在庫の利用権限がある作業者が未登録です。');
+  }
+
+  async function showCommonLogin(text) {
+    state.commonSession = null;
+    state.loggedIn = false;
+    state.workerId = '';
+    try { await loadCommonLoginUsers(); } catch (_error) { state.workers = []; }
+    showAuth(text);
+    status('未ログイン');
   }
 
   function validCommonSession(session) {
@@ -208,9 +216,6 @@
     state.workerId = session.workerId;
     setStore(WORKER_KEY, session.workerId);
     removeStore(LOGIN_KEY);
-    if (!state.workers.some((worker) => worker.workerId === session.workerId)) {
-      state.workers.push(mapCommonWorker(session, state.workers.length));
-    }
     await unlock();
   }
 
@@ -302,8 +307,18 @@
   async function loadData(options) {
     if (!state.client || !state.loggedIn) return;
     if (!options || !options.silent) status('更新中', true);
-    const workersQuery = state.commonMode
-      ? commonWorkersResult()
+    if (state.commonMode) {
+      const session = await state.commonAuth.session();
+      if (!session && state.commonAuth.getToken()) {
+        status('更新失敗');
+        return toast('ログイン状態を確認できませんでした。接続を確認して再試行してください。', 'error');
+      }
+      if (!validCommonSession(session) || session.workerId !== state.workerId) {
+        return showCommonLogin(session ? '資材在庫の利用権限を確認してください。' : '業務メニューでログインしてください。');
+      }
+      state.commonSession = session;
+    }
+    const workersQuery = state.commonMode ? null
       : state.client.from('workers').select('worker_id, worker_name, role, display_order, active, note').order('display_order', { ascending: true }).order('worker_id', { ascending: true });
     const [workers, categories, fridges, materials, lots] = await Promise.all([
       workersQuery,
@@ -316,31 +331,25 @@
         .gt('quantity', 0)
         .order('expiration_date', { ascending: true })
     ]);
-    const error = workers.error || categories.error || fridges.error || materials.error || lots.error;
+    const error = workers?.error || categories.error || fridges.error || materials.error || lots.error;
     if (error) {
       status('更新失敗');
       return toast(message(error), 'error');
     }
-    state.workers = state.commonMode ? (workers.data || []).map(mapCommonWorker) : (workers.data || []).map(mapWorker);
-    state.categories = categories.data || [];
-    if (!activeWorkers().some((worker) => worker.workerId === state.workerId)) {
-      await signOut();
-      return showAuth('作業者が無効になりました。再ログインしてください。');
+    if (!state.commonMode) {
+      state.workers = (workers.data || []).map(mapWorker);
+      if (!activeWorkers().some((worker) => worker.workerId === state.workerId)) {
+        await signOut();
+        return showAuth('作業者が無効になりました。再ログインしてください。');
+      }
     }
+    state.categories = categories.data || [];
     state.fridges = fridges.data || [];
     state.materials = materials.data || [];
     state.lots = (lots.data || []).map((lot) => ({ ...lot, quantity: Number(lot.quantity || 0) }));
     ensureCategory();
     renderAll();
     status(`更新済み ${time(new Date())}`);
-  }
-
-  async function commonWorkersResult() {
-    try {
-      return { data: await state.commonAuth.users(APP_ID), error: null };
-    } catch (error) {
-      return { data: null, error };
-    }
   }
 
   async function inbound(event) {
@@ -983,6 +992,7 @@
     el.authScreen.classList.remove('hidden');
     el.appShell.classList.add('hidden');
     el.loginMessage.textContent = text || '';
+    el.businessLoginLink.hidden = !state.commonMode;
     renderWorkers();
     icons();
   }

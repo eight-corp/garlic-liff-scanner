@@ -1525,6 +1525,7 @@
         <button type="submit" id="loginBtn">ログイン</button>
       </div>
       <div id="loginMessage" class="login-message"></div>
+      <a id="businessLoginLink" href="./menu.html" target="_top" hidden>業務メニューでログイン</a>
     </form>
   </div>
 
@@ -2060,10 +2061,14 @@
       }
       try { commonMode = await BusinessAuth.mode(commonApp); }
       catch (error) { showLoginScreen(error.message); return; }
-      await refreshWorkersOnly({ forLogin: true });
+      if (!commonMode) await refreshWorkersOnly({ forLogin: true });
       if (await restoreLogin()) {
         await unlockApp();
       } else {
+        if (commonMode) {
+          try { await refreshWorkersOnly({ forLogin: true }); }
+          catch (error) { showLoginScreen(error.message); return; }
+        }
         showLoginScreen();
       }
     }
@@ -2690,6 +2695,7 @@
       document.body.classList.add('login-locked');
       $('loginScreen').classList.remove('hidden');
       $('loginMessage').textContent = message;
+      $('businessLoginLink').hidden = !commonMode;
       renderLoginWorkers();
     }
 
@@ -2803,12 +2809,14 @@
     }
 
     function ensureWorkerSelection() {
+      // Switched users are omitted from the PIN picker even when their session is valid.
+      if (commonMode) return commonAllows('viewer') && commonSession.workerId === state.workerId;
       const workers = activeWorkers();
       return !!state.workerId && workers.some(w => w.workerId === state.workerId);
     }
 
     function renderWorkers() {
-      const worker = activeWorkers().find(item => item.workerId === state.workerId);
+      const worker = commonMode ? commonSession : activeWorkers().find(item => item.workerId === state.workerId);
       $('workerDisplay').textContent = worker ? worker.workerName : '未ログイン';
     }
 
@@ -4501,7 +4509,14 @@
     async function api(method, payload = {}) {
       if (commonMode && !['getWorkers','ping'].includes(method)) {
         commonSession=await BusinessAuth.session();
-        if(!commonAllows('viewer')){logout('利用権限がないかセッションの有効期限が切れました。');throw new Error('再ログインしてください。');}
+        if (!commonSession && BusinessAuth.getToken()) {
+          throw new Error('ログイン状態を確認できませんでした。接続を確認して再試行してください。');
+        }
+        if (!ensureWorkerSelection()) {
+          const message = commonSession ? '冷蔵庫管理の利用権限がありません。' : '業務メニューでログインしてください。';
+          showLoginScreen(message);
+          throw new Error(message);
+        }
         const minimum=['saveStandards','saveCoolers','saveLocationGrid','saveWorkers'].includes(method)?'admin':method==='getAppData'?'viewer':'operator';
         if(method==='saveWorkers')throw new Error('ユーザーはユーザー管理で設定してください。');
         if(!commonAllows(minimum))throw new Error('この操作の権限がありません。');
