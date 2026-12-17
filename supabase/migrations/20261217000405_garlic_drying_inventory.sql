@@ -60,7 +60,7 @@ begin
   perform business_private.require_app('garlic_drying','viewer',p_worker_id);
   return jsonb_build_object(
     'today',(now() at time zone 'Asia/Tokyo')::date,
-    'revision',(select revision from drying_private.settings),
+    'revision',(select revision from drying_private.settings where singleton),
     'equipment',coalesce((select jsonb_agg(to_jsonb(e) order by position,id) from drying_private.equipment e),'[]'),
     'movements',coalesce((select jsonb_agg(to_jsonb(m) order by recorded_on desc,id desc) from drying_private.movements m),'[]'),
     'temperature',coalesce((select jsonb_agg(to_jsonb(t) order by recorded_on desc,id desc) from drying_private.temperature t),'[]'));
@@ -92,7 +92,7 @@ begin
     raise exception '操作が不正です。';
   end if;
 
-  select revision into current_revision from drying_private.settings for update;
+  select revision into current_revision from drying_private.settings where singleton for update;
   if current_revision is distinct from p_revision then
     raise exception '他の担当者が更新しました。更新ボタンで読み込み直してください。' using errcode='40001';
   end if;
@@ -180,7 +180,7 @@ begin
     if stock<0 then raise exception '出庫後の在庫がマイナスになります。'; end if;
     if stock>capacity_value then raise exception '収容能力を超えています。'; end if;
   end loop;
-  update drying_private.settings set revision=revision+1;
+  update drying_private.settings set revision=revision+1 where singleton;
   return public.garlic_drying_data(p_worker_id);
 end $$;
 
