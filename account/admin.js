@@ -47,9 +47,12 @@ function permissionCell(user,app,formId){
  return `<td class="role-cell">${permissionControl(user,app,formId)}</td>`;
 }
 function mfaActions(user){
- const invite=user.enabled&&user.loginEmail&&!user.authLinked?`<button class="secondary" type="button" data-mfa="invite" data-user-id="${esc(user.workerId)}">招待メールを送る</button>`:'';
+ const action=user.pendingLoginEmail?'email_change':'invite';
+ const mailLabel=user.pendingLoginEmail?(user.pendingAuthLinked?'変更先へメールを再送':'変更先へ招待メールを送る')
+  :user.migrated?'ログイン再設定メールを送る':user.authLinked?'招待メールを再送':'招待メールを送る';
+ const invite=user.enabled&&user.loginEmail?`<button class="secondary" type="button" data-mfa="${action}" data-user-id="${esc(user.workerId)}">${mailLabel}</button>`:'';
  const reset=user.enabled&&user.migrated&&user.workerId!==current?.workerId?`<button class="secondary" type="button" data-mfa="reset" data-user-id="${esc(user.workerId)}">認証アプリをリセット</button>`:'';
- const label=user.resetPending?'リセット保留':user.migrated?'切り替え済み':user.authLinked?'招待済み':user.loginEmail?'招待前':'メール未登録';
+ const label=user.resetPending?'リセット保留':user.pendingLoginEmail?'メール変更待ち':user.migrated?'切り替え済み':user.authLinked?'招待済み':user.loginEmail?'招待前':'メール未登録';
  return `<span class="pin-state">新ログイン：${label}</span>${invite}${reset}`;
 }
 function pinCell(user,formId,isNew){
@@ -57,9 +60,9 @@ function pinCell(user,formId,isNew){
  return `${pinCell(user,formId,isNew)}`;
 }
 function loginEmailCell(user,isNew,formId){
- const value=loginEmails.get(user.workerId)||'';
+ const value=user.pendingLoginEmail||loginEmails.get(user.workerId)||'';
  const label=user.workerName?user.workerName+'のログイン用メールアドレス':'ログイン用メールアドレス';
- return `<td class="login-email-cell"><input type="email" aria-label="${esc(label)}" form="${formId}" name="loginEmail" class="cell-input" maxlength="254" value="${esc(value)}" ${isNew?'required':''} ${user.migrated?'readonly':''}>${isNew?'':mfaActions(user)}</td>`;
+ return `<td class="login-email-cell"><input type="email" aria-label="${esc(label)}" form="${formId}" name="loginEmail" class="cell-input" maxlength="254" value="${esc(value)}" ${isNew?'required':''}>${isNew?'':mfaActions(user)}</td>`;
 }
 function userRow(user,key,isNew=false,reorderable=false,index=0,total=0){
  const formId=`user-form-${key}`;
@@ -78,10 +81,10 @@ function renderUserSettings(){
    <input name="pin" type="hidden"><input name="pinConfirm" type="hidden">
    <div class="grid">
      <label>氏名<input name="workerName" value="${esc(user.workerName)}" required></label>
-     <label>ログイン用メールアドレス<input type="email" name="loginEmail" value="${esc(loginEmails.get(user.workerId)||'')}" maxlength="254" ${user.migrated?'readonly':''}></label>
+     <label>ログイン用メールアドレス<input type="email" name="loginEmail" value="${esc(user.pendingLoginEmail||loginEmails.get(user.workerId)||'')}" maxlength="254"></label>
      <label><input type="checkbox" name="enabled" ${user.enabled?'checked':''}> 共通管理で有効</label>
    </div>
-   ${user.migrated?'<p class="muted">切り替え済みのメールアドレスは、この画面では変更できません。</p>':''}
+   ${user.migrated?'<p class="muted">メールアドレスを変更したら、保存して「変更先へ招待メールを送る」を押してください。本人が新しい宛先で設定を完了するまで、現在のメールアドレスでログインできます。'+(user.pendingLoginEmail?' 現在の宛先：'+esc(user.loginEmail):'')+'</p>':''}
    <fieldset><legend>各アプリの権限</legend><div class="grid">
      ${data.apps.map(app=>`<label>${esc(shortNames[app.app_id]||app.app_name)}${permissionControl(user,app,formId)}</label>`).join('')}
    </div></fieldset>
@@ -169,9 +172,10 @@ $('managementPanel').addEventListener('submit',async event=>{
  const form=event.target,isNew=form.dataset.new==='true';
  const values=new FormData(form),workerId=String(values.get('workerId')).trim();
  const email=String(values.get('loginEmail')||'').trim();
- const previousEmail=loginEmails.get(workerId)||null;
  const user=!isNew&&data.users.find(item=>item.workerId===workerId);
+ const previousEmail=user?.pendingLoginEmail||loginEmails.get(workerId)||null;
  const cancelsInvite=user?.authLinked&&!user.migrated&&email.toLowerCase()!==(previousEmail||'').toLowerCase();
+ const stagesChange=user?.migrated&&email.toLowerCase()!==(previousEmail||'').toLowerCase();
  if(cancelsInvite&&!confirm('メールアドレスを変更すると、送信済みの招待は業務メニューで使えなくなります。変更を保存しますか？'))return;
  const saveButton=form.querySelector('.save-button');
  saveButton.textContent=isNew?'追加中…':'保存中…';
@@ -189,6 +193,7 @@ $('managementPanel').addEventListener('submit',async event=>{
  }
  await refresh();markSaved(workerId);
  if(cancelsInvite)status(email?'メールアドレスを変更しました。新しい宛先に招待メールを送ってください。':'メールアドレスを削除し、招待を解除しました。',true);
+ else if(stagesChange)status(email.toLowerCase()===user.loginEmail?'メールアドレスの変更を取り消しました。':'変更先を保存しました。変更先へ招待メールを送ってください。',true);
  else status(isNew?'ユーザーを追加しました。':'保存しました。',true);
  });if(!succeeded&&saveButton.isConnected)saveButton.textContent=isNew?'追加':'変更を保存';});
 $('managementPanel').addEventListener('click',event=>{const moveButton=event.target.closest('[data-move-user]');if(moveButton){moveActiveUser(moveButton.dataset.moveUser,moveButton.dataset.direction);return;}const pinButton=event.target.closest('[data-pin-form]');if(pinButton){openPinDialog(pinButton);return;}const button=event.target.closest('[data-system]');if(!button)return;const form=document.getElementById(button.dataset.formId);busy(form,async()=>{if(!confirm((button.dataset.system==='true'?'全体管理者に設定':'全体管理者を解除')+'：'+form.elements.workerName.value+'。実行しますか？'))return;await auth.rpc('business_admin_set_system_admin',{p_worker_id:form.dataset.user,p_enabled:button.dataset.system==='true'});await refresh();status('全体管理者の設定を更新しました。',true);});});
@@ -205,12 +210,17 @@ $('managementPanel').addEventListener('click',event=>{
  const button=event.target.closest('[data-mfa]');if(!button)return;
  if(hasDirtyRows()){status('先にユーザー情報の変更を保存してください。');return;}
  const user=data.users.find(item=>item.workerId===button.dataset.userId);if(!user)return;
- const reset=button.dataset.mfa==='reset';
- const message=reset?user.workerName+'さんの本人確認を済ませましたか？ 認証アプリとログイン中のセッションを無効にします。':user.loginEmail+' 宛てに招待メールを送信しますか？';
+ const action=button.dataset.mfa;
+ const reset=action==='reset';
+ const address=action==='email_change'?user.pendingLoginEmail:user.loginEmail;
+ const message=reset
+  ?user.workerName+'さんの本人確認を済ませましたか？ 認証アプリとログイン中のセッションを無効にします。新しいスマホの認証アプリを登録し直せます。'
+  :'本人のメールアドレスを確認してください。'+address+' 宛てにログイン設定用のメールを送りますか？';
  if(!confirm(message))return;
  void busy(button.closest('tr, form'),async()=>{
-  await auth.manageMfa(button.dataset.mfa,user.workerId);
-  await refresh();status(reset?'認証アプリをリセットしました。':'招待メールを送信しました。',true);
+  const result=await auth.manageMfa(action,user.workerId,address);
+  await refresh();
+  status(reset?'認証アプリをリセットしました。':result.mailType==='recovery'?'ログイン再設定メールを送信しました。':'招待メールを送信しました。',true);
  });
 });
 refresh().catch(error=>status(error.message));

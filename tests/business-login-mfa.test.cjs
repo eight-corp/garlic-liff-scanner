@@ -34,6 +34,7 @@ test('approved users switch individually, and only an administrator can enroll o
     await db.exec(sql('migrations/20261217050151_business_login_mfa.sql'));
     await db.exec(sql('migrations/20261217051040_business_login_pending_email_correction.sql'));
     await db.exec(sql('migrations/20261217052821_business_session_rolling_expiry.sql'));
+    await db.exec(sql('migrations/20261217054814_business_mfa_account_recovery.sql'));
     const call = (functionName, args = [], token = '', claims = {}, role = '') => db.transaction(async tx => {
       await tx.query("select set_config('request.headers',$1,true),set_config('request.jwt.claims',$2,true)", [
         JSON.stringify({ 'x-business-session': token }), JSON.stringify(claims),
@@ -104,7 +105,6 @@ test('approved users switch individually, and only an administrator can enroll o
     await assert.rejects(exchange(claims), /PINでログイン/);
     assert.equal((await login('worker')).ok,true);
     const modern = (await exchange(claims,worker)).token;
-    await assert.rejects(correctEmail('worker','wrong@example.test','worker@example.test'), /切り替え済み/);
     assert.equal((await login('worker')).ok,false);
     assert.equal((await call('business_session',[],secondPinSession)).ok,false);
     await expireIn(modern,600);
@@ -126,6 +126,35 @@ test('approved users switch individually, and only an administrator can enroll o
     assert.equal((await login('worker')).ok,false);
     const audited = await db.query("select action from business_private.audit where target_id='worker' and action like 'mfa_%' order by id");
     assert.deepEqual(audited.rows.map(row=>row.action),['mfa_invite_completed','mfa_activated','mfa_reset_started','mfa_reset_completed']);
+
+    const oldSession = (await exchange(await addFactor())).token;
+    assert.equal((await target('invite','worker',admin,'service_role')).authUserId,authId);
+    await finish('invite','worker',authId);
+    await assert.rejects(correctEmail('worker','corrected@example.test','worker@example.test'), /別のユーザー/);
+    await assert.rejects(correctEmail('worker','replacement@example.test','worker@example.test',oldSession),/管理者/);
+    await correctEmail('worker','replacement@example.test','worker@example.test');
+    assert.equal((await call('business_session',[],oldSession)).ok,true);
+    assert.equal((await call('business_admin_data',[],admin)).users.find(user=>user.workerId==='worker').pendingLoginEmail,'replacement@example.test');
+    assert.equal((await target('email_change','worker',admin,'service_role')).email,'replacement@example.test');
+
+    const replacement = randomUUID(), newSession = randomUUID(), newFactor = randomUUID();
+    const newClaims={sub:replacement,session_id:newSession,aal:'aal2'};
+    await db.query("insert into auth.users values($1,'replacement@example.test',now(),'test-hash')",[replacement]);
+    await db.query("insert into auth.mfa_factors(id,user_id,factor_type,status) values($1,$2,'totp','verified')",[newFactor,replacement]);
+    await db.query("insert into auth.sessions(id,user_id,aal,factor_id) values($1,$2,'aal2',$3)",[newSession,replacement,newFactor]);
+    await assert.rejects(exchange(newClaims),/認証状態/);
+    await assert.rejects(finish('email_change','worker',authId),/状態が変わりました/);
+    await finish('email_change','worker',replacement);
+    await finish('email_change','worker',replacement);
+    await assert.rejects(exchange({...newClaims,aal:'aal1'}),/本人確認/);
+    assert.equal((await call('business_session',[],oldSession)).ok,true);
+
+    const replacementToken=(await exchange(newClaims)).token;
+    assert.equal((await call('business_session',[],replacementToken)).workerName,'登録名');
+    assert.equal((await call('business_session',[],oldSession)).ok,false);
+    assert.equal((await login('worker')).ok,false);
+    assert.equal((await target('invite','worker',admin,'service_role')).email,'replacement@example.test');
+    assert.equal((await call('business_admin_data',[],admin)).users.find(user=>user.workerId==='worker').pendingLoginEmail,null);
   } finally {
     await db.close();
   }

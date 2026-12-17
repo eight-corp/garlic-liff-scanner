@@ -45,12 +45,13 @@
     users:app=>rpc('business_login_users',{p_app_id:app}),
     async login(workerId,pin,app){const data=await rpc('business_login',{p_worker_id:workerId,p_pin:pin,p_app_id:app});setToken(data.token);return rpc('business_session');},
     async exchangeLogin(accessToken,app){const data=await rpc('business_mfa_exchange',{p_app_id:app},accessToken);setToken(data.token);return rpc('business_session');},
-    async manageMfa(action,workerId){
+    async manageMfa(action,workerId,expectedEmail){
       const response=await authorizedFetch(baseUrl+'/functions/v1/business-mfa-admin',{
-        method:'POST',headers:{apikey:apiKey,'Content-Type':'application/json'},body:JSON.stringify({action,workerId}),
+        method:'POST',headers:{apikey:apiKey,'Content-Type':'application/json'},body:JSON.stringify({action,workerId,expectedEmail}),
       });
       const data=await response.json();
       if(!response.ok || !data.ok)throw new Error(data.error||'認証設定を更新できませんでした。');
+      return data;
     },
     async session(){if(!getToken())return null;try{return await rpc('business_session');}catch(error){if(error.invalidSession)setToken('');return null;}},
     async logout(){try{await rpc('business_logout');}finally{setToken('');}},
