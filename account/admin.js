@@ -49,8 +49,8 @@ function permissionCell(user,app,formId){
 function mfaActions(user){
  const invite=user.enabled&&user.loginEmail&&!user.authLinked?`<button class="secondary" type="button" data-mfa="invite" data-user-id="${esc(user.workerId)}">招待メールを送る</button>`:'';
  const reset=user.enabled&&user.migrated&&user.workerId!==current?.workerId?`<button class="secondary" type="button" data-mfa="reset" data-user-id="${esc(user.workerId)}">認証アプリをリセット</button>`:'';
- const label=user.resetPending?'リセット保留':user.migrated?'切り替え済み':user.authLinked?'招待済み':'未設定';
- return `<span class="pin-state">${label}</span>${invite}${reset}`;
+ const label=user.resetPending?'リセット保留':user.migrated?'切り替え済み':user.authLinked?'招待済み':user.loginEmail?'招待前':'メール未登録';
+ return `<span class="pin-state">新ログイン：${label}</span>${invite}${reset}`;
 }
 function pinCell(user,formId,isNew){
  if(isNew||user.modernOnly)return '<td class="pin-cell">―</td>';
