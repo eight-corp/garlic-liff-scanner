@@ -1646,6 +1646,7 @@ async function start() {
   canEdit = auth.allows(session, appId, 'operator');
   canEditVendors = auth.allows(session, 'garlic_fridge', 'admin');
   $('session-user').textContent = session.workerName;
+  $('businessLogout').hidden = false;
   $('receipt-create').hidden = !canEdit;
   canManageMasters = auth.allows(session, appId, 'admin');
   for (const button of document.querySelectorAll('[data-master-create]')) button.hidden = !canManageMasters;

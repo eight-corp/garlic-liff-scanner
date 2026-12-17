@@ -22,7 +22,7 @@ function status(message,success=false){
 function lastUser(){try{return localStorage.getItem(lastUserKey)||'';}catch{return '';}}
 function rememberUser(workerId){try{localStorage.setItem(lastUserKey,workerId);}catch{}}
 async function busy(form,fn){const buttons=[...form.querySelectorAll('button')];buttons.forEach(button=>button.disabled=true);let succeeded=false;try{status('');await fn();succeeded=true;}catch(error){status(error.message);}finally{buttons.forEach(button=>button.disabled=false);}return succeeded;}
-async function showLogin(){current=null;if($('userSettingsDialog').open)$('userSettingsDialog').close();$('managementPanel').hidden=true;$('loginPanel').hidden=false;const users=await auth.users('management');$('loginUser').innerHTML=users.map(user=>`<option value="${esc(user.workerId)}">${esc(user.workerName)}</option>`).join('');const remembered=lastUser();if(users.some(user=>user.workerId===remembered))$('loginUser').value=remembered;}
+async function showLogin(){current=null;$('logout').hidden=true;if($('userSettingsDialog').open)$('userSettingsDialog').close();$('managementPanel').hidden=true;$('loginPanel').hidden=false;const users=await auth.users('management');$('loginUser').innerHTML=users.map(user=>`<option value="${esc(user.workerId)}">${esc(user.workerName)}</option>`).join('');const remembered=lastUser();if(users.some(user=>user.workerId===remembered))$('loginUser').value=remembered;}
 async function refresh(){
  current=await auth.session();if(!current?.systemAdmin){await showLogin();return;}
  const [adminData,emails]=await Promise.all([auth.rpc('business_admin_data'),auth.rpc('business_admin_login_emails')]);
@@ -35,7 +35,7 @@ async function refresh(){
   data.apps.splice(orderIndex<0?data.apps.length:orderIndex+1,0,approval);
  }
  activeOrderDirty=false;
- $('loginPanel').hidden=true;$('managementPanel').hidden=false;$('signedIn').textContent=current.workerName+'（全体管理者）';render();
+ $('logout').hidden=false;$('loginPanel').hidden=true;$('managementPanel').hidden=false;$('signedIn').textContent=current.workerName+'（全体管理者）';render();
 }
 
 function appHeaders(){return data.apps.map(app=>`<th scope="col" data-app-header="${esc(app.app_id)}">${esc(shortNames[app.app_id]||app.app_name)}<span class="app-state">${app.app_id==='black_garlic_shipping'?'アクセス権':app.app_id==='order_approval'?'承認権限':app.migrated?'切替済':plannedApps.has(app.app_id)?'準備中':gasApps.has(app.app_id)?'GAS版':'未移行'}</span></th>`).join('');}
@@ -156,7 +156,6 @@ $('saveActiveOrder').addEventListener('click',event=>busy(event.currentTarget,as
  await auth.rpc('business_admin_reorder_users',{p_worker_ids:workerIds});
  await refresh();status('有効ユーザーの表示順を保存しました。',true);
 }));
-$('logout').addEventListener('click',()=>busy($('managementPanel'),async()=>{await auth.logout();await showLogin();status('ログアウトしました。',true);}));
 $('pinCancel').addEventListener('click',()=>$('pinDialog').close());
 $('pinApply').addEventListener('click',()=>{const pin=$('dialogPin').value,confirmation=$('dialogPinConfirm').value;if(!/^[0-9]{6,12}$/.test(pin)){$('pinDialogError').textContent='共通PINは6～12桁の数字です。';return;}if(pin!==confirmation){$('pinDialogError').textContent='確認用PINが一致しません。';return;}const form=document.getElementById(pinTargetFormId);form.elements.pin.value=pin;form.elements.pinConfirm.value=confirmation;document.querySelector(`[data-pin-form="${pinTargetFormId}"]`).textContent='変更あり';markDirty(form);$('pinDialog').close();status('PINを入力しました。右端の「変更を保存」を押してください。',true);});
 $('managementPanel').addEventListener('input',event=>{

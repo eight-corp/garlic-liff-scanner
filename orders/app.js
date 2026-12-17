@@ -2042,7 +2042,6 @@ document.addEventListener('click',async event=>{
     await openOrder(state.detail.header.id);return;
   }
   if(action==='refresh'){if(state.entrySaving)return;await busy($('view'),async()=>{await bootstrap();await loadList();if(state.view==='input'&&capabilities().canOperate)renderInput();syncLabel();});return;}
-  if(action==='logout'){if(!confirm('ログアウトしますか？'))return;await busy($('view'),async()=>{await auth.logout();location.href='../menu.html';});}
 });
 document.addEventListener('input',event=>{
   const progressForm=event.target.closest('#line-progress-form');
@@ -2464,7 +2463,7 @@ function scheduleProgressDayRefresh(){
     scheduleProgressDayRefresh();
   },nextMidnight-Date.now()+100);
 }
-async function start(){try{state.session=await auth.session();if(!state.session){if(!auth.getToken()){location.replace('../menu.html');return;}throw new Error('ログインを確認できません。接続を確認してください。');}if(!auth.allows(state.session,'black_garlic_shipping')){location.replace('../menu.html');return;}$('worker').textContent=state.session.workerName+' / '+({admin:'管理者',operator:'作業者',viewer:'閲覧者'}[state.session.permissions.black_garlic_shipping]||'');await bootstrap();await activateView('progress');syncLabel();}catch(error){$('view').removeAttribute('aria-busy');$('view').innerHTML=`<div class="connection-error"><p>${esc(error.message)}</p><button type="button" class="secondary" data-action="retry">${icon('refresh')}再試行</button></div>`;syncLabel(true);}}
+async function start(){try{state.session=await auth.session();if(!state.session){if(!auth.getToken()){location.replace('../menu.html');return;}throw new Error('ログインを確認できません。接続を確認してください。');}if(!auth.allows(state.session,'black_garlic_shipping')){location.replace('../menu.html');return;}$('businessLogout').hidden=false;$('worker').textContent=state.session.workerName+' / '+({admin:'管理者',operator:'作業者',viewer:'閲覧者'}[state.session.permissions.black_garlic_shipping]||'');await bootstrap();await activateView('progress');syncLabel();}catch(error){$('view').removeAttribute('aria-busy');$('view').innerHTML=`<div class="connection-error"><p>${esc(error.message)}</p><button type="button" class="secondary" data-action="retry">${icon('refresh')}再試行</button></div>`;syncLabel(true);}}
 document.addEventListener('click',event=>{if(event.target.closest('[data-action="retry"]'))void start();});
 window.addEventListener('online',()=>void synchronize({reconnected:true}));
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)void synchronize();});

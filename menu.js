@@ -88,7 +88,17 @@ $('loginForm').addEventListener('submit',async event=>{
  catch(error){setStatus(error.message);}
  finally{button.disabled=false;}
 });
-$('logout').addEventListener('click',async()=>{const button=$('logout');button.disabled=true;try{await auth.logout();await showLogin();setStatus('ログアウトしました。');}catch(error){setStatus(error.message,'menuStatus');}finally{button.disabled=false;}});
+$('logout').addEventListener('click',async()=>{
+ if(!confirm('ログアウトしますか？'))return;
+ const button=$('logout');
+ button.disabled=true;
+ try{
+  try{await auth.logout();}catch{}
+  await showLogin();
+  setStatus('ログアウトしました。');
+ }catch(error){setStatus(error.message);}
+ finally{button.disabled=false;}
+});
 $('openLoginMigrationGuide').addEventListener('click',openLoginMigrationGuide);
 $('modernLogin').addEventListener('click',()=>window.BusinessLoginMfa.open());
 $('startModernSetup').addEventListener('click',()=>window.BusinessLoginMfa.open('招待メールで設定したメールアドレスとパスワードを入力してください。'));

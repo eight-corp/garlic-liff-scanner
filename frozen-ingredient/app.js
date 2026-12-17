@@ -81,7 +81,11 @@
       await login();
     });
     el.refreshButton.addEventListener('click', () => loadData());
-    el.signOutButton.addEventListener('click', signOut);
+    el.signOutButton.addEventListener('click', () => {
+      if (!confirm('ログアウトしますか？')) return;
+      el.signOutButton.disabled = true;
+      void signOut(true);
+    });
     el.categorySelect.addEventListener('change', () => {
       state.activeCategoryId = el.categorySelect.value;
       setStore(CATEGORY_KEY, state.activeCategoryId);
@@ -280,7 +284,7 @@
     return true;
   }
 
-  async function signOut() {
+  async function signOut(returnToMenu = false) {
     if (state.commonMode && state.commonAuth) {
       try { await state.commonAuth.logout(); } catch (_error) {}
     }
@@ -290,6 +294,10 @@
     state.loggedIn = false;
     state.workerId = '';
     state.lots = [];
+    if (returnToMenu) {
+      window.location.replace('../menu.html');
+      return;
+    }
     if (state.commonMode && state.commonAuth) {
       try { await loadCommonLoginUsers(); } catch (_error) {}
     }

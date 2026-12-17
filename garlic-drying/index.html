@@ -7,6 +7,8 @@
     <title>生にんにく乾燥設備 在庫管理</title>
     <link rel="stylesheet" href="./styles.css?v=compact-business-tabs">
     <link rel="stylesheet" href="../shared/business-tabs.css?v=1">
+  <link rel="stylesheet" href="../shared/business-header.css?v=1">
+  <script src="../shared/business-header.js?v=1" defer></script>
 </head>
   <body>
     <section id="loginStatus" class="panel login-status" role="status">共通ログインを確認しています。 <a href="../menu.html">業務メニューへ</a></section>
@@ -15,7 +17,7 @@
         <div>
           <h1 class="eyebrow">生にんにく乾燥設備</h1>
         </div>
-        <div class="app-actions"><span id="signedIn"></span><button class="button secondary" id="reloadButton" type="button">更新</button><a class="button secondary" href="../menu.html">メニューへ</a></div>
+        <div class="app-actions"><span id="signedIn"></span><button class="button secondary" id="reloadButton" type="button">更新</button><div class="business-header-actions"><a class="business-header-action" href="../menu.html" title="業務メニューへ戻る" aria-label="業務メニューへ戻る"><svg aria-hidden="true"><use href="../orders/icons.svg#home"></use></svg><span>メニュー</span></a><button class="business-header-action" type="button" title="ログアウト" aria-label="ログアウト" data-business-logout><svg aria-hidden="true"><use href="../orders/icons.svg#logout"></use></svg><span>ログアウト</span></button></div></div>
       </header>
 
       <nav class="business-tab-bar" aria-label="画面切り替え">

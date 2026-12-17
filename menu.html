@@ -42,7 +42,7 @@
     button { min-height: 46px; background: #286641; color: #fff; cursor: pointer; }
     button:disabled { opacity: .55; cursor: wait; }
     .session { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; padding: 14px 16px; background: #eaf1eb; border-radius: 10px; }
-    .session button { width: auto; margin: 0; background: #fff; color: #286641; }
+    .session button:not(.business-header-action) { width: auto; margin: 0; background: #fff; color: #286641; }
     #loginMigrationGuide { width: min(440px, calc(100% - 32px)); padding: 22px; border: 1px solid #dce3dd; border-radius: 14px; color: #24372d; }
     #loginMigrationGuide::backdrop { background: #14251cb3; }
     #loginMigrationGuide p { line-height: 1.6; }
@@ -55,6 +55,7 @@
     @media (max-width: 560px) { main { padding: 28px 18px 24px; } header { margin-bottom: 20px; padding-bottom: 22px; } nav { grid-template-columns: 1fr; gap: 12px; } .card { min-height: auto; padding: 20px; display: grid; grid-template-columns: 44px 1fr; column-gap: 15px; } .icon { width: 44px; height: 44px; grid-row: 1 / 4; margin: 0; } h2 { font-size: 20px; } .description { margin-bottom: 10px; } .open { grid-column: 2; } footer { margin-top: 22px; } }
     @media (prefers-reduced-motion: reduce) { .card { transition: none; } .card:hover { transform: none; } }
   </style>
+  <link rel="stylesheet" href="./shared/business-header.css?v=1">
 </head>
 <body>
   <main>
@@ -80,7 +81,7 @@
         <h1>業務管理メニュー</h1>
         <p>使用する管理画面を選んでください。</p>
       </header>
-      <div class="session"><strong id="signedIn"></strong><button id="openLoginMigrationGuide" type="button">ログイン切り替えの案内</button><button id="logout">ログアウト</button></div>
+      <div class="session"><strong id="signedIn"></strong><button id="openLoginMigrationGuide" type="button">ログイン切り替えの案内</button><button id="logout" class="business-header-action" type="button" title="ログアウト" aria-label="ログアウト"><svg aria-hidden="true"><use href="./orders/icons.svg#logout"></use></svg><span>ログアウト</span></button></div>
       <p id="menuStatus" role="status" aria-live="polite"></p>
       <section id="modernSetupGuide" hidden>
         <p>AndroidまたはiPhoneの認証アプリを使って、新しいログインを設定します。</p>
@@ -188,6 +189,6 @@
   <script src="./shared/business-auth.js?v=business-mfa"></script>
   <script src="./shared/business-config.js"></script>
   <script src="./shared/business-login-mfa.js?v=1"></script>
-  <script src="./menu.js?v=business-mfa-guide"></script>
+  <script src="./menu.js?v=business-header"></script>
 </body>
 </html>

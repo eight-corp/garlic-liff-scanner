@@ -12,6 +12,7 @@
   <script src="../shared/business-auth.js?v=20260915-common-login2"></script>
   <script src="./config.js?v=20260916-inbound-material-list"></script>
   <link rel="stylesheet" href="../shared/business-tabs.css?v=1">
+  <link rel="stylesheet" href="../shared/business-header.css?v=1">
 </head>
 <body>
   <main class="page">
@@ -81,9 +82,7 @@
           <button id="refreshButton" class="icon-button" type="button" aria-label="更新" title="更新">
             <i data-lucide="refresh-cw"></i>
           </button>
-          <button id="signOutButton" class="icon-button" type="button" aria-label="ログアウト" title="ログアウト">
-            <i data-lucide="log-out"></i>
-          </button>
+          <div class="business-header-actions"><a class="business-header-action" href="../menu.html" title="業務メニューへ戻る" aria-label="業務メニューへ戻る"><svg aria-hidden="true"><use href="../orders/icons.svg#home"></use></svg><span>メニュー</span></a><button class="business-header-action" type="button" title="ログアウト" aria-label="ログアウト" id="signOutButton"><svg aria-hidden="true"><use href="../orders/icons.svg#logout"></use></svg><span>ログアウト</span></button></div>
         </div>
       </header>
 
@@ -381,6 +380,6 @@
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   </main>
 
-  <script src="./app.js?v=common-session-worker"></script>
+  <script src="./app.js?v=business-header"></script>
 </body>
 </html>

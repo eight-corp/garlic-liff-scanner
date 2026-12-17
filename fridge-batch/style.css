@@ -10,7 +10,7 @@ header { background: white; border-bottom: 1px solid #d6ded8; }
 }
 .header-row, .section-row, .scan-actions, #manual { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
 .header-row { padding-block: 12px; }
-.header-row a, .section-row > button:last-child { margin-left: auto; }
+.header-row .business-header-actions, .section-row > button:last-child { margin-left: auto; }
 h1, h2 { margin: 0; font-size: 1.1rem; }
 main { padding-block: 12px; }
 a { color: #14634d; }

@@ -432,6 +432,7 @@ async function init() {
       $('retry').hidden = false;
       return;
     }
+    $('businessLogout').hidden = false;
     canWrite = auth.allows(session, appId, 'operator');
     $('worker').textContent = session.workerName || session.workerId;
     await fetchInventory();
