@@ -86,7 +86,7 @@ try {
       assert.deepEqual(await entry.locator('.draft-table th').allTextContents(),['カテゴリ','品名','注文ケース数','バラ（個）','入数（個）','合計数量（個）','']);
       assert.equal(await entry.locator('.form-grid').getByLabel('カテゴリ',{exact:true}).count(),0);
       assert.equal(await entry.locator('[data-pack-total]').innerText(),'—');
-      await entry.getByRole('button',{name:'注文入力を保存',exact:true}).click();
+      await entry.getByRole('button',{name:'注文入力を確定',exact:true}).click();
       await sales.locator('#entry-error').filter({hasText:'取引先名・納品先名・出荷日を入力'}).waitFor();
       assert.equal((await rpc('sales','orders_list')).total,0);
       await entry.getByLabel('備考',{exact:true}).fill('クリア前の入力');
@@ -213,7 +213,7 @@ try {
       await currentProductSearch.fill('黒にんにく');
       assert.equal(await productInput.inputValue(),'');
       await currentProductSearch.press('Escape');
-      await entry.getByRole('button',{name:'注文入力を保存',exact:true}).click();
+      await entry.getByRole('button',{name:'注文入力を確定',exact:true}).click();
       await sales.locator('#entry-error').getByText('商品を選択してください。',{exact:true}).waitFor();
       assert.equal((await rpc('sales','orders_list')).total,0);
       await chooseDraftOption(productInput,s.product.id);
@@ -238,12 +238,12 @@ try {
       assert.equal(await sales.evaluate(()=>document.activeElement?.name),'notes','Live synchronization does not recreate the entry form');
       if(artifacts)await sales.screenshot({path:path.join(artifacts,`orders-entry-${width}.png`),fullPage:true});
       failNextOrderSave=true;
-      await entry.getByRole('button',{name:'事務確認を依頼',exact:true}).click();
+      await entry.getByRole('button',{name:'注文入力を確定',exact:true}).click();
       await sales.locator('#entry-error').filter({hasText:'テスト通信エラー'}).waitFor();
       assert.equal(await entry.getByLabel('注文ケース数',{exact:true}).inputValue(),'10');
       assert.equal((await rpc('sales','orders_list')).total,0);
-      await entry.getByRole('button',{name:'事務確認を依頼',exact:true}).click();
-      await sales.locator('#notice').getByText('事務確認を依頼しました。',{exact:true}).waitFor();
+      await entry.getByRole('button',{name:'注文入力を確定',exact:true}).click();
+      await sales.locator('#notice').getByText('注文入力を確定しました。事務確認待ちです。',{exact:true}).waitFor();
       assert.equal(await order.isVisible(),false);
       assert.equal(await entry.getByLabel('取引先名',{exact:true}).inputValue(),'');
       await sales.getByRole('button',{name:'進捗一覧',exact:true}).click();
@@ -1085,12 +1085,15 @@ try {
       await entry.getByLabel('出荷日',{exact:true}).fill('2099-12-31');
       await entry.getByLabel('着日',{exact:true}).fill('2100-01-02');
       await entry.getByLabel('注文ケース数',{exact:true}).fill('1');
-      await entry.getByRole('button',{name:'注文入力を保存',exact:true}).click();
-      await sales.locator('#notice').getByText('注文入力を保存しました。',{exact:true}).waitFor();
-      assert.equal(await order.isVisible(),false);
-      const savedDraft=(await rpc('sales','orders_list')).rows.find(row=>row.status==='draft');
+      assert.equal(await entry.getByRole('button',{name:'下書き保存',exact:true}).count(),0);
+      const savedDraftId=crypto.randomUUID();
+      await rpc('sales','orders_save',{p_order_id:savedDraftId,p_revision:0,p_submit:false,
+        p_header:{...s.header,delivery_id:extraDeliveryId,requested_ship_date:'2099-12-31',arrival_date:'2100-01-02'},
+        p_items:[{id:crypto.randomUUID(),product_id:s.product.id,quantity:1,loose_quantity:0}]});
+      sales.once('dialog',dialog=>dialog.accept());
+      await entry.getByRole('button',{name:'クリア',exact:true}).click();
       await sales.getByRole('button',{name:'進捗一覧',exact:true}).click();
-      await sales.locator(`tr[data-order="${savedDraft.id}"] [data-action="open-order"]`).first().click();
+      await sales.locator(`tr[data-order="${savedDraftId}"] [data-action="open-order"]`).first().click();
       await order.getByText('2100/01/02',{exact:true}).waitFor();
       await order.getByRole('button',{name:'注文を変更',exact:true}).click();
       assert.equal(await order.getByLabel('着日',{exact:true}).inputValue(),'2100-01-02');
@@ -1099,8 +1102,8 @@ try {
       assert.equal(await order.getByLabel('納品先名',{exact:true}).getAttribute('data-choice-id'),'__saved__');
       await chooseDraftOption(order.getByRole('combobox',{name:'納品先名',exact:true}),s.delivery.id);
       await order.getByLabel('注文ケース数',{exact:true}).fill('2');
-      await order.getByRole('button',{name:'注文入力を保存',exact:true}).click();
-      await order.getByRole('status').filter({hasText:'注文入力を保存しました。'}).waitFor();
+      await order.getByRole('button',{name:'下書き保存',exact:true}).click();
+      await order.getByRole('status').filter({hasText:'下書きを保存しました。'}).waitFor();
       await order.getByText('2100/01/03',{exact:true}).waitFor();
       assert.match(await order.locator('[data-line-quantity="ordered"] .progress-quantity-breakdown').innerText(),/^2 ケース \/ バラ /);
       await order.getByRole('button',{name:'注文を閉じる',exact:true}).click();
@@ -1161,12 +1164,13 @@ try {
       const photoButton=testPhoto.name+'の元画像を表示';
       await officeEntry.getByRole('button',{name:photoButton,exact:true}).waitFor();
       if(artifacts)await office.screenshot({path:path.join(artifacts,`orders-office-entry-${width}.png`),fullPage:true});
-      await officeEntry.getByRole('button',{name:'事務確認を依頼',exact:true}).click();
-      await office.locator('#notice').getByText('事務確認を依頼しました。',{exact:true}).waitFor();
+      await officeEntry.getByRole('button',{name:'注文入力を確定',exact:true}).click();
+      await office.locator('#notice').getByText('注文入力を確定しました。事務確認待ちです。',{exact:true}).waitFor();
       assert.equal(await officeOrder.isVisible(),false,'An approver stays on order entry after submitting');
       assert.equal(await officeEntry.getByLabel('取引先名',{exact:true}).inputValue(),'');
       const officeRecords=(await rpc('office','orders_list')).rows;
       assert.equal(officeRecords[0].created_by,'office');
+      assert.equal(officeRecords[0].status,'pending');
       assert.equal(officeRecords[0].item_count,2);
       assert.deepEqual(officeRecords[0].departments,['dry','black']);
       await office.getByRole('button',{name:'進捗一覧',exact:true}).click();

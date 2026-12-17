@@ -461,7 +461,7 @@ function renderDraft(target='order-body'){
   ${tableRegion('入力中の注文明細')}<table class="draft-table"><thead><tr><th>カテゴリ</th><th>品名</th><th>注文ケース数</th><th>バラ（個）</th><th class="numeric">入数（個）</th><th class="numeric">合計数量（個）</th><th></th></tr></thead><tbody>${d.items.map(item=>draftItemRow(item,d,available,target)).join('')}</tbody></table></div>
   <div class="draft-total"><span>明細数 <strong>${d.items.length}件</strong></span><span>合計数量 <output data-pack-total aria-label="全明細の合計数量">—</output></span></div>
   ${attachmentSection(d.attachments,!d.amending)}
-  <div class="dialog-actions">${inline?button('clear-entry','クリア','reset','secondary left'):button('close-order','取消','close','secondary left')}${d.amending?`<button class="primary" type="submit">${icon('save')}注文の変更を保存</button>`:`<button class="secondary" type="submit" name="intent" value="draft">${icon('save')}注文入力を保存</button><button class="primary" type="submit" name="intent" value="submit">${icon('send')}事務確認を依頼</button>`}</div></form>`;
+  <div class="dialog-actions">${inline?button('clear-entry','クリア','reset','secondary left'):button('close-order','取消','close','secondary left')}${d.amending?`<button class="primary" type="submit">${icon('save')}注文の変更を保存</button>`:`${inline?'':`<button class="secondary" type="submit" name="intent" value="draft">${icon('save')}下書き保存</button>`}<button class="primary" type="submit" name="intent" value="submit">${icon('send')}注文入力を確定</button>`}</div></form>`;
   refreshPackTotals(inline?'entry-form':'draft-form',d);
   bindDraftChoices($(target));
   observeProductPhotos($(target));
@@ -2309,7 +2309,7 @@ document.addEventListener('submit',async event=>{
   if(form.id==='packing-import-form'){await saveProductImport(form,event.submitter?.value==='all');return;}
   if(form.id==='client-import-form'){await saveClientImport();return;}
   if(form.id==='draft-form'||form.id==='entry-form'){
-    const ctx=draftContext(form),submit=event.submitter?.value==='submit';
+    const ctx=draftContext(form),submit=ctx.inline||event.submitter?.value==='submit';
     if(ctx.inline&&state.entrySaving)return;
     const pending=[...form.querySelectorAll('[data-draft-choice]:not(:disabled)')].find(input=>input.value!==input.defaultValue);
     if(pending){
@@ -2337,7 +2337,7 @@ document.addEventListener('submit',async event=>{
         data=await rpc('orders_save',{p_order_id:d.id,p_revision:d.revision,p_header:{...d.header,attachments},p_items:items,p_submit:submit});
       }
       state.progressDrafts.clear();
-      const message=d.amending?'注文の変更を保存しました。':submit?'事務確認を依頼しました。':'注文入力を保存しました。';
+      const message=d.amending?'注文の変更を保存しました。':submit?'注文入力を確定しました。事務確認待ちです。':'下書きを保存しました。';
       if(ctx.inline){
         state.entryDraft=null;state.entryDirty=false;
         if(state.view==='input')renderInput();
