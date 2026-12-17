@@ -14,6 +14,15 @@ async function chooseDraftOption(input,id){
   const menu=await draftOptions(input);
   await menu.locator(`[data-choice-value="${id}"]:not([data-add-choice])`).click();
 }
+async function assertDetailHeader(dialog){
+  const fields=await dialog.locator('#detail-header > div').evaluateAll(rows=>rows.map(row=>{
+    const label=row.querySelector('dt'),value=row.querySelector('dd');
+    const labelRect=label.getBoundingClientRect(),valueRect=value.getBoundingClientRect(),rowRect=row.getBoundingClientRect();
+    return {label:label.textContent.trim(),labelRight:labelRect.right,left:valueRect.left,right:valueRect.right,rowRight:rowRect.right,top:rowRect.top,bottom:rowRect.bottom};
+  }));
+  assert.deepEqual(fields.filter(field=>field.label!=='配送業者').map(field=>field.label),['取引先','納品先','出荷日','納品日','備考']);
+  assert.ok(fields.every((field,index)=>field.left>=field.labelRight&&field.right<=field.rowRight+1&&Math.abs(field.left-fields[0].left)<1&&(!index||field.top>=fields[index-1].bottom)), 'Order detail values align to the right of their labels');
+}
 const browser=await chromium.launch({channel:'chrome',headless:true});
 try {
   for(const width of [1440,820,390,320]){
@@ -307,6 +316,7 @@ try {
       await office.getByRole('button',openClientOrder).press('Enter');
       const officeOrder=office.locator('#order-dialog');
       await officeOrder.getByRole('button',{name:'差戻し',exact:true}).waitFor();
+      await assertDetailHeader(officeOrder);
       assert.equal(await officeOrder.getByText('登録担当者',{exact:true}).count(),1);
       assert.equal(await officeOrder.locator('.order-detail-actions').evaluate(row=>{
         const status=row.querySelector('.badge').getBoundingClientRect();
@@ -341,13 +351,14 @@ try {
       });
       assert.equal(await order.locator('.detail-table').evaluate(table=>table.parentElement.scrollWidth>=table.scrollWidth),true);
       const saveLines=order.getByRole('button',{name:'明細を保存',exact:true});
+      await assertDetailHeader(order);
       assert.equal(await saveLines.isDisabled(),true);
       assert.equal(await order.getByRole('button',{name:'出荷を登録',exact:true}).count(),0);
       await order.getByLabel('出荷日',{exact:true}).fill('2099-12-20');
-      await order.getByLabel('着日',{exact:true}).fill('2099-12-22');
+      await order.getByLabel('納品日',{exact:true}).fill('2099-12-22');
       assert.equal(await saveLines.isEnabled(),true);
       await order.getByLabel('出荷日',{exact:true}).fill(databaseDay);
-      await order.getByLabel('着日',{exact:true}).fill('');
+      await order.getByLabel('納品日',{exact:true}).fill('');
       assert.equal(await saveLines.isDisabled(),true);
       await lineRow.locator('[data-line-quantity="ordered"]').click();
       const lineProgress=sales.getByRole('dialog',{name:'進捗を変更',exact:true});
@@ -413,13 +424,13 @@ try {
       assert.equal(await lineRow.locator('td').last().locator('input[data-progress-note]').count(),1);
       await note.fill('梱包完了');
       await order.getByLabel('出荷日',{exact:true}).fill('2099-12-20');
-      await order.getByLabel('着日',{exact:true}).fill('2099-12-22');
+      await order.getByLabel('納品日',{exact:true}).fill('2099-12-22');
       assert.equal(await lineProgress.isVisible(),false);
       assert.equal(await order.getByRole('button',{name:'乾燥にんにくの進捗を変更',exact:true}).innerText(),'一部出荷準備完了');
       await saveLines.click();
       await order.getByRole('status').filter({hasText:'明細を保存しました。'}).waitFor();
       assert.equal(await order.getByLabel('出荷日',{exact:true}).inputValue(),'2099-12-20');
-      assert.equal(await order.getByLabel('着日',{exact:true}).inputValue(),'2099-12-22');
+      assert.equal(await order.getByLabel('納品日',{exact:true}).inputValue(),'2099-12-22');
       await order.getByText(/出荷日・着日変更.*2099\/12\/20.*2099\/12\/22/).waitFor();
       await office.clock.fastForward(60_001);
       await office.waitForFunction(()=>document.querySelector('#order-dialog .line-progress-button')?.textContent==='一部出荷準備完了',{},{timeout:12000});
@@ -546,10 +557,10 @@ try {
         ['123 個','0 個','0 個','123 個']);
       assert.equal(await lineRow.getByRole('button',{name:/出荷登録/}).count(),0);
       await order.getByLabel('出荷日',{exact:true}).fill(databaseDay);
-      await order.getByLabel('着日',{exact:true}).fill('');
+      await order.getByLabel('納品日',{exact:true}).fill('');
       await saveLines.click();
       await order.getByRole('status').filter({hasText:'明細を保存しました。'}).waitFor();
-      assert.equal(await order.getByLabel('着日',{exact:true}).inputValue(),'');
+      assert.equal(await order.getByLabel('納品日',{exact:true}).inputValue(),'');
       await order.getByRole('button',{name:'注文を閉じる',exact:true}).click();
       await sales.getByRole('button',{name:'注文検索',exact:true}).click();
       await assertSearchList(sales);

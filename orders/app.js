@@ -615,7 +615,13 @@ function renderDetail(){
     <div class="order-detail-registrant"><small>登録担当者</small><strong>${esc(h.creator_name)}</strong></div></div>
   <div class="row order-detail-controls">${canEditOrder()?button('edit-order','注文を変更','edit'):''}${capabilities().canApprove&&h.status==='pending'?button('approve-order','注文を確定','approve','primary')+button('return-order','差戻し','reset'):''}${capabilities().canApprove&&h.status!=='cancelled'&&!shipped?button('cancel-order','注文取消','close','danger'):''}${capabilities().canMaster&&h.status==='cancelled'&&!shipped?button('delete-order','注文を完全削除','trash','danger'):''}</div>
   ${h.return_reason?`<div class="error">差戻し理由：${esc(h.return_reason)}</div>`:''}
-  <dl class="definition-grid" id="detail-header">${definition('取引先名',h.client_name)}${definition('納品先名',h.delivery_name)}${canWork?orderDateField('出荷日','requested_ship_date',h.requested_ship_date,true,true)+orderDateField('着日','arrival_date',h.arrival_date,false,true):definition('出荷日',date(h.requested_ship_date))+definition('着日',date(h.arrival_date))}${h.planned_carrier_name?definition('配送業者',h.planned_carrier_name):''}${definition('備考',h.notes,true)}</dl>
+  <dl class="definition-grid" id="detail-header">
+    ${definition('取引先',h.client_name)}
+    ${definition('納品先',h.delivery_name)}
+    ${canWork?orderDateField('出荷日','requested_ship_date',h.requested_ship_date,true,true)+orderDateField('納品日','arrival_date',h.arrival_date,false,true):definition('出荷日',date(h.requested_ship_date))+definition('納品日',date(h.arrival_date))}
+    ${h.planned_carrier_name?definition('配送業者',h.planned_carrier_name):''}
+    ${definition('備考',h.notes)}
+  </dl>
   <div class="section-heading"><h3>注文明細</h3></div>
   ${tableRegion('注文明細の表')}<table class="detail-table"><thead><tr><th scope="col" class="progress-cell">進捗</th><th scope="col">商品・規格</th><th scope="col">入数</th></tr></thead>
     <tbody>${items.map(item=>renderOrderLine(item,products.get(item.product_id),canWork,h.status==='cancelled')).join('')}</tbody></table></div>

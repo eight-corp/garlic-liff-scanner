@@ -246,14 +246,15 @@ img[data-rotation="270"] { rotate: 270deg; }
 .order-line-photo:hover { border-color: var(--green); }
 @media(max-width:760px) { .order-line-photo { width: 42px; height: 40px; } }
 
+#detail-header { grid-template-columns: minmax(0,1fr); gap: 8px 0; }
+#detail-header > div { display: grid; grid-template-columns: 5rem minmax(0,1fr); align-items: center; gap: 10px; min-width: 0; }
+#detail-header dt { margin: 0; }
 #detail-header dt label { font-size: inherit; }
+#detail-header .order-date-input { width: 100%; min-width: 0; max-width: 16em; }
 #detail-header dd, #detail-header input, .detail-table .detail-product,
 .detail-table .item-quantities, .detail-table .detail-note, .detail-table .detail-note input { font-size: 18px; }
 #action-body :is(#line-progress-form, #shipment-form) label { font-size: 14px; }
 #action-body :is(#line-progress-form, #shipment-form) :is(input, select, textarea) { font-size: 18px; }
-@media (max-width: 380px) {
-  #detail-header .order-date { grid-column: 1 / -1; }
-}
 .detail-table .progress-cell { min-width: 0; white-space: nowrap; }
 .detail-table .detail-note { min-width: 180px; max-width: 320px; }
 .detail-table tr[data-progress-line] { cursor: pointer; }
