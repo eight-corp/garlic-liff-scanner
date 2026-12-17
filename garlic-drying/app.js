@@ -837,13 +837,15 @@ function createEquipmentRow(row) {
   const upButton = document.createElement('button');
   upButton.className = 'button secondary';
   upButton.type = 'button';
-  upButton.textContent = '上';
+  upButton.textContent = '↑';
+  upButton.setAttribute('aria-label', '上へ移動');
   upButton.addEventListener('click', () => moveEquipmentRow(item, -1));
 
   const downButton = document.createElement('button');
   downButton.className = 'button secondary';
   downButton.type = 'button';
-  downButton.textContent = '下';
+  downButton.textContent = '↓';
+  downButton.setAttribute('aria-label', '下へ移動');
   downButton.addEventListener('click', () => moveEquipmentRow(item, 1));
 
   const removeButton = document.createElement('button');
