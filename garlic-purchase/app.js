@@ -700,17 +700,20 @@ const cardRows = [17.28, 211.61, 405.94];
 const cardsPerPage = cardRows.length * cardColumns.length;
 const cardPosition = index => 'left:' + cardColumns[index % cardColumns.length] + 'pt;top:' +
   cardRows[Math.floor(index / cardColumns.length)] + 'pt';
-const cardBodyTop = 28.44;
 const cardBodyBottom = 158.06;
-const cardBodyHeight = cardBodyBottom - cardBodyTop;
 const cardWidth = 180.74;
 const cardHeadingWidth = 56.46;
+const cardQrColumnLeft = 136;
+const cardQrSize = 38.4;
 const cardFooterBaseline = 168.38;
-const cardOutline = '<path d="M0 28.44H180.74V158.06H0Z" stroke-width="1.68"/>' +
-  '<path d="M56.46 29.28V157.22" stroke-width=".84"/>';
+const cardOutline = '<path d="M0 0H180.74V158.06H0Z" stroke-width="1.68"/>' +
+  '<path d="M56.46 .84V157.22" stroke-width=".84"/>';
 
 function cardGrid(rowCount, rowTop) {
-  const horizontal = Array.from({length: rowCount - 1}, (_, i) => 'M.84 ' + rowTop(i + 1) + 'H179.90').join(' ');
+  const horizontal = Array.from({length: rowCount - 1}, (_, i) => {
+    const row = i + 1;
+    return 'M.84 ' + rowTop(row) + 'H' + (row === 2 ? cardQrColumnLeft : 179.90);
+  }).join(' ');
   const vertical = 'M121.88 ' + rowTop(3) + 'V' + rowTop(4);
   return cardOutline + '<path d="' + horizontal + ' ' + vertical + '" stroke-width=".14"/>';
 }
@@ -728,7 +731,7 @@ function cardText(value, x, y, size, {width, anchor = 'middle', bold = false, ce
 }
 
 const priceQrCache = new Map();
-function cardPriceQr(receipt) {
+function cardPriceQr(receipt, y) {
   if (!receipt?.id || !receipt.entry_no || typeof window.qrcode !== 'function') return '';
   const reference = String(receipt.harvest_year - 2019).padStart(2, '0') + receipt.entry_no;
   if (!priceQrCache.has(reference)) {
@@ -756,27 +759,30 @@ function cardPriceQr(receipt) {
         path += 'M' + (start + quiet) + ' ' + (y + quiet) + 'h' + (x - start) + 'v1H' + (start + quiet) + 'z';
       }
     }
-    const scale = 28.4 / extent;
-    priceQrCache.set(reference, '<g class="card-price-qr" transform="translate(151.5 -0.85) scale(' + scale +
-      ')" shape-rendering="crispEdges"><title>仕入価格の確認</title><rect width="' + extent +
-      '" height="' + extent + '" fill="#fff"/><path fill="#000" d="' + path + '"/></g>');
+    priceQrCache.set(reference, {extent, path});
   }
-  return priceQrCache.get(reference);
+  const {extent, path} = priceQrCache.get(reference);
+  const x = (cardQrColumnLeft + cardWidth - cardQrSize) / 2;
+  return '<g class="card-price-qr" transform="translate(' + x.toFixed(2) + ' ' + y.toFixed(2) +
+    ') scale(' + cardQrSize / extent + ')" shape-rendering="crispEdges"><title>仕入価格の確認</title><rect width="' +
+    extent + '" height="' + extent + '" fill="#fff"/><path fill="#000" d="' + path + '"/></g>';
 }
 
 function labelCard(r, index, priceReceipt = r) {
   const position = index == null ? '' : ' style="' + cardPosition(index) + '"';
   const returnValue = receiptReturn(r);
-  const labels = ['仕入先', '仕入日', '規格', '糖度', ...(showPrice ? ['仕入価格'] : []), ...(returnValue ? ['返却'] : [])];
-  const rowHeight = cardBodyHeight / labels.length;
-  const standardRowHeight = cardBodyHeight / 5;
+  const labels = ['仕入日', '仕入先', '規格', '糖度', ...(showPrice ? ['仕入価格'] : []), ...(returnValue ? ['返却'] : [])];
+  const rowHeight = cardBodyBottom / labels.length;
+  const standardRowHeight = 26;
   const rowScale = Math.min(1, rowHeight / standardRowHeight);
   const rowPadding = (rowHeight - standardRowHeight * rowScale) / 2;
-  const rowTop = row => cardBodyTop + row * rowHeight;
+  const rowTop = row => row * rowHeight;
   const rowY = (row, offset) => (rowTop(row) + rowPadding + offset * rowScale).toFixed(2);
   const rowText = (row, value, x, offset, size, options) =>
     cardText(value, x, rowY(row, offset), Number((size * rowScale).toFixed(2)), options);
   const headings = labels.map((label, row) => rowText(row, label, 28.68, 17.4, 12, {width: 50})).join('');
+  const besideQrCenter = (cardHeadingWidth + cardQrColumnLeft) / 2;
+  const besideQrWidth = cardQrColumnLeft - cardHeadingWidth - 8;
   const selected = receiptMarks(r);
   const centers = [129.74, 148.87, 169.16];
   const radii = [8.5, 10.43, 9.85];
@@ -788,12 +794,12 @@ function labelCard(r, index, priceReceipt = r) {
   return '<article class="card-label"' + position + '>' +
     '<svg viewBox="-1 -1 183 179" role="img" aria-label="コンテナラベル">' +
     '<g stroke="#000" fill="none">' + cardGrid(labels.length, row => rowTop(row).toFixed(2)) + '</g>' +
-    cardPriceQr(priceReceipt) +
+    cardPriceQr(priceReceipt, rowTop(2) - cardQrSize / 2) +
     headings +
-    cardText(managementNo(r), (cardHeadingWidth + cardWidth) / 2, cardBodyTop + rowHeight / 2, 20.64 * rowScale,
-      {width: cardWidth - cardHeadingWidth - 8, bold: true, centered: true}) +
-    rowText(1, r.receipt_date ? dateLabel(r.receipt_date) : '', 118.86, 18.06, 15.48, {width: 120}) +
-    rowText(2, r.grade, 119.04, 19.64, 20.64, {width: 118.08}) +
+    rowText(0, r.receipt_date ? dateLabel(r.receipt_date) : '', 118.86, 18.06, 15.48, {width: 120}) +
+    cardText(managementNo(r), besideQrCenter, rowTop(1) + rowHeight / 2, 20.64 * rowScale,
+      {width: besideQrWidth, bold: true, centered: true}) +
+    rowText(2, r.grade, besideQrCenter, 19.64, 20.64, {width: besideQrWidth}) +
     rowText(3, r.brix == null ? '' : number(r.brix), 89.52, 19.98, 20.64, {width: 61}) +
     '<text class="card-mark-text" x="125.42" y="' + rowY(3, 16.14) + '" font-size="' +
     (8.64 * rowScale).toFixed(2) + '" letter-spacing=".12">白・黒・むき</text>' + circles +
