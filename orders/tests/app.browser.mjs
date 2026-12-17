@@ -15,7 +15,7 @@ async function chooseDraftOption(input,id){
   await menu.locator(`[data-choice-value="${id}"]:not([data-add-choice])`).click();
 }
 async function assertDetailHeader(dialog){
-  const fields=await dialog.locator('#detail-header > div').evaluateAll(rows=>rows.map(row=>{
+  const fields=await dialog.page().evaluate(()=>Array.from(document.querySelectorAll('#order-dialog #detail-header > div'),row=>{
     const label=row.querySelector('dt'),value=row.querySelector('dd');
     const labelRect=label.getBoundingClientRect(),valueRect=value.getBoundingClientRect(),rowRect=row.getBoundingClientRect();
     return {label:label.textContent.trim(),fontSize:getComputedStyle(value).fontSize,labelRight:labelRect.right,left:valueRect.left,right:valueRect.right,rowRight:rowRect.right,top:rowRect.top,bottom:rowRect.bottom};
