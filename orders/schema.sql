@@ -1774,7 +1774,8 @@ begin
   if p_kind='clients' then
     v_result:=orders_private.save_master(p_worker_id,'clients',p_id,0,jsonb_build_object(
       'name',p_data->>'name','default_delivery_alias',p_data->>'alias','store_name',p_data->>'store_name','contact_name',p_data->>'contact_name',
-      'phone',v_phone,'address',v_address,'postal_code',p_data->>'postal_code','default_carrier_id',p_data->>'default_carrier_id'));
+      'phone',v_phone,'address',v_address,'postal_code',p_data->>'postal_code','default_carrier_id',p_data->>'default_carrier_id',
+      'deliveries',coalesce(p_data->'deliveries','[]'::jsonb)));
   else
     v_client_id:=nullif(p_data->>'client_id','')::uuid;
     select * into v_client from public.orders_clients where id=v_client_id and active for update;

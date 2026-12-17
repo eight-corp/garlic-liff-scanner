@@ -34,6 +34,19 @@ test('order entry creates clients and destinations and links existing catalog pr
     await assert.rejects(add('clients',{...clientData,name:'更新不可'},clientId),/使用/);
     await assert.rejects(add('clients',clientData,clientId,'other'),/使用/);
 
+    const multiId=crypto.randomUUID(),additionalId=crypto.randomUUID();
+    const multiData={name:'複数納品先の取引先',alias:'本店便',deliveries:[
+      {id:additionalId,name:'支店',alias:'支店便'},
+      {id:crypto.randomUUID(),name:'倉庫'}
+    ]};
+    await assert.rejects(add('clients',{...multiData,deliveries:[...multiData.deliveries,{id:s.delivery.id,name:'他社の納品先'}]},multiId),/別の取引先/);
+    assert.ok(!(await rpc('sales','orders_bootstrap')).clients.some(c=>c.id===multiId));
+    const multi=await add('clients',multiData,multiId);
+    assert.deepEqual(multi.clients.find(c=>c.id===multiId).deliveries.map(d=>[d.name,d.alias]),[
+      ['複数納品先の取引先','本店便'],['支店','支店便'],['倉庫','']
+    ]);
+    assert.equal((await add('clients',multiData,multiId)).version,multi.version);
+
     const productData={name:'既存商品',department:'dry',specification:'5kg',pack_size:'24'};
     const productBoot=await rpc('admin','orders_save_master',{p_kind:'products',p_id:productId,p_revision:0,p_data:productData});
     const product=productBoot.products.find(p=>p.id===productId);

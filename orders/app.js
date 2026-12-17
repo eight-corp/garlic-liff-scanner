@@ -1084,10 +1084,11 @@ async function useEntryProduct(){
 }
 function entryMasterDialog(){
   const {kind,input}=entryPicker,label=entryMasterLabels[kind];
-  const query=input&&input.value!==input.defaultValue?input.value:'';
-  const fields=field(kind==='clients'?'取引先名':'納品先名','name',query.trim(),'text','required maxlength="160"')
-    +aliasField(kind==='clients'?'1件目の納品先の通称':'納品先の通称','alias','');
+  const name=(input&&input.value!==input.defaultValue?input.value:'').trim();
+  const fields=field(kind==='clients'?'取引先名':'納品先名','name',name,'text','required maxlength="160"')
+    +(kind==='clients'?clientDeliveryEditor({name},true):aliasField('納品先の通称','alias',''));
   actionDialog(label+'を新規追加',`<form id="entry-master-form" data-kind="${kind}" data-id="${crypto.randomUUID()}"><div class="form-grid">${fields}</div><div class="dialog-actions">${button('close-action','検索に戻る','left','secondary left')}<button class="primary" type="submit">${icon('save')}追加して選択</button></div></form>`);
+  if(kind==='clients')updateDeliverySummary();
   $('entry-master-form').elements.name.focus();
 }
 const productPhotoSlots=product=>[product.has_photo?1:0,product.has_photo_2?2:0].filter(Boolean);
@@ -1731,6 +1732,18 @@ function clientDeliveryFields(record){
   return `<td><output aria-label="取引先の納品先名">${esc(record.name)}</output></td>
     <td><input type="text" name="default_delivery_alias" value="${esc(initial?.alias)}" aria-label="1件目の納品先の通称" maxlength="80"></td><td>—</td>`;
 }
+function clientDeliveryEditor(record,expanded=false){
+  return `<details class="delivery-editor full"${expanded?' open':''}><summary>納品先 <span id="delivery-summary"></span></summary>
+    <div class="row delivery-editor-actions">${button('add-delivery','納品先を追加','plus')}</div>
+    ${tableRegion('納品先名の表','client-delivery-table')}<table><thead><tr><th scope="col">納品先名</th><th scope="col">通称</th><th scope="col">操作</th></tr></thead>
+    <tbody id="delivery-rows"><tr id="client-delivery">${clientDeliveryFields(record)}</tr>${(record.deliveries||[]).filter(d=>!d.is_client&&d.id!==record.id&&d.active).map(deliveryRow).join('')}</tbody></table></div></details>`;
+}
+function readDeliveryRows(form){
+  return [...form.querySelectorAll('[data-delivery]')].map(row=>({
+    id:row.dataset.delivery,name:row.querySelector('[name="destination_name"]').value,
+    alias:row.querySelector('[name="destination_alias"]').value,active:true,
+  }));
+}
 function updateDeliverySummary(){
   const first=$('client-delivery').querySelector('output').textContent.trim();
   $('delivery-summary').textContent=clientListSummary(first||'未入力',$('delivery-rows').rows.length-1);
@@ -1778,10 +1791,7 @@ function masterDialog(id,kind=state.master){
       const selected=new Set(record.product_ids||[]);
       const products=state.boot.products.filter(p=>selected.has(p.id)&&!p.archived_at).sort(compareProductNames);
       fields+=`<label class="full">備考<textarea name="notes" aria-label="備考" maxlength="2000">${esc(record.notes??'')}</textarea></label>
-        <details class="delivery-editor full"><summary>納品先 <span id="delivery-summary"></span></summary>
-        <div class="row delivery-editor-actions">${button('add-delivery','納品先を追加','plus')}</div>
-        ${tableRegion('納品先名の表','client-delivery-table')}<table><thead><tr><th scope="col">納品先名</th><th scope="col">通称</th><th scope="col">操作</th></tr></thead>
-        <tbody id="delivery-rows"><tr id="client-delivery">${clientDeliveryFields(record)}</tr>${(record.deliveries||[]).filter(d=>!d.is_client&&d.id!==record.id&&d.active).map(deliveryRow).join('')}</tbody></table></div></details>
+        ${clientDeliveryEditor(record,!id)}
         <fieldset class="product-choices full"><legend>取扱商品</legend>
         ${button('toggle-client-product-picker','商品を追加','plus','secondary','aria-expanded="false" aria-controls="client-product-picker"')}
         <div id="client-product-picker" hidden><label>追加する商品を検索<input type="search" id="client-product-query" placeholder="商品名・JANコード・入数"></label>
@@ -2209,7 +2219,7 @@ document.addEventListener('input',event=>{
   }
   if(masterForm?.dataset.kind==='products'&&event.target.name==='measure_unit_id')event.target.dataset.manual='1';
   if(masterForm?.dataset.kind==='products'&&event.target.name==='code')updateJanWarning(masterForm);
-  if(masterForm?.id==='master-form'&&masterForm.dataset.kind==='clients'&&event.target.name==='name'){
+  if(event.target.name==='name'&&event.target.closest('#master-form[data-kind="clients"],#entry-master-form[data-kind="clients"]')){
     $('client-delivery').querySelector('output').textContent=event.target.value;
     updateDeliverySummary();
   }
@@ -2289,6 +2299,13 @@ document.addEventListener('submit',async event=>{
   if(form.id==='entry-master-form'){
     const picker=entryPicker,{kind,ctx}=picker,data=Object.fromEntries(new FormData(form));
     if(kind==='deliveries')data.client_id=ctx.draft.header.client_id;
+    if(kind==='clients'){
+      data.alias=data.default_delivery_alias;
+      data.deliveries=readDeliveryRows(form);
+      delete data.default_delivery_alias;
+      delete data.destination_name;
+      delete data.destination_alias;
+    }
     await busy($('action-dialog'),async()=>{
       state.boot=await rpc('orders_create_entry_master',{p_kind:kind,p_id:form.dataset.id,p_data:data});state.version=state.boot.version;
       const warnings=state.boot.warnings||[];
@@ -2447,10 +2464,7 @@ document.addEventListener('submit',async event=>{
       data.product_active=Object.fromEntries(linkedProducts.map(row=>[row.dataset.clientProduct,row.querySelector('[name="linked_product_active"]').value==='true']));
       delete data.linked_product_active;
       for(const key of ['delivery_slip','carrier_id','shipping_instructions','handling_notes'])delete data[key];
-      data.deliveries=[...form.querySelectorAll('[data-delivery]')].map(row=>({
-        id:row.dataset.delivery,name:row.querySelector('[name="destination_name"]').value,
-        alias:row.querySelector('[name="destination_alias"]').value,active:true,
-      }));
+      data.deliveries=readDeliveryRows(form);
       delete data.destination_name;
       delete data.destination_alias;
     }
