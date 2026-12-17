@@ -33,14 +33,18 @@ test('validates and normalizes tracking numbers before shipping and exposes both
     order=await rpc('sales','orders_save_progress',{p_order_id:s.orderId,p_revision:order.header.revision,
       p_changes:[{item_id:s.itemId,status:'working',prepared_cases:6,prepared_loose:0}]});
     const shipmentId=crypto.randomUUID();
-    const ship=tracking_no=>rpc('sales','orders_ship',{p_order_id:s.orderId,p_revision:order.header.revision,
-      p_shipment_id:shipmentId,p_data:{shipped_on:'2026-10-25',carrier_id:carrier.id,tracking_no,items:[{item_id:s.itemId,quantity:2}]}});
+    const ship=tracking=>rpc('sales','orders_ship',{p_order_id:s.orderId,p_revision:order.header.revision,
+      p_shipment_id:shipmentId,p_data:{shipped_on:'2026-10-25',carrier_id:carrier.id,
+        ...(Array.isArray(tracking)?{tracking_numbers:tracking}:{tracking_no:tracking}),items:[{item_id:s.itemId,quantity:2}]}});
     await assert.rejects(ship(domestic.slice(0,-1)+'9'),/チェックデジット/);
+    await assert.rejects(ship([domestic,domestic.slice(0,-1)+'9']),/チェックデジット/);
+    await assert.rejects(ship([domestic,12345678901]),/伝票番号/);
     assert.equal((await rpc('sales','orders_detail',{p_order_id:s.orderId})).shipments.length,0);
     const input=domestic.replace(/[0-9]/g,digit=>String.fromCharCode(digit.charCodeAt(0)+0xfee0)).replace(/(.{4})(.{4})/u,'$1－$2　');
-    const shipped=await ship(input);
-    assert.equal(shipped.shipments[0].tracking_no,domestic);
-    assert.deepEqual((await ship(input)).shipments,shipped.shipments);
+    const second=mod7('12345678901'),tracking=[input,'',second];
+    const shipped=await ship(tracking);
+    assert.equal(shipped.shipments[0].tracking_no,domestic+'\n'+second);
+    assert.deepEqual((await ship(tracking)).shipments,shipped.shipments);
 
     const list=filters=>rpc('viewer','orders_list',{p_filters:{detail_rows:true,progress_only:true,...filters}});
     for(const value of ['partial','partly_ready']){

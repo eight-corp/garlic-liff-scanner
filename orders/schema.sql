@@ -1243,6 +1243,7 @@ revoke all on function orders_private.checked_tracking_number(text,text) from pu
 create or replace function public.orders_ship(p_worker_id text,p_order_id uuid,p_revision integer,p_shipment_id uuid,p_data jsonb)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
 declare r public.orders_orders; c public.orders_carriers; s public.orders_shipments; x jsonb; i record; n integer:=0; q numeric; v_loose numeric;
+  v_tracking text;
 begin
   perform orders_private.require_user(p_worker_id,'operator');
   select * into s from public.orders_shipments where id=p_shipment_id;
@@ -1259,8 +1260,23 @@ begin
     select * into c from public.orders_carriers where id=(p_data->>'carrier_id')::uuid and active;
     if not found then raise exception '配送業者が利用できません。'; end if;
   end if;
+  if p_data?'tracking_numbers' then
+    if jsonb_typeof(p_data->'tracking_numbers') is distinct from 'array' then
+      raise exception '伝票番号の形式を確認してください。';
+    end if;
+    if exists(select from jsonb_array_elements(p_data->'tracking_numbers') as number(value)
+      where jsonb_typeof(value)<>'string' or length(value #>> '{}')>120
+        or position(chr(10) in (value #>> '{}'))>0 or position(chr(13) in (value #>> '{}'))>0) then
+      raise exception '伝票番号は1件ずつ120文字以内で入力してください。';
+    end if;
+    select coalesce(string_agg(nullif(orders_private.checked_tracking_number(c.name,btrim(value)),''),chr(10) order by position),'')
+      into v_tracking
+      from jsonb_array_elements_text(p_data->'tracking_numbers') with ordinality as number(value,position);
+  else
+    v_tracking:=orders_private.checked_tracking_number(c.name,p_data->>'tracking_no');
+  end if;
   insert into public.orders_shipments(id,order_id,shipped_on,carrier_id,carrier_name,tracking_no,notes,created_by,request_payload)
-    values(p_shipment_id,p_order_id,(p_data->>'shipped_on')::date,c.id,coalesce(c.name,''),orders_private.checked_tracking_number(c.name,p_data->>'tracking_no'),left(coalesce(p_data->>'notes',''),2000),p_worker_id,p_data);
+    values(p_shipment_id,p_order_id,(p_data->>'shipped_on')::date,c.id,coalesce(c.name,''),v_tracking,left(coalesce(p_data->>'notes',''),2000),p_worker_id,p_data);
   for x in select value from jsonb_array_elements(p_data->'items') loop
     q:=coalesce((x->>'quantity')::numeric,0);
     v_loose:=coalesce((x->>'loose_quantity')::numeric,0);

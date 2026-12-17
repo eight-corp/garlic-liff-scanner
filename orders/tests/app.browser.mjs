@@ -321,22 +321,39 @@ try {
       const closeProgress=lineProgress.getByRole('button',{name:'閉じる',exact:true});
       const preparationSaved=lineProgress.getByRole('status').filter({hasText:'準備済み数量を反映しました。'});
       const shipmentEditor=lineProgress.getByRole('region',{name:'出荷登録',exact:true});
-      const ship=shipmentEditor.locator('#shipment-form');
+      const ship=lineProgress.locator('#shipment-form');
       const shipSubmit=ship.getByRole('button',{name:'出荷を登録',exact:true});
       const shipQuantity=ship.getByLabel('出荷ケース数',{exact:true});
       const shipLoose=ship.getByLabel('出荷バラ個数',{exact:true});
       const shipTotal=ship.locator('[data-ship-total]');
-      assert.equal(await shipSubmit.isDisabled(),true);
+      assert.equal(await ship.isVisible(),false);
+      await lineProgress.getByLabel('進捗',{exact:true}).selectOption('working');
+      assert.equal(await lineProgress.getByLabel('準備済みケース数',{exact:true}).inputValue(),'');
+      assert.equal(await lineProgress.getByLabel('準備済みバラ個数',{exact:true}).inputValue(),'');
+      assert.equal(await ship.isVisible(),false);
+      await lineProgress.getByLabel('準備済みバラ個数',{exact:true}).fill('1');
+      await ship.waitFor();
+      await shipQuantity.fill('2');
+      await shipLoose.fill('1');
+      await lineProgress.getByLabel('進捗',{exact:true}).selectOption('unstarted');
+      assert.equal(await ship.isVisible(),false);
+      assert.deepEqual(await lineProgress.locator('#line-progress-form').evaluate(form=>[
+        form.elements.prepared_cases.value,form.elements.prepared_loose.value
+      ]),['','']);
+      assert.deepEqual(await ship.evaluate(form=>[form.elements.quantity.value,form.elements.loose_quantity.value]),['','']);
       await lineProgress.getByLabel('進捗',{exact:true}).selectOption('ready');
       assert.equal(await shipSubmit.isDisabled(),true);
       assert.equal(await shipQuantity.inputValue(),'');
       assert.equal(await shipLoose.inputValue(),'');
+      assert.equal(await ship.getByLabel('出荷日',{exact:true}).inputValue(),'');
+      assert.equal(await ship.getByLabel('配送業者',{exact:true}).inputValue(),'');
       assert.equal(await lineProgress.getByLabel('準備済みケース数',{exact:true}).inputValue(),'10');
       assert.equal(await lineProgress.getByLabel('準備済みバラ個数',{exact:true}).inputValue(),'3');
       assert.equal(await lineProgress.locator('#line-progress-form').evaluate(form=>{
         const status=form.elements.status.getBoundingClientRect(),cases=form.elements.prepared_cases.getBoundingClientRect();
         return Math.abs(status.bottom-cases.bottom)<2&&status.right<cases.left;
       }),true);
+      sales.once('dialog',dialog=>dialog.accept());
       await closeProgress.click();
       assert.equal(await saveLines.isDisabled(),true);
       await lineRow.locator('[data-line-quantity="ordered"]').click();
@@ -396,6 +413,7 @@ try {
       assert.equal(await shipQuantity.inputValue(),'');
       assert.equal(await shipTotal.innerText(),'—');
       assert.equal(await shipLoose.inputValue(),'');
+      await ship.getByLabel('出荷日',{exact:true}).fill(databaseDay);
       await shipQuantity.fill('8');
       await shipLoose.fill('3');
       sales.once('dialog',dialog=>dialog.dismiss());
@@ -418,11 +436,15 @@ try {
       await shipLoose.fill('1');
       assert.equal(await shipTotal.innerText(),'49 個');
       if(artifacts)await sales.screenshot({path:path.join(artifacts,`orders-shipment-total-${width}.png`)});
-      assert.equal(await ship.getByLabel('配送業者',{exact:true}).inputValue(),newCarrier.id);
+      assert.equal(await ship.getByLabel('配送業者',{exact:true}).inputValue(),'');
       await ship.getByLabel('配送業者',{exact:true}).selectOption(s.carrier.id);
       await ship.getByLabel('伝票番号',{exact:true}).fill('TEST-001');
+      await ship.getByRole('button',{name:'伝票番号を追加',exact:true}).click();
+      await ship.getByLabel('伝票番号 2',{exact:true}).fill('TEST-002');
       await ship.getByRole('button',{name:'出荷を登録',exact:true}).click();
       await order.getByRole('status').filter({hasText:'出荷を登録しました。'}).waitFor();
+      assert.equal(await order.locator('[data-shipped-parcels]').innerText(),'出荷済み口数 2個口');
+      await order.getByText(/TEST-001、TEST-002/).waitFor();
       const progressRow=sales.locator('#order-list-rows tr').first();
       await progressRow.locator('.progress-quantity-total').filter({hasText:/^25 個$/}).waitFor({state:'attached'});
       assert.deepEqual(await progressRow.locator('.progress-quantity-total').allTextContents(),['123 個','25 個']);
@@ -450,17 +472,23 @@ try {
       await lineProgress.getByLabel('準備済みケース数',{exact:true}).fill('0');
       await lineProgress.getByLabel('準備済みバラ個数',{exact:true}).fill('0');
       assert.equal(await lineProgress.getByLabel('進捗',{exact:true}).inputValue(),'working');
+      assert.equal(await ship.isVisible(),false);
+      await lineProgress.getByLabel('進捗',{exact:true}).selectOption('unstarted');
       await reflect.click();
       await preparationSaved.waitFor();
       assert.deepEqual(await lineRow.locator('[data-line-quantity] strong').allTextContents(),
         ['123 個','74 個','0 個','49 個']);
+      assert.equal(await ship.isVisible(),false);
+      await lineProgress.getByLabel('進捗',{exact:true}).selectOption('working');
+      assert.equal(await lineProgress.getByLabel('準備済みケース数',{exact:true}).inputValue(),'');
+      assert.equal(await lineProgress.getByLabel('準備済みバラ個数',{exact:true}).inputValue(),'');
+      await lineProgress.getByLabel('進捗',{exact:true}).selectOption('ready');
       assert.equal(await shipSubmit.isDisabled(),true);
       assert.equal(await shipQuantity.inputValue(),'');
       assert.equal(await shipLoose.inputValue(),'');
       await shipQuantity.fill('6');
       await shipLoose.fill('2');
-      await lineProgress.getByLabel('進捗',{exact:true}).selectOption('ready');
-      assert.equal(await shipSubmit.isDisabled(),true);
+      await ship.getByLabel('出荷日',{exact:true}).fill(databaseDay);
       await reflect.click();
       await preparationSaved.waitFor();
       assert.equal(await shipQuantity.inputValue(),'6');
@@ -1378,6 +1406,7 @@ try {
         await sales.getByRole('button',{name:testClient+'の注文を開く',exact:true}).first().click();
         await order.getByRole('button',{name:testProduct+'の進捗を変更',exact:true}).click();
         await shipQuantity.fill('1');
+        await ship.getByLabel('出荷日',{exact:true}).fill(databaseDay);
         await shipSubmit.click();
         await order.getByRole('status').filter({hasText:'出荷を登録しました。'}).waitFor();
         const shipped=await rpc('sales','orders_detail',{p_order_id:detail.header.id});
@@ -1516,11 +1545,11 @@ try {
       }
       await sales.getByRole('button',{name:'注文入力',exact:true}).click();
       await chooseDraftOption(clientInput,emptyClient.id);
-      assert.equal(await productInput.isDisabled(),true);
+      assert.equal(await productInput.inputValue(),'');
       const addProduct=entry.getByRole('button',{name:'商品を追加',exact:true});
       await addProduct.click();
       await picker.getByRole('button',{name:'戻る',exact:true}).click();
-      assert.equal(await productInput.isDisabled(),true);
+      assert.equal(await productInput.inputValue(),'');
       await addProduct.click();
       await picker.getByLabel('カテゴリ',{exact:true}).selectOption('dry');
       await picker.getByLabel('商品名',{exact:true}).fill('注文入力の追加商品');
