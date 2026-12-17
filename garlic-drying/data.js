@@ -61,28 +61,25 @@ function dryingMonths({today, movements}) {
 
 function dryingInventory(records, selectedMonth) {
   const first = selectedMonth + '-01';
-  const last = new Date(Date.UTC(Number(selectedMonth.slice(0, 4)), Number(selectedMonth.slice(5)), 0)).getUTCDate();
-  const days = first <= records.today
-    ? Math.min(last, records.today.slice(0, 7) === selectedMonth ? Number(records.today.slice(8)) : last)
-    : 0;
   const typeTables = dryingTypes.map(type => {
     const equipment = records.equipment.filter(row => row.active && row.kind === type);
     const balances = new Map(equipment.map(row => [row.id, 0]));
     const changes = new Map();
     for (const row of records.movements) {
-      if (row.recorded_on.slice(0, 7) > selectedMonth || !balances.has(row.equipment_id)) continue;
+      if (!balances.has(row.equipment_id) || row.recorded_on > records.today || row.recorded_on.slice(0, 7) > selectedMonth) continue;
       const delta = row.inbound - row.outbound;
       if (row.recorded_on < first) balances.set(row.equipment_id, balances.get(row.equipment_id) + delta);
       else {
-        const daily = changes.get(row.recorded_on) || [];
-        daily.push([row.equipment_id, delta]);
+        const daily = changes.get(row.recorded_on) || new Map();
+        daily.set(row.equipment_id, (daily.get(row.equipment_id) ?? 0) + delta);
         changes.set(row.recorded_on, daily);
       }
     }
     const rows = [];
-    for (let day = 1; day <= days; day++) {
-      const date = selectedMonth + '-' + String(day).padStart(2, '0');
-      for (const [id, delta] of changes.get(date) || []) balances.set(id, balances.get(id) + delta);
+    for (const date of [...changes.keys()].sort()) {
+      const daily = changes.get(date);
+      if ([...daily.values()].every(delta => delta === 0)) continue;
+      for (const [id, delta] of daily) balances.set(id, balances.get(id) + delta);
       const stocks = equipment.map(row => balances.get(row.id));
       rows.push({date, dateLabel: dateLabel(date), stocks, total: stocks.reduce((sum, stock) => sum + stock, 0)});
     }

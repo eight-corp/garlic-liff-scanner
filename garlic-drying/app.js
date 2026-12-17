@@ -1050,7 +1050,7 @@ function renderInventoryTable(tableData) {
   }
 
   if (!typeTables.some(typeTable => (typeTable.rows || []).length > 0)) {
-    elements.inventoryTable.appendChild(createEmpty('表示する在庫がありません'));
+    elements.inventoryTable.appendChild(createEmpty('この月は在庫数の変動がありません'));
     return;
   }
 
@@ -1074,7 +1074,7 @@ function createInventoryTypeTable(typeTable) {
   }
 
   if (!typeTable.rows || typeTable.rows.length === 0) {
-    section.appendChild(createEmpty('表示する在庫がありません'));
+    section.appendChild(createEmpty('この月は在庫数の変動がありません'));
     return section;
   }
 
