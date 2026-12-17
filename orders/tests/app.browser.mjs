@@ -67,8 +67,16 @@ try {
       assert.equal(await entry.getByRole('button',{name:'商品を追加',exact:true}).isDisabled(),true);
       assert.equal(await entry.getByLabel('注文ケース数',{exact:true}).evaluate(el=>getComputedStyle(el).fontSize),'17px');
       assert.equal(await entry.getByLabel('出荷日',{exact:true}).inputValue(),databaseDay);
-      assert.equal(await entry.getByLabel('着日',{exact:true}).inputValue(),'');
-      for(const label of ['出荷日','着日']){
+      assert.equal(await entry.getByLabel('納品日',{exact:true}).inputValue(),'');
+      const headerFields=await entry.locator('.draft-header-fields > *').evaluateAll(fields=>fields.map(field=>{
+        const control=field.querySelector('input,textarea,output');
+        const row=field.getBoundingClientRect(),input=control.getBoundingClientRect();
+        const label=field.querySelector('label')?.textContent??field.firstChild.textContent.trim();
+        return {label,left:input.left,right:input.right,top:row.top,bottom:row.bottom,rowLeft:row.left,rowRight:row.right};
+      }));
+      assert.deepEqual(headerFields.map(field=>field.label),['取引先','納品先','出荷日','納品日','備考']);
+      assert.ok(headerFields.every((field,index)=>field.left>field.rowLeft+30&&field.right<=field.rowRight+1&&Math.abs(field.left-headerFields[0].left)<1&&(!index||field.top>=headerFields[index-1].bottom)), 'Header fields align in separate rows');
+      for(const label of ['出荷日','納品日']){
         const date=entry.getByLabel(label,{exact:true});
         await date.evaluate(input=>{input.dataset.opens='0';input.showPicker=()=>input.dataset.opens=String(Number(input.dataset.opens)+1);});
         await date.click({position:{x:8,y:12}});
@@ -97,8 +105,8 @@ try {
       await entry.getByRole('button',{name:'クリア',exact:true}).click();
       assert.equal(await entry.getByLabel('備考',{exact:true}).inputValue(),'');
       const picker=sales.locator('#action-dialog');
-      const clientInput=entry.getByRole('combobox',{name:'取引先名',exact:true});
-      const deliveryInput=entry.getByRole('combobox',{name:'納品先名',exact:true});
+      const clientInput=entry.getByRole('combobox',{name:'取引先',exact:true});
+      const deliveryInput=entry.getByRole('combobox',{name:'納品先',exact:true});
       const productInput=entry.getByRole('combobox',{name:'品名',exact:true}).first();
       const clientOptions=await draftOptions(clientInput),deliveryOptions=await draftOptions(deliveryInput);
       const productOptions=await draftOptions(productInput);
@@ -208,7 +216,7 @@ try {
       sales.once('dialog',dialog=>dialog.accept());
       await entry.getByRole('button',{name:'クリア',exact:true}).click();
       await chooseDraftOption(clientInput,emptyClient.id);
-      assert.equal(await entry.getByLabel('納品先名',{exact:true}).isDisabled(),false);
+      assert.equal(await entry.getByLabel('納品先',{exact:true}).isDisabled(),false);
       assert.equal(await deliveryInput.getAttribute('data-choice-id'),emptyClient.id);
       await chooseDraftOption(clientInput,s.client.id);
       assert.equal(await deliveryInput.getAttribute('data-choice-id'),s.client.id);
@@ -253,7 +261,7 @@ try {
       await entry.getByRole('button',{name:'注文入力を確定',exact:true}).click();
       await sales.locator('#notice').getByText('注文入力を確定しました。事務確認待ちです。',{exact:true}).waitFor();
       assert.equal(await order.isVisible(),false);
-      assert.equal(await entry.getByLabel('取引先名',{exact:true}).inputValue(),'');
+      assert.equal(await entry.getByLabel('取引先',{exact:true}).inputValue(),'');
       await sales.getByRole('button',{name:'進捗一覧',exact:true}).click();
       await sales.getByRole('button',openClientOrder).click();
       await order.waitFor({state:'visible'});
@@ -267,7 +275,7 @@ try {
       assert.equal(await order.locator('img').count(),0,'Customer text is never interpreted as markup');
       await order.getByRole('button',{name:'注文を閉じる',exact:true}).click();
       await sales.getByRole('button',{name:'注文入力',exact:true}).click();
-      assert.equal(await entry.getByLabel('取引先名',{exact:true}).inputValue(),'');
+      assert.equal(await entry.getByLabel('取引先',{exact:true}).inputValue(),'');
       await sales.getByRole('button',{name:'注文検索',exact:true}).click();
       const office=await pageFor('office');
       assert.deepEqual(await office.locator('.main-nav button').allTextContents(),['注文入力','進捗一覧','注文検索','商品一覧','取引先一覧','配送業者一覧']);
@@ -1091,7 +1099,7 @@ try {
       await chooseDraftOption(deliveryInput,extraDeliveryId);
       await chooseDraftOption(productInput,s.product.id);
       await entry.getByLabel('出荷日',{exact:true}).fill('2099-12-31');
-      await entry.getByLabel('着日',{exact:true}).fill('2100-01-02');
+      await entry.getByLabel('納品日',{exact:true}).fill('2100-01-02');
       await entry.getByLabel('注文ケース数',{exact:true}).fill('1');
       assert.equal(await entry.getByRole('button',{name:'下書き保存',exact:true}).count(),0);
       const savedDraftId=crypto.randomUUID();
@@ -1104,11 +1112,11 @@ try {
       await sales.locator(`tr[data-order="${savedDraftId}"] [data-action="open-order"]`).first().click();
       await order.getByText('2100/01/02',{exact:true}).waitFor();
       await order.getByRole('button',{name:'注文を変更',exact:true}).click();
-      assert.equal(await order.getByLabel('着日',{exact:true}).inputValue(),'2100-01-02');
-      await order.getByLabel('着日',{exact:true}).fill('2100-01-03');
+      assert.equal(await order.getByLabel('納品日',{exact:true}).inputValue(),'2100-01-02');
+      await order.getByLabel('納品日',{exact:true}).fill('2100-01-03');
       assert.equal(await order.locator('[data-item-category]').innerText(),'乾燥にんにく');
-      assert.equal(await order.getByLabel('納品先名',{exact:true}).getAttribute('data-choice-id'),'__saved__');
-      await chooseDraftOption(order.getByRole('combobox',{name:'納品先名',exact:true}),s.delivery.id);
+      assert.equal(await order.getByLabel('納品先',{exact:true}).getAttribute('data-choice-id'),'__saved__');
+      await chooseDraftOption(order.getByRole('combobox',{name:'納品先',exact:true}),s.delivery.id);
       await order.getByLabel('注文ケース数',{exact:true}).fill('2');
       await order.getByRole('button',{name:'下書き保存',exact:true}).click();
       await order.getByRole('status').filter({hasText:'下書きを保存しました。'}).waitFor();
@@ -1117,7 +1125,7 @@ try {
       await order.getByRole('button',{name:'注文を閉じる',exact:true}).click();
       await sales.getByRole('button',{name:'注文入力',exact:true}).click();
       assert.equal(await entry.getByLabel('注文ケース数',{exact:true}).inputValue(),'');
-      assert.equal(await entry.getByLabel('取引先名',{exact:true}).inputValue(),'');
+      assert.equal(await entry.getByLabel('取引先',{exact:true}).inputValue(),'');
       office.once('dialog',dialog=>dialog.accept());
       await officeOrder.getByRole('button',{name:'注文を閉じる',exact:true}).click();
       await office.getByRole('button',{name:'注文入力',exact:true}).click();
@@ -1128,7 +1136,7 @@ try {
       await office.getByRole('button',{name:'再読み込み',exact:true}).click();
       await (await officeRefresh).finished();
       const officeEntry=office.locator('#entry-form');
-      await chooseDraftOption(officeEntry.getByRole('combobox',{name:'取引先名',exact:true}),s.client.id);
+      await chooseDraftOption(officeEntry.getByRole('combobox',{name:'取引先',exact:true}),s.client.id);
       await chooseDraftOption(officeEntry.getByRole('combobox',{name:'品名',exact:true}),s.product.id);
       await officeEntry.getByLabel('注文ケース数',{exact:true}).first().fill('1');
       await officeEntry.getByRole('button',{name:'明細追加',exact:true}).click();
@@ -1175,7 +1183,7 @@ try {
       await officeEntry.getByRole('button',{name:'注文入力を確定',exact:true}).click();
       await office.locator('#notice').getByText('注文入力を確定しました。事務確認待ちです。',{exact:true}).waitFor();
       assert.equal(await officeOrder.isVisible(),false,'An approver stays on order entry after submitting');
-      assert.equal(await officeEntry.getByLabel('取引先名',{exact:true}).inputValue(),'');
+      assert.equal(await officeEntry.getByLabel('取引先',{exact:true}).inputValue(),'');
       const officeRecords=(await rpc('office','orders_list')).rows;
       assert.equal(officeRecords[0].created_by,'office');
       assert.equal(officeRecords[0].status,'pending');
@@ -1557,9 +1565,9 @@ try {
         const amendedForm=amendedDialog.locator('#draft-form');
         assert.equal(await amendedForm.locator('[data-product]').first().isDisabled(),true);
         assert.equal(await amendedForm.locator('[name="client_id"]').count(),0);
-        await chooseDraftOption(amendedForm.getByRole('combobox',{name:'納品先名',exact:true}),s.client.id);
+        await chooseDraftOption(amendedForm.getByRole('combobox',{name:'納品先',exact:true}),s.client.id);
         await amendedForm.getByLabel('出荷日',{exact:true}).fill('2099-09-24');
-        await amendedForm.getByLabel('着日',{exact:true}).fill('2099-09-26');
+        await amendedForm.getByLabel('納品日',{exact:true}).fill('2099-09-26');
         await amendedForm.getByLabel('備考',{exact:true}).fill('午前着でお願いします。');
         await amendedForm.getByLabel('注文ケース数',{exact:true}).first().fill('8');
         await amendedForm.getByRole('button',{name:'明細追加',exact:true}).click();

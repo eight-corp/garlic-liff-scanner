@@ -341,7 +341,7 @@ function savedDraftDelivery(draft){
   return saved?.id===draft.id&&saved.client_id===draft.header.client_id&&saved.delivery_name?saved:null;
 }
 function draftChoiceField(target,kind,{itemId='',id='',value='',placeholder,disabled=false}){
-  const product=kind==='products',label=product?'品名':entryMasterLabels[kind]+'名';
+  const product=kind==='products',label=product?'品名':entryMasterLabels[kind];
   const control=draftChoiceId(target,kind,itemId);
   return `<div class="choice-field">${product?'':`<label for="${control}">${label}</label>`}
     <input id="${control}" type="text" role="combobox" aria-label="${label}" ${product?'aria-haspopup="dialog" readonly':'aria-autocomplete="list"'} aria-required="true"
@@ -451,11 +451,11 @@ function renderDraft(target='order-body'){
   const canAddProduct=client?.active&&(d.items.length<100||d.items.some(item=>!item.product_id));
   unobserveProductPhotos($(target));
   $(target).innerHTML=`<form id="${inline?'entry-form':'draft-form'}" novalidate>
-  <div class="form-grid">${d.amending?`<div class="read-field">取引先名<output>${esc(state.detail.header.client_name)}</output></div>`
+  <div class="form-grid draft-header-fields">${d.amending?`<div class="read-field">取引先<output>${esc(state.detail.header.client_name)}</output></div>`
     :draftChoiceField(target,'clients',{id:client?.id,value:client?draftClientLabel(client):'',placeholder:'取引先名・コード・納品先の通称'})}
-  ${orderDateField('出荷日','requested_ship_date',h.requested_ship_date,true)}
   ${deliverySelect(d,target)}
-  ${orderDateField('着日','arrival_date',h.arrival_date)}
+  ${orderDateField('出荷日','requested_ship_date',h.requested_ship_date,true)}
+  ${orderDateField('納品日','arrival_date',h.arrival_date)}
   <label class="full">備考<textarea name="notes" aria-label="備考" data-header="notes" maxlength="4000">${esc(h.notes)}</textarea></label></div>
   ${d.amending?'<p class="muted">出荷済み数量より少ない数量への変更、出荷履歴のある明細の削除はできません。</p>':''}
   <div class="section-heading draft-lines-heading"><h3>注文明細</h3><div class="row">
