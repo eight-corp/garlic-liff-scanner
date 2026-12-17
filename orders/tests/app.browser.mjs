@@ -178,7 +178,15 @@ try {
       assert.equal(await entry.locator('[data-pack-size]').innerText(),'12 個');
       assert.equal(await entry.locator('[data-line-total]').innerText(),'84 個');
       assert.equal(await entry.locator('[data-pack-total]').innerText(),'84 個');
-      await entry.getByRole('button',{name:'明細追加',exact:true}).click();
+      const addItem=entry.getByRole('button',{name:'明細追加',exact:true});
+      assert.ok(await addItem.evaluate(button=>{
+        const position=button.getBoundingClientRect();
+        const form=button.closest('form');
+        const table=form.querySelector('.draft-table').getBoundingClientRect();
+        const total=form.querySelector('.draft-total').getBoundingClientRect();
+        return position.top>=table.bottom&&position.bottom<=total.top&&Math.abs(position.left-total.left)<1;
+      }));
+      await addItem.click();
       assert.equal(await entry.getByLabel('注文ケース数',{exact:true}).nth(1).inputValue(),'');
       assert.equal(await entry.locator('[data-pack-total]').innerText(),'未確定');
       await chooseDraftOption(entry.getByLabel('品名',{exact:true}).nth(1),quickProduct.id);

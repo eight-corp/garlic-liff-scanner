@@ -34,6 +34,7 @@
 .draft-mobile-label{display:none}
 .draft-table .pack-cell,.draft-total output{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .draft-total{gap:12px}
+.draft-add-row{justify-content:flex-start;margin-top:8px}
 .draft-total output{font-weight:700}
 @media(max-width:760px){
   .draft-table tr{grid-template-columns:minmax(0,1.1fr) minmax(0,.8fr) minmax(0,1fr) 40px;align-items:end}
