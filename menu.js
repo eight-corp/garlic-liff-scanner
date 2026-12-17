@@ -8,6 +8,21 @@ const roleNames={admin:'管理者',operator:'作業者',viewer:'閲覧者'};
 const lastUserKey='business.lastUser.v1';
 const purchaseReceipt=new URLSearchParams(location.search).get('purchasePrice');
 let loginUsers=new Map();
+const seenMigrationGuide=new Set();
+
+function openLoginMigrationGuide(){
+ const dialog=$('loginMigrationGuide');
+ if(!dialog.open)dialog.showModal();
+}
+function offerLoginMigrationGuide(workerId,freshLogin){
+ const key='business.loginMigrationGuide.v1:'+workerId;
+ let seen=seenMigrationGuide.has(key);
+ try{seen=seen||sessionStorage.getItem(key)==='seen';}catch{}
+ if(seen&&!freshLogin)return;
+ seenMigrationGuide.add(key);
+ try{sessionStorage.setItem(key,'seen');}catch{}
+ openLoginMigrationGuide();
+}
 
 function setStatus(message,target='status'){$(target).textContent=message;}
 function lastUser(){try{return localStorage.getItem(lastUserKey)||'';}catch{return '';}}
@@ -26,16 +41,22 @@ async function showLogin(){
  $('menuPanel').hidden=true;$('loginPanel').hidden=false;
  await loadLoginUsers();
 }
-async function showMenu(session){
+async function showMenu(session,freshLogin=false){
  if(/^(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|\d{2}[1-9]\d{0,9})$/i.test(purchaseReceipt??'')){
   location.replace('./p.html#'+purchaseReceipt);
   return;
  }
  $('loginPanel').hidden=true;$('menuPanel').hidden=false;
  $('modernSetupGuide').hidden=true;
+ $('openLoginMigrationGuide').hidden=true;
+ let offerMigration=false;
  try{
   const loginState=await auth.rpc('business_mfa_status');
   $('modernSetupGuide').hidden=loginState.modern;
+  $('openLoginMigrationGuide').hidden=loginState.modern;
+  $('migrationInvitationPending').hidden=loginState.ready;
+  $('startMigrationFromGuide').hidden=!loginState.ready;
+  offerMigration=!loginState.modern;
   $('modernInvitationPending').hidden=loginState.ready;
   $('startModernSetup').disabled=!loginState.ready;
   $('startModernSetup').title=loginState.ready?'':'全体管理者に招待メールの送信を依頼してください。';
@@ -51,6 +72,7 @@ async function showMenu(session){
  });
  $('managementLink').hidden=!session.systemAdmin;
  $('noApps').hidden=visible>0;
+ if(offerMigration&&!$('modernDialog').open)offerLoginMigrationGuide(session.workerId,freshLogin);
 }
 async function refresh(){
  const session=await auth.session();
@@ -60,12 +82,17 @@ async function refresh(){
 
 $('loginForm').addEventListener('submit',async event=>{
  event.preventDefault();const button=event.currentTarget.querySelector('button');button.disabled=true;setStatus('');
- try{const user=loginUsers.get($('loginUser').value);if(!user)throw new Error('ユーザーを選択してください。');const session=await auth.login(user.workerId,$('loginPin').value,user.appId);rememberUser(user.workerId);$('loginPin').value='';await showMenu(session);}
+ try{const user=loginUsers.get($('loginUser').value);if(!user)throw new Error('ユーザーを選択してください。');const session=await auth.login(user.workerId,$('loginPin').value,user.appId);rememberUser(user.workerId);$('loginPin').value='';await showMenu(session,true);}
  catch(error){setStatus(error.message);}
  finally{button.disabled=false;}
 });
 $('logout').addEventListener('click',async()=>{const button=$('logout');button.disabled=true;try{await auth.logout();await showLogin();setStatus('ログアウトしました。');}catch(error){setStatus(error.message,'menuStatus');}finally{button.disabled=false;}});
+$('openLoginMigrationGuide').addEventListener('click',openLoginMigrationGuide);
 $('modernLogin').addEventListener('click',()=>window.BusinessLoginMfa.open());
 $('startModernSetup').addEventListener('click',()=>window.BusinessLoginMfa.open('招待メールで設定したメールアドレスとパスワードを入力してください。'));
+$('startMigrationFromGuide').addEventListener('click',()=>{
+ $('loginMigrationGuide').close();
+ window.BusinessLoginMfa.open('招待メールで設定したメールアドレスとパスワードを入力してください。');
+});
 void window.BusinessLoginMfa.start(showMenu);
 refresh().catch(error=>setStatus(error.message));

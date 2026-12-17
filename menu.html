@@ -43,6 +43,10 @@
     button:disabled { opacity: .55; cursor: wait; }
     .session { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; padding: 14px 16px; background: #eaf1eb; border-radius: 10px; }
     .session button { width: auto; margin: 0; background: #fff; color: #286641; }
+    #loginMigrationGuide { width: min(440px, calc(100% - 32px)); padding: 22px; border: 1px solid #dce3dd; border-radius: 14px; color: #24372d; }
+    #loginMigrationGuide::backdrop { background: #14251cb3; }
+    #loginMigrationGuide p { line-height: 1.6; }
+    .guide-links { padding-left: 22px; line-height: 1.9; }
     .role { display: inline-block; margin-top: 10px; padding: 4px 9px; border-radius: 999px; color: var(--accent); background: var(--tint); font-size: 12px; font-weight: 700; }
     #status { min-height: 1.5em; color: #9b3027; white-space: pre-wrap; }
     .empty { padding: 22px; background: #fff; border: 1px dashed #b7c6ba; border-radius: 12px; color: #607167; }
@@ -76,7 +80,7 @@
         <h1>業務管理メニュー</h1>
         <p>使用する管理画面を選んでください。</p>
       </header>
-      <div class="session"><strong id="signedIn"></strong><button id="logout">ログアウト</button></div>
+      <div class="session"><strong id="signedIn"></strong><button id="openLoginMigrationGuide" type="button">ログイン切り替えの案内</button><button id="logout">ログアウト</button></div>
       <p id="menuStatus" role="status" aria-live="polite"></p>
       <section id="modernSetupGuide" hidden>
         <p>AndroidまたはiPhoneの認証アプリを使って、新しいログインを設定します。</p>
@@ -144,6 +148,18 @@
       </footer>
     </div>
   </main>
+  <dialog id="loginMigrationGuide" aria-labelledby="loginMigrationTitle">
+    <h2 id="loginMigrationTitle">新しいログインへの切り替え案内</h2>
+    <p>新しいログインの準備として、AndroidまたはiPhoneに認証アプリを用意してください。</p>
+    <p>パソコンでログインするときも、同じスマホの認証アプリに表示された6桁のコードを入力します。</p>
+    <ul class="guide-links">
+      <li><a href="https://support.google.com/accounts/answer/1066447?hl=ja" target="_blank" rel="noopener noreferrer">Google認証システムの使い方</a></li>
+      <li><a href="https://support.microsoft.com/ja-jp/authenticator/how-to-add-your-accounts-to-microsoft-authenticator" target="_blank" rel="noopener noreferrer">Microsoft Authenticatorの使い方</a></li>
+    </ul>
+    <p id="migrationInvitationPending" hidden>全体管理者に登録済みメールアドレスへの招待を依頼してください。</p>
+    <button id="startMigrationFromGuide" type="button" hidden>新しいログインへ切り替え</button>
+    <form method="dialog"><button autofocus>スキップして業務メニューへ</button></form>
+  </dialog>
   <dialog id="modernDialog" aria-labelledby="modernTitle">
     <div class="session"><h2 id="modernTitle">新しいログイン</h2><button id="closeModern" type="button">閉じる</button></div>
     <p id="modernStatus" role="status" aria-live="polite"></p>
@@ -172,6 +188,6 @@
   <script src="./shared/business-auth.js?v=business-mfa"></script>
   <script src="./shared/business-config.js"></script>
   <script src="./shared/business-login-mfa.js?v=1"></script>
-  <script src="./menu.js?v=business-mfa"></script>
+  <script src="./menu.js?v=business-mfa-guide"></script>
 </body>
 </html>
