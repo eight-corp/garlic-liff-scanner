@@ -8,6 +8,21 @@ const roleNames={admin:'管理者',operator:'作業者',viewer:'閲覧者'};
 const lastUserKey='business.lastUser.v1';
 const purchaseReceipt=new URLSearchParams(location.search).get('purchasePrice');
 let loginUsers=new Map();
+const seenMigrationGuide=new Set();
+
+function openLoginMigrationGuide(){
+ const dialog=$('loginMigrationGuide');
+ if(!dialog.open)dialog.showModal();
+}
+function offerLoginMigrationGuide(workerId,freshLogin){
+ const key='business.loginMigrationGuide.v1:'+workerId;
+ let seen=seenMigrationGuide.has(key);
+ try{seen=seen||sessionStorage.getItem(key)==='seen';}catch{}
+ if(seen&&!freshLogin)return;
+ seenMigrationGuide.add(key);
+ try{sessionStorage.setItem(key,'seen');}catch{}
+ openLoginMigrationGuide();
+}
 
 function setStatus(message,target='status'){$(target).textContent=message;}
 function lastUser(){try{return localStorage.getItem(lastUserKey)||'';}catch{return '';}}
@@ -26,7 +41,7 @@ async function showLogin(){
  $('menuPanel').hidden=true;$('loginPanel').hidden=false;
  await loadLoginUsers();
 }
-async function showMenu(session){
+async function showMenu(session,freshLogin=false){
  if(/^(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|\d{2}[1-9]\d{0,9})$/i.test(purchaseReceipt??'')){
   location.replace('./p.html#'+purchaseReceipt);
   return;
@@ -43,6 +58,7 @@ async function showMenu(session){
  });
  $('managementLink').hidden=!session.systemAdmin;
  $('noApps').hidden=visible>0;
+ offerLoginMigrationGuide(session.workerId,freshLogin);
 }
 async function refresh(){
  const session=await auth.session();
@@ -52,9 +68,10 @@ async function refresh(){
 
 $('loginForm').addEventListener('submit',async event=>{
  event.preventDefault();const button=event.currentTarget.querySelector('button');button.disabled=true;setStatus('');
- try{const user=loginUsers.get($('loginUser').value);if(!user)throw new Error('ユーザーを選択してください。');const session=await auth.login(user.workerId,$('loginPin').value,user.appId);rememberUser(user.workerId);$('loginPin').value='';await showMenu(session);}
+ try{const user=loginUsers.get($('loginUser').value);if(!user)throw new Error('ユーザーを選択してください。');const session=await auth.login(user.workerId,$('loginPin').value,user.appId);rememberUser(user.workerId);$('loginPin').value='';await showMenu(session,true);}
  catch(error){setStatus(error.message);}
  finally{button.disabled=false;}
 });
 $('logout').addEventListener('click',async()=>{const button=$('logout');button.disabled=true;try{await auth.logout();await showLogin();setStatus('ログアウトしました。');}catch(error){setStatus(error.message,'menuStatus');}finally{button.disabled=false;}});
+$('openLoginMigrationGuide').addEventListener('click',openLoginMigrationGuide);
 refresh().catch(error=>setStatus(error.message));
