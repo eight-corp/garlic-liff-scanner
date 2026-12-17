@@ -438,13 +438,19 @@ try {
       if(artifacts)await sales.screenshot({path:path.join(artifacts,`orders-shipment-total-${width}.png`)});
       assert.equal(await ship.getByLabel('配送業者',{exact:true}).inputValue(),'');
       await ship.getByLabel('配送業者',{exact:true}).selectOption(s.carrier.id);
-      await ship.getByLabel('伝票番号',{exact:true}).fill('TEST-001');
+      await ship.getByLabel('伝票番号1',{exact:true}).fill('1234-5678-9012');
       await ship.getByRole('button',{name:'伝票番号を追加',exact:true}).click();
-      await ship.getByLabel('伝票番号 2',{exact:true}).fill('TEST-002');
+      await ship.getByLabel('伝票番号2',{exact:true}).fill('9876-5432-1098');
+      assert.ok(await ship.locator('#shipment-tracking-numbers > label').evaluateAll(rows=>rows.every(row=>{
+        const text=document.createRange();
+        text.selectNodeContents(row.firstChild);
+        const label=text.getBoundingClientRect(),field=row.querySelector('input').getBoundingClientRect();
+        return label.right<field.left&&label.top>=field.top&&label.bottom<=field.bottom;
+      })));
       await ship.getByRole('button',{name:'出荷を登録',exact:true}).click();
       await order.getByRole('status').filter({hasText:'出荷を登録しました。'}).waitFor();
       assert.equal(await order.locator('[data-shipped-parcels]').innerText(),'出荷済み口数 2個口');
-      await order.getByText(/TEST-001、TEST-002/).waitFor();
+      await order.getByText(/1234-5678-9012、9876-5432-1098/).waitFor();
       const progressRow=sales.locator('#order-list-rows tr').first();
       await progressRow.locator('.progress-quantity-total').filter({hasText:/^25 個$/}).waitFor({state:'attached'});
       assert.deepEqual(await progressRow.locator('.progress-quantity-total').allTextContents(),['123 個','25 個']);

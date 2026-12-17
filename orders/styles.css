@@ -301,6 +301,16 @@ img[data-rotation="270"] { rotate: 270deg; }
 .line-shipment h3 { color: var(--green); }
 .line-shipment form > p { margin-block: 10px; }
 #shipment-tracking-numbers { display: grid; gap: 8px; margin-bottom: 8px; }
+#shipment-tracking-numbers > label {
+  display: grid;
+  grid-template-columns: 5.5em minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+#shipment-tracking-numbers input {
+  width: min(100%, calc(16ch + 22px));
+  font-variant-numeric: tabular-nums;
+}
 .detail-save-actions { justify-content: flex-end; margin-top: 10px; }
 .dialog-header > :first-child { min-width: 0; overflow-wrap: anywhere; }
 .dialog-header > :last-child { flex-shrink: 0; }

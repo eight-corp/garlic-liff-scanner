@@ -763,7 +763,7 @@ function shipmentTotal(value,packSize,loose){
   return total===null?'—':formatPackedQuantity(total)+' 個';
 }
 function trackingNumberField(index){
-  return field(index===1?'伝票番号':`伝票番号 ${index}`,'tracking_no','','text','maxlength="120" autocomplete="off" spellcheck="false" aria-describedby="tracking-number-hint"');
+  return field(`伝票番号${index}`,'tracking_no','','text','maxlength="120" autocomplete="off" spellcheck="false" aria-describedby="tracking-number-hint"');
 }
 function shipmentForm(item){
   const packSize=item.effective_pack_size;
