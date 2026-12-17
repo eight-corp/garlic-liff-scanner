@@ -5,23 +5,24 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="robots" content="noindex, nofollow">
     <title>生にんにく乾燥設備 在庫管理</title>
-    <link rel="stylesheet" href="./styles.css?v=inventory-month-range">
-  </head>
+    <link rel="stylesheet" href="./styles.css?v=compact-business-tabs">
+    <link rel="stylesheet" href="../shared/business-tabs.css?v=1">
+</head>
   <body>
     <section id="loginStatus" class="panel login-status" role="status">共通ログインを確認しています。 <a href="../menu.html">業務メニューへ</a></section>
     <div class="app" id="dryingApp" hidden>
       <header class="top">
         <div>
-          <div class="eyebrow">生にんにく乾燥設備</div>
+          <h1 class="eyebrow">生にんにく乾燥設備</h1>
         </div>
         <div class="app-actions"><span id="signedIn"></span><button class="button secondary" id="reloadButton" type="button">更新</button><a class="button secondary" href="../menu.html">メニューへ</a></div>
       </header>
 
-      <nav class="tabs" aria-label="画面切り替え">
-        <button class="tab-button active" id="entryTabButton" type="button">在庫入力</button>
-        <button class="tab-button" id="operationTabButton" type="button">稼働状況</button>
-        <button class="tab-button" id="inventoryTabButton" type="button">在庫一覧</button>
-        <button class="tab-button" id="settingsTabButton" type="button">設備設定</button>
+      <nav class="business-tab-bar" aria-label="画面切り替え">
+        <button class="tab-button active" id="entryTabButton" type="button"><svg aria-hidden="true"><use href="../orders/icons.svg#edit"></use></svg><span>在庫入力</span></button>
+        <button class="tab-button" id="operationTabButton" type="button"><svg aria-hidden="true"><use href="../orders/icons.svg#progress"></use></svg><span>稼働状況</span></button>
+        <button class="tab-button" id="inventoryTabButton" type="button"><svg aria-hidden="true"><use href="../orders/icons.svg#package"></use></svg><span>在庫一覧</span></button>
+        <button class="tab-button" id="settingsTabButton" type="button"><svg aria-hidden="true"><use href="../orders/icons.svg#settings"></use></svg><span>設備設定</span></button>
       </nav>
 
       <main class="stack tab-panel" id="entryTab" style="display: grid;">

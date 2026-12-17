@@ -1,0 +1,57 @@
+/* Primary app navigation follows the black garlic room manager. */
+:root { --business-tab-height: calc(71px + env(safe-area-inset-bottom, 0px)); }
+
+.business-tab-bar {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 30;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
+  margin: 0;
+  padding: 8px max(8px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  background: rgb(255 255 255 / 96%);
+  border: 0;
+  border-top: 1px solid #d8e0da;
+  backdrop-filter: blur(12px);
+}
+
+.business-tab-bar > button {
+  display: flex;
+  min-width: 0;
+  height: 54px;
+  min-height: 54px;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 2px;
+  border: 1px solid #d8e0da;
+  border-radius: 8px;
+  background: #fff;
+  color: #647067;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.15;
+  text-align: center;
+  white-space: normal;
+  cursor: pointer;
+}
+
+.business-tab-bar > button:is(.active, [aria-pressed="true"], [aria-current="page"]) {
+  background: #176b55;
+  color: #fff;
+  border-color: #176b55;
+}
+.business-tab-bar > button[hidden] { display: none; }
+.business-tab-bar > button:disabled { opacity: .5; cursor: default; }
+.business-tab-bar > button:focus-visible { outline: 2px solid #2378b1; outline-offset: 1px; }
+.business-tab-bar > button > svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.business-tab-bar > button > span { min-width: 0; overflow-wrap: anywhere; }
+
+@media print {
+  :root { --business-tab-height: 0px; }
+  .business-tab-bar { display: none !important; }
+}

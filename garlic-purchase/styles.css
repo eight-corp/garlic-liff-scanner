@@ -21,8 +21,6 @@ main.shell { padding-bottom: 40px; }
 #status:empty, .form-status:empty { display: none; }
 #status, .form-status { color: #9b3027; }
 #status.success { color: var(--accent); }
-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 22px 0 14px; }
-nav button[aria-pressed="true"] { background: #e2eee5; color: #184c30; border-color: #afc7b4; font-weight: 700; }
 button, select, input, textarea { border: 1px solid #bdcbbf; border-radius: 7px; background: #fff; color: inherit; font: inherit; min-height: 42px; padding: 8px 12px; }
 button { cursor: pointer; font-weight: 600; }
 button:hover:not(:disabled) { border-color: var(--accent); }
@@ -146,6 +144,8 @@ th[aria-sort="descending"] .sort-column::after { content: " ↓"; }
 .bar { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
 .result { margin: 12px 0; font-size: .9rem; color: #52665a; }
 .table-wrap { overflow: auto; }
+body:has(#workspace:not([hidden])) { padding-bottom: var(--business-tab-height); }
+
 table { width: 100%; border-collapse: collapse; white-space: nowrap; font-size: .91rem; }
 th, td { border-bottom: 1px solid #e4ebe5; padding: 9px 12px; text-align: left; }
 th { background: #edf3ee; }

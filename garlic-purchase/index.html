@@ -3,10 +3,10 @@
 <html lang="ja">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
   <title>にんにく仕入管理</title>
-  <link rel="stylesheet" href="styles.css?v=label-supplier-number">
+  <link rel="stylesheet" href="styles.css?v=business-tabs">
   <script src="../shared/business-auth.js?v=20260928-session-persistence" defer></script>
   <script src="../shared/business-config.js" defer></script>
   <link rel="stylesheet" href="../shared/supplier-tabs.css">
@@ -15,6 +15,7 @@
     integrity="sha384-lQXOAyZwHXE55JFyrOMB7nY2Wv+m5ZWNtJcHrd1rceRQXAYNLak8ukN5TjBTcIwz"
     crossorigin="anonymous" defer></script>
   <script src="app.js?v=label-footer-company" defer></script>
+  <link rel="stylesheet" href="../shared/business-tabs.css?v=1">
 </head>
 <body>
 <header class="site-header">
@@ -32,10 +33,10 @@
   <h1>にんにく仕入管理</h1>
   <p id="status" role="status" aria-live="polite">ログインを確認しています。</p>
   <div id="workspace" hidden>
-    <nav aria-label="仕入管理メニュー">
-      <button type="button" data-view="receipts" aria-pressed="true">仕入一覧・ラベル印刷</button>
-      <button type="button" data-view="suppliers" aria-pressed="false">生産者一覧</button>
-      <button type="button" data-view="masters" aria-pressed="false">規格一覧</button>
+    <nav class="business-tab-bar" aria-label="仕入管理メニュー">
+      <button type="button" data-view="receipts" aria-pressed="true"><svg aria-hidden="true"><use href="../orders/icons.svg?v=business-tabs#print"></use></svg><span>仕入一覧・ラベル印刷</span></button>
+      <button type="button" data-view="suppliers" aria-pressed="false"><svg aria-hidden="true"><use href="../orders/icons.svg#progress"></use></svg><span>生産者一覧</span></button>
+      <button type="button" data-view="masters" aria-pressed="false"><svg aria-hidden="true"><use href="../orders/icons.svg#settings"></use></svg><span>規格一覧</span></button>
     </nav>
     <div id="receipts" class="receipt-workspace">
       <section id="receipt-list-panel" class="panel receipt-list" aria-label="仕入一覧">

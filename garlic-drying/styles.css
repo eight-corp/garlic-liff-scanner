@@ -30,7 +30,7 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: Arial, "Hiragino Sans", "Yu Gothic", sans-serif;
-  font-size: 24px;
+  font-size: 16px;
   line-height: 1.55;
   padding: 0;
   touch-action: pan-x pan-y;
@@ -50,7 +50,7 @@ select {
   margin: 0;
   background: #fff;
   border-radius: 0;
-  padding: 14px;
+  padding: 14px 14px calc(14px + var(--business-tab-height));
   box-shadow: none;
   overflow-x: hidden;
 }
@@ -59,37 +59,12 @@ select {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
-  padding: 8px 0 16px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0 12px;
 }
 
-.tabs {
-  display: flex;
-  gap: 5px;
-  margin-bottom: 16px;
-  border-bottom: 2px solid #666;
-  overflow-x: auto;
-}
-
-.tab-button {
-  flex: 1 0 auto;
-  min-height: 74px;
-  border: 1px solid transparent;
-  border-bottom: none;
-  border-radius: 5px 5px 0 0;
-  background: #fff;
-  color: #666;
-  font-size: 24px;
-  font-weight: 800;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.tab-button.active {
-  border-color: #333;
-  background: #333;
-  color: #fff;
-}
 
 .tab-panel {
   display: none;
@@ -98,20 +73,20 @@ select {
 
 .eyebrow {
   color: var(--green);
-  font-size: 42px;
+  font-size: 20px;
   font-weight: 800;
   line-height: 1.25;
 }
 
 h1 {
   margin: 2px 0 0;
-  font-size: 42px;
+  font-size: 20px;
   line-height: 1.25;
 }
 
 h2 {
   margin: 0 0 14px;
-  font-size: 34px;
+  font-size: 18px;
 }
 
 .panel {
@@ -135,20 +110,20 @@ h2 {
 
 label {
   color: #344054;
-  font-size: 22px;
+  font-size: 14px;
   font-weight: 700;
 }
 
 input,
 select {
   width: 100%;
-  min-height: 76px;
+  min-height: 44px;
   border: 1px solid #b8c3b4;
   border-radius: 6px;
   background: #fff;
-  padding: 14px 15px;
+  padding: 8px 10px;
   color: var(--text);
-  font-size: 24px;
+  font-size: 16px;
 }
 
 input:focus,
@@ -219,11 +194,11 @@ select:focus {
 }
 
 .button {
-  min-height: 76px;
+  min-height: 44px;
   border: 1px solid transparent;
   border-radius: 6px;
-  padding: 14px 18px;
-  font-size: 24px;
+  padding: 8px 12px;
+  font-size: 16px;
   font-weight: 700;
   cursor: pointer;
 }
@@ -248,9 +223,11 @@ select:focus {
 .message {
   min-height: 22px;
   margin: 12px 0 0;
-  font-size: 23px;
+  font-size: 15px;
   font-weight: 700;
 }
+
+.message:empty { display: none; }
 
 .message.ok {
   color: var(--green-strong);
@@ -275,7 +252,7 @@ select:focus {
   border-collapse: collapse;
   table-layout: fixed;
   background: #fff;
-  font-size: 20px;
+  font-size: 15px;
 }
 
 .summary-table th,
@@ -302,7 +279,7 @@ select:focus {
 }
 
 .summary-table .number-cell {
-  font-size: 24px;
+  font-size: 16px;
   font-weight: 800;
 }
 
@@ -311,7 +288,7 @@ select:focus {
   border-collapse: collapse;
   table-layout: fixed;
   background: #fff;
-  font-size: 19px;
+  font-size: 14px;
 }
 
 .history-table th,
@@ -358,13 +335,13 @@ select:focus {
 }
 
 .history-table .number-cell {
-  font-size: 22px;
+  font-size: 14px;
   font-weight: 800;
 }
 
 .history-table .action-cell {
   color: var(--green-strong);
-  font-size: 17px;
+  font-size: 13px;
   font-weight: 800;
 }
 
@@ -376,7 +353,7 @@ select:focus {
   background: #fff;
   color: var(--green-strong);
   padding: 6px 4px;
-  font-size: 17px;
+  font-size: 13px;
   font-weight: 800;
 }
 
@@ -396,7 +373,7 @@ select:focus {
   border-collapse: collapse;
   table-layout: fixed;
   background: #fff;
-  font-size: 19px;
+  font-size: 14px;
 }
 
 .operation-start-table th,
@@ -418,9 +395,9 @@ select:focus {
 }
 
 .operation-start-table input {
-  min-height: 58px;
+  min-height: 44px;
   padding: 8px;
-  font-size: 20px;
+  font-size: 15px;
 }
 
 .operation-start-table .col-name {
@@ -440,7 +417,7 @@ select:focus {
 }
 
 .operation-start-table .elapsed-cell {
-  font-size: 22px;
+  font-size: 14px;
   font-weight: 800;
 }
 
@@ -475,7 +452,7 @@ select:focus {
 }
 
 .temperature-table .number-cell {
-  font-size: 22px;
+  font-size: 14px;
   font-weight: 800;
   white-space: pre-line;
 }
@@ -523,7 +500,7 @@ select:focus {
 .inventory-type-title {
   margin: 0;
   color: #26332c;
-  font-size: 28px;
+  font-size: 20px;
   font-weight: 800;
 }
 
@@ -547,7 +524,7 @@ select:focus {
   max-width: none;
   border-collapse: collapse;
   background: #fff;
-  font-size: 20px;
+  font-size: 15px;
   touch-action: pan-x pan-y;
 }
 
@@ -592,7 +569,7 @@ select:focus {
 }
 
 .inventory-table .number-cell {
-  font-size: 24px;
+  font-size: 16px;
   font-weight: 800;
 }
 
@@ -613,7 +590,7 @@ select:focus {
 }
 
 .equipment-row .button {
-  min-height: 60px;
+  min-height: 44px;
   padding-inline: 12px;
 }
 
@@ -640,7 +617,7 @@ select:focus {
 
 .status {
   color: var(--green-strong);
-  font-size: 18px;
+  font-size: 14px;
   font-weight: 800;
   white-space: nowrap;
 }
@@ -669,13 +646,13 @@ select:focus {
 .metric span {
   display: block;
   color: var(--muted);
-  font-size: 17px;
+  font-size: 13px;
 }
 
 .metric strong {
   display: block;
   margin-top: 2px;
-  font-size: 32px;
+  font-size: 22px;
 }
 
 .bar {
@@ -695,7 +672,7 @@ select:focus {
 
 .history-meta {
   color: var(--muted);
-  font-size: 18px;
+  font-size: 14px;
 }
 
 .history-values {
@@ -703,7 +680,7 @@ select:focus {
   gap: 14px;
   margin-top: 10px;
   color: #344054;
-  font-size: 21px;
+  font-size: 16px;
   font-weight: 700;
 }
 
@@ -717,7 +694,7 @@ select:focus {
 
 .edit-hint {
   color: var(--green-strong);
-  font-size: 18px;
+  font-size: 14px;
   font-weight: 800;
   margin-top: 8px;
 }
@@ -745,48 +722,47 @@ select:focus {
     width: 100%;
     max-width: none;
     margin: 0;
-    padding: 12px;
+    padding: 12px 12px calc(12px + var(--business-tab-height));
     border-radius: 0;
   }
 
   h1 {
-    font-size: 42px;
+    font-size: 20px;
   }
 
   h2 {
-    font-size: 34px;
+    font-size: 18px;
   }
 
   body {
-    font-size: 24px;
+    font-size: 16px;
   }
 
   input,
   select,
-  .button,
-  .tab-button {
-    font-size: 24px;
-    min-height: 76px;
+  .button {
+    font-size: 16px;
+    min-height: 44px;
   }
 
   label {
-    font-size: 22px;
+    font-size: 14px;
   }
 
   .metric strong {
-    font-size: 32px;
+    font-size: 22px;
   }
 
   .history-values {
-    font-size: 23px;
+    font-size: 15px;
   }
 
   .edit-hint {
-    font-size: 18px;
+    font-size: 14px;
   }
 
   .summary-table {
-    font-size: 19px;
+    font-size: 14px;
   }
 
   .summary-table th,
@@ -795,11 +771,11 @@ select:focus {
   }
 
   .summary-table .number-cell {
-    font-size: 22px;
+    font-size: 14px;
   }
 
   .history-table {
-    font-size: 17px;
+    font-size: 13px;
   }
 
   .history-table th,
@@ -808,7 +784,7 @@ select:focus {
   }
 
   .history-table .number-cell {
-    font-size: 21px;
+    font-size: 16px;
   }
 
   .history-table .action-cell {
@@ -817,12 +793,12 @@ select:focus {
 
   .history-action-button {
     min-height: 44px;
-    font-size: 15px;
+    font-size: 13px;
   }
 
   .operation-start-table,
   .temperature-table {
-    font-size: 17px;
+    font-size: 13px;
   }
 
   .operation-start-table th,
@@ -833,12 +809,12 @@ select:focus {
   }
 
   .operation-start-table input {
-    font-size: 18px;
-    min-height: 56px;
+    font-size: 16px;
+    min-height: 44px;
   }
 
   .temperature-table .number-cell {
-    font-size: 21px;
+    font-size: 16px;
   }
 
   .inventory-toolbar {
@@ -850,7 +826,7 @@ select:focus {
   }
 
   .inventory-table {
-    font-size: 19px;
+    font-size: 14px;
   }
 
   .inventory-table th,
@@ -869,7 +845,7 @@ select:focus {
   }
 
   .inventory-table .number-cell {
-    font-size: 22px;
+    font-size: 14px;
   }
 
   .metrics,

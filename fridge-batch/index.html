@@ -2,14 +2,15 @@
 <html lang="ja">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex,nofollow">
   <title>にんにく冷蔵庫管理</title>
-  <link rel="stylesheet" href="./style.css?v=wide-print">
+  <link rel="stylesheet" href="./style.css?v=business-tabs">
   <script src="../shared/business-auth.js" defer></script>
   <script src="../shared/business-config.js" defer></script>
   <script src="./stock-print.js?v=1" defer></script>
   <script src="./app.js?v=register-common-session" defer></script>
+  <link rel="stylesheet" href="../shared/business-tabs.css?v=1">
 </head>
 <body>
   <header><div class="shell header-row">
@@ -21,12 +22,12 @@
     <p id="login" hidden><a href="../menu.html">業務メニューでログイン</a></p>
     <button id="retry" type="button" hidden>再読み込み</button>
     <div id="workspace" hidden>
-      <nav class="tabs" aria-label="操作">
-        <button type="button" data-mode="inbound">入庫</button>
-        <button type="button" data-mode="outbound">出庫</button>
-        <button type="button" data-mode="inventory">在庫</button>
-        <button type="button" data-mode="register">登録</button>
-        <button type="button" data-mode="qr">印刷</button>
+      <nav class="business-tab-bar" aria-label="操作">
+        <button type="button" data-mode="inbound"><svg aria-hidden="true"><use href="../orders/icons.svg#plus"></use></svg><span>入庫</span></button>
+        <button type="button" data-mode="outbound"><svg aria-hidden="true"><use href="../orders/icons.svg#send"></use></svg><span>出庫</span></button>
+        <button type="button" data-mode="inventory"><svg aria-hidden="true"><use href="../orders/icons.svg#package"></use></svg><span>在庫</span></button>
+        <button type="button" data-mode="register"><svg aria-hidden="true"><use href="../orders/icons.svg#edit"></use></svg><span>登録</span></button>
+        <button type="button" data-mode="qr"><svg aria-hidden="true"><use href="../orders/icons.svg?v=business-tabs#print"></use></svg><span>印刷</span></button>
       </nav>
       <section id="operations" aria-label="一括入出庫">
         <label id="destination">入庫先<select id="cooler"></select></label>

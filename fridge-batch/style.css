@@ -2,6 +2,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; }
+body:has(#workspace:not([hidden])) { padding-bottom: var(--business-tab-height); }
 header { background: white; border-bottom: 1px solid #d6ded8; }
 .shell { width: min(100% - 24px, 920px); margin-inline: auto; }
 @media screen and (min-width: 1024px) {
@@ -17,8 +18,6 @@ button, select, input { font: inherit; min-height: 44px; padding: 7px 12px; bord
 button { cursor: pointer; }
 button:disabled { opacity: .55; cursor: default; }
 button[aria-pressed="true"], .primary, #camera, #commit { background: #176750; border-color: #176750; color: white; font-weight: 700; }
-.tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; margin-bottom: 14px; }
-.tabs button { padding-inline: 4px; }
 section > label, section .section-row label { display: grid; gap: 4px; }
 .scan-actions { margin-top: 10px; align-items: stretch; }
 #manual { flex: 1 1 235px; flex-wrap: nowrap; }
@@ -31,11 +30,10 @@ table { width: 100%; border-collapse: collapse; background: white; text-align: l
 th, td { border-bottom: 1px solid #d6ded8; padding: 8px; }
 th { background: #e6eee9; }
 td:first-child { white-space: nowrap; font-weight: 700; }
-.commit { position: sticky; bottom: 0; background: #f6f8f7; padding: 10px 0; }
+.commit { position: sticky; bottom: var(--business-tab-height); background: #f6f8f7; padding: 10px 0; }
 #commit { width: 100%; }
 .pallet-tools-open { display: flex; flex-direction: column; height: 100dvh; }
 .pallet-tools-open > main, .pallet-tools-open #workspace { display: flex; flex: 1; flex-direction: column; min-height: 0; }
-.pallet-tools-open .tabs { flex-shrink: 0; }
 #pallet-tools { display: block; flex: 1; min-height: 0; width: 100%; border: 0; }
 dialog { width: min(94%, 520px); max-height: 92dvh; border: 1px solid #aebdb5; border-radius: 8px; padding: 12px; }
 dialog::backdrop { background: #17271dcc; }
@@ -62,5 +60,5 @@ video { width: 100%; aspect-ratio: 4 / 3; margin-top: 8px; background: #202824; 
 .stock-selectable { cursor: pointer; }
 .stock-selectable td:first-child, #stock-pick-column { width: 44px; padding-inline: 5px; text-align: center; }
 .stock-selectable input { width: 20px; height: 20px; min-height: 0; margin: 0; vertical-align: middle; accent-color: #176750; cursor: pointer; }
-.stock-actions { position: sticky; bottom: 0; background: #f6f8f7; padding: 8px 0; border-top: 1px solid #d6ded8; }
+.stock-actions { position: sticky; bottom: var(--business-tab-height); background: #f6f8f7; padding: 8px 0; border-top: 1px solid #d6ded8; }
 .sr-only { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
