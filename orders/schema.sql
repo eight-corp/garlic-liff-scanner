@@ -1742,6 +1742,22 @@ begin
   if p_kind is null or p_kind not in ('clients','products','deliveries') or p_id is null
     or jsonb_typeof(p_data) is distinct from 'object' then raise exception '追加内容が不正です。'; end if;
   perform pg_advisory_xact_lock(20261121,1);
+  if p_kind='products' then
+    v_client_id:=nullif(p_data->>'client_id','')::uuid;
+    perform 1 from public.orders_clients where id=v_client_id and active for update;
+    if not found then raise exception '有効な取引先を選択し直してください。'; end if;
+    perform 1 from public.orders_products where id=p_id and active and archived_at is null for share;
+    if not found then raise exception '商品一覧から有効な商品を選択してください。'; end if;
+    if exists(select 1 from public.orders_client_products where client_id=v_client_id and product_id=p_id and not active) then
+      raise exception 'この商品は選択した取引先で無効になっています。';
+    end if;
+    insert into public.orders_client_products(client_id,product_id) values(v_client_id,p_id) on conflict do nothing;
+    if found then
+      update public.orders_clients set revision=revision+1,updated_at=now() where id=v_client_id;
+      perform orders_private.event(null,p_worker_id,'entry_master',jsonb_build_object('kind',p_kind,'id',p_id,'client_id',v_client_id));
+    end if;
+    return public.orders_bootstrap(p_worker_id);
+  end if;
   if exists(select 1 from public.orders_events where kind='entry_master' and actor_id=p_worker_id
     and detail @> jsonb_build_object('kind',p_kind,'id',p_id,'request',v_request)) then
     return public.orders_bootstrap(p_worker_id);
@@ -1751,23 +1767,7 @@ begin
     or exists(select 1 from public.orders_client_deliveries where id=p_id)
     or exists(select 1 from public.orders_carriers where id=p_id) then raise exception '追加先のIDはすでに使用されています。'; end if;
 
-  if p_kind='products' then
-    if not exists(select 1 from public.orders_categories where id=p_data->>'department' and id<>'unclassified') then raise exception 'カテゴリを選択してください。'; end if;
-    v_client_id:=nullif(p_data->>'client_id','')::uuid;
-    if v_client_id is not null then
-      perform 1 from public.orders_clients where id=v_client_id and active for update;
-      if not found then raise exception '有効な取引先を選択し直してください。'; end if;
-    end if;
-    v_result:=orders_private.save_master(p_worker_id,'products',p_id,0,jsonb_build_object(
-      'name',p_data->>'name','code',p_data->>'code','department',p_data->>'department','specification',p_data->>'specification',
-      'pack_size',p_data->>'pack_size','case_pack_size',p_data->>'case_pack_size','band_box_count',p_data->>'band_box_count','notes',p_data->>'notes',
-      'case_format',p_data->>'case_format','parcel_case_limit',p_data->>'parcel_case_limit','packing_method',p_data->>'packing_method',
-      'measure_unit_id',p_data->>'measure_unit_id'));
-    if v_client_id is not null then
-      insert into public.orders_client_products(client_id,product_id) values(v_client_id,p_id);
-      update public.orders_clients set revision=revision+1,updated_at=now() where id=v_client_id;
-    end if;
-  elsif p_kind='clients' then
+  if p_kind='clients' then
     v_result:=orders_private.save_master(p_worker_id,'clients',p_id,0,jsonb_build_object(
       'name',p_data->>'name','default_delivery_alias',p_data->>'alias','store_name',p_data->>'store_name','contact_name',p_data->>'contact_name',
       'phone',v_phone,'address',v_address,'postal_code',p_data->>'postal_code','default_carrier_id',p_data->>'default_carrier_id'));

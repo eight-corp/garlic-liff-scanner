@@ -10,7 +10,7 @@ test('order choice search intersects words across fields and normalizes width an
   assert.equal(matchesOrderChoice('　',['乾燥にんにく']),true);
 });
 
-test('order entry adds new masters only, with isolated destinations and retry safety',async()=>{
+test('order entry creates clients and destinations and links existing catalog products safely',async()=>{
   const {db,rpc}=await database();
   try{
     const s=await seed(rpc);
@@ -34,24 +34,25 @@ test('order entry adds new masters only, with isolated destinations and retry sa
     await assert.rejects(add('clients',{...clientData,name:'更新不可'},clientId),/使用/);
     await assert.rejects(add('clients',clientData,clientId,'other'),/使用/);
 
-    const productData={name:'追加商品',department:'dry',code:s.product.code,specification:'5kg',pack_size:'24',band_box_count:'3',unit:'変更不可'};
-    const productBoot=await add('products',productData,productId);
+    const productData={name:'既存商品',department:'dry',specification:'5kg',pack_size:'24'};
+    const productBoot=await rpc('admin','orders_save_master',{p_kind:'products',p_id:productId,p_revision:0,p_data:productData});
     const product=productBoot.products.find(p=>p.id===productId);
-    assert.deepEqual([product.department,product.pack_size,product.band_box_count,product.unit],['dry',24,3,'個']);
-    assert.match(productBoot.warnings[0],/JANコード.*重複/);
-    const noJan=await add('products',{name:'JANなし',department:'dry'});
-    assert.equal(noJan.products.find(p=>p.name==='JANなし').code,'');
-
-    const linkedId=crypto.randomUUID(),linkedData={name:'注文入力の追加商品',department:'dry',pack_size:'6',client_id:s.client.id};
-    await assert.rejects(add('products',{...linkedData,client_id:crypto.randomUUID()},linkedId),/有効な取引先/);
-    await assert.rejects(add('products',linkedData,linkedId,'viewer'),/権限/);
-    const linkedBoot=await add('products',linkedData,linkedId);
+    const linkedData={client_id:s.client.id};
+    await assert.rejects(add('products',{...productData,...linkedData}),/商品一覧/);
+    await assert.rejects(add('products',{client_id:crypto.randomUUID()},productId),/有効な取引先/);
+    await assert.rejects(add('products',linkedData,productId,'viewer'),/権限/);
+    const linkedBoot=await add('products',linkedData,productId);
     const linkedClient=linkedBoot.clients.find(c=>c.id===s.client.id);
-    assert.ok(linkedClient.product_ids.includes(linkedId));
-    assert.equal(linkedClient.product_active[linkedId],true);
+    assert.deepEqual(linkedBoot.products,productBoot.products.map(p=>p.id===productId?{...p,can_delete:false}:p));
+    assert.ok(linkedClient.product_ids.includes(productId));
+    assert.equal(linkedClient.product_active[productId],true);
     assert.equal(linkedClient.revision,s.client.revision+1);
-    assert.ok(!linkedBoot.clients.find(c=>c.id===clientId).product_ids.includes(linkedId));
-    assert.equal((await add('products',linkedData,linkedId)).version,linkedBoot.version);
+    assert.ok(!linkedBoot.clients.find(c=>c.id===clientId).product_ids.includes(productId));
+    assert.equal((await add('products',linkedData,productId)).version,linkedBoot.version);
+    const disabled=await rpc('admin','orders_save_master',{p_kind:'clients',p_id:s.client.id,p_revision:linkedClient.revision,
+      p_data:{name:linkedClient.name,product_active:{[productId]:false}}});
+    await assert.rejects(add('products',linkedData,productId),/この商品は.*無効/);
+    assert.equal(disabled.clients.find(c=>c.id===s.client.id).product_active[productId],false);
 
     const destData={client_id:clientId,name:'第二納品先',address:'弘前市',postal_code:'036-0001',phone:'1234'};
     await assert.rejects(add('deliveries',{...destData,client_id:crypto.randomUUID()}),/有効な取引先/);
@@ -64,12 +65,13 @@ test('order entry adds new masters only, with isolated destinations and retry sa
     await assert.rejects(add('deliveries',destData),/登録済み/);
     assert.equal((await add('deliveries',destData,destId)).version,withDestination.version);
     await assert.rejects(rpc('admin','orders_save_master',{p_kind:'clients',p_id:clientId,p_revision:client.revision,p_data:client}),/更新されています/);
-    await rpc('admin','orders_save_master',{p_kind:'clients',p_id:clientId,p_revision:updated.revision,
-      p_data:{...updated,product_ids:[productId]}});
+    const linkedToNewClient=await add('products',{client_id:clientId},productId);
+    assert.ok(linkedToNewClient.clients.find(c=>c.id===clientId).product_ids.includes(productId));
+    assert.equal(linkedToNewClient.clients.find(c=>c.id===s.client.id).product_active[productId],false);
     const order=await rpc('sales','orders_save',{p_order_id:s.orderId,p_revision:0,p_submit:false,
       p_header:{...s.header,client_id:clientId,delivery_id:destId},p_items:[{...s.items[0],product_id:productId}]});
     assert.equal(order.header.delivery_name,destData.name);
-    assert.equal(order.items[0].product_name,productData.name);
+    assert.equal(order.items[0].product_name,product.name);
     for(const role of ['anon','authenticated']){
       assert.equal((await db.query("select has_function_privilege($1,'orders_private.save_master(text,text,uuid,integer,jsonb)','EXECUTE') ok",[role])).rows[0].ok,false);
     }

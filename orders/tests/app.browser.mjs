@@ -1549,6 +1549,10 @@ try {
         assert.equal(Number(amended.items[1].ready_case_quantity),0);
         await amendedDialog.getByRole('button',{name:'注文を閉じる',exact:true}).click();
       }
+      const catalog=await rpc('admin','orders_save_master',{p_kind:'products',p_id:null,p_revision:0,
+        p_data:{name:'注文入力の選択商品',department:'dry',pack_size:'6',code:'q931'}});
+      const addedProduct=catalog.products.find(item=>item.name==='注文入力の選択商品');
+      await sales.getByRole('button',{name:'再読み込み',exact:true}).click();
       await sales.getByRole('button',{name:'注文入力',exact:true}).click();
       await chooseDraftOption(clientInput,emptyClient.id);
       assert.equal(await productInput.inputValue(),'');
@@ -1557,13 +1561,13 @@ try {
       await picker.getByRole('button',{name:'戻る',exact:true}).click();
       assert.equal(await productInput.inputValue(),'');
       await addProduct.click();
-      await picker.getByLabel('カテゴリ',{exact:true}).selectOption('dry');
-      await picker.getByLabel('商品名',{exact:true}).fill('注文入力の追加商品');
-      await picker.getByLabel('入数',{exact:true}).fill('6');
-      await picker.getByRole('button',{name:'追加して選択',exact:true}).click();
+      await picker.getByRole('searchbox',{name:'商品を検索',exact:true}).fill('該当なしの検索語');
+      await picker.getByRole('status').filter({hasText:'該当する商品はありません。'}).waitFor();
+      await picker.getByRole('searchbox',{name:'商品を検索',exact:true}).fill('Ｑ９３１ 選択商品');
+      await picker.getByRole('button',{name:/注文入力の選択商品/}).click();
       await picker.waitFor({state:'hidden'});
       const addedBoot=await rpc('sales','orders_bootstrap');
-      const addedProduct=addedBoot.products.find(item=>item.name==='注文入力の追加商品');
+      assert.equal(addedBoot.products.length,catalog.products.length);
       assert.ok(addedBoot.clients.find(item=>item.id===emptyClient.id).product_ids.includes(addedProduct.id));
       assert.equal(await productInput.getAttribute('data-choice-id'),addedProduct.id);
       assert.equal(await entry.getByLabel('注文ケース数',{exact:true}).inputValue(),'');

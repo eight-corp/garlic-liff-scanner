@@ -1021,24 +1021,50 @@ function openEntryProduct(trigger){
   if(!empty&&draft.items.length>=100)return;
   closeDraftChoices();
   entryPicker={kind:'products',ctx,newItem:empty??newDraftItem(),trigger};
-  entryMasterDialog();
+  actionDialog('商品一覧から選択',`<label>商品を検索<input id="entry-product-search" type="search" placeholder="商品名・JANコード・規格"></label>
+    <div id="entry-product-results" class="product-record-choices"></div>
+    <p id="entry-product-result-count" class="muted" role="status"></p>
+    <div class="dialog-actions">${button('close-action','戻る','left','secondary left')}</div>`);
+  renderEntryProducts();
+  $('entry-product-search').focus();
+}
+function renderEntryProducts(){
+  const client=state.boot.clients.find(row=>row.id===entryPicker.ctx.draft.header.client_id);
+  const query=$('entry-product-search').value;
+  const choices=state.boot.products.filter(p=>p.active&&!p.archived_at&&client?.product_active?.[p.id]!==false&&matchesCatalogProduct(query,p))
+    .sort(compareProductNames);
+  $('entry-product-results').innerHTML=choices.slice(0,50).map(p=>{
+    const detail=[p.photo_edition,p.specification,productPackingLabel(p),p.code].filter(Boolean).join(' / ');
+    return `<button type="button" class="secondary product-record-choice" data-action="select-entry-product" data-id="${esc(p.id)}">
+      <span><strong>${esc(p.name)}</strong>${detail?`<small>${esc(detail)}</small>`:''}</span>
+    </button>`;
+  }).join('');
+  $('entry-product-result-count').textContent=!choices.length?'該当する商品はありません。'
+    :choices.length>50?`${number(choices.length)}件のうち先頭50件を表示。検索で絞り込めます。`:'';
+}
+async function useEntryProduct(id){
+  const picker=entryPicker;
+  if(picker?.kind!=='products')return;
+  await busy($('action-dialog'),async()=>{
+    state.boot=await rpc('orders_create_entry_master',{p_kind:'products',p_id:id,p_data:{client_id:picker.ctx.draft.header.client_id}});
+    state.version=state.boot.version;
+    selectEntryMaster(picker,id);
+  },'action-error');
 }
 function entryMasterDialog(){
   const {kind,input}=entryPicker,label=entryMasterLabels[kind];
-  const product=kind==='products';
   const query=input&&input.value!==input.defaultValue?input.value:'';
-  const fields=product?productFields({},{entry:true}):field(kind==='clients'?'取引先名':'納品先名','name',query.trim(),'text','required maxlength="160"')
+  const fields=field(kind==='clients'?'取引先名':'納品先名','name',query.trim(),'text','required maxlength="160"')
     +aliasField(kind==='clients'?'1件目の納品先の通称':'納品先の通称','alias','');
-  actionDialog(label+'を新規追加',`<form id="entry-master-form" data-kind="${kind}" data-id="${crypto.randomUUID()}"><div class="form-grid">${fields}</div><div class="dialog-actions">${button('close-action',product?'戻る':'検索に戻る','left','secondary left')}<button class="primary" type="submit">${icon('save')}追加して選択</button></div></form>`);
+  actionDialog(label+'を新規追加',`<form id="entry-master-form" data-kind="${kind}" data-id="${crypto.randomUUID()}"><div class="form-grid">${fields}</div><div class="dialog-actions">${button('close-action','検索に戻る','left','secondary left')}<button class="primary" type="submit">${icon('save')}追加して選択</button></div></form>`);
   $('entry-master-form').elements.name.focus();
 }
 const productPhotoSlots=product=>[product.has_photo?1:0,product.has_photo_2?2:0].filter(Boolean);
 const productPhotoRotation=(product,slot)=>(slot===2?product.photo_rotation_2:product.photo_rotation)??0;
 const loadProductPhoto=(id,slot)=>rpc(slot===2?'orders_product_photo_two':'orders_product_photo',{p_product_id:id});
-function productFields(record,{entry=false}={}){
+function productFields(record){
   const suggested=record.measure_unit_id??suggestProductUnit(record.name,record.specification);
-  const categories=entry?categoryOptions().filter(category=>category.id!=='unclassified'):categoryOptions();
-  return `<label>カテゴリ<select aria-label="カテゴリ" name="department" ${entry?'required':''}>${options(categories,record.department)}</select></label>
+  return `<label>カテゴリ<select aria-label="カテゴリ" name="department">${options(categoryOptions(),record.department)}</select></label>
     ${field('商品名','name',record.name,'text','required maxlength="160"')}${field('規格','specification',record.specification,'text','maxlength="200"')}
     <label>出荷集計の単位<select name="measure_unit_id" aria-label="出荷集計の単位" ${record.measure_unit_id?'data-suggest-locked="1"':''}>${options(state.boot.product_units??[],suggested,'未設定')}</select></label>
     ${field('入数','pack_size',record.pack_size??'','text','inputmode="numeric" maxlength="6"')}
@@ -1139,14 +1165,16 @@ ${esc(value)}</textarea></label>`;
   </article>`;
 }
 
+function matchesCatalogProduct(query,p){
+  return matchesOrderChoice(query,[p.name,p.code,p.specification,p.photo_edition,categoryName(p.department),productPackingLabel(p)]);
+}
 function renderClientProductPicker(){
   const list=$('client-product-list');
   const linked=new Set([...list.querySelectorAll('[data-client-product]:not([hidden])')].map(row=>row.dataset.clientProduct));
   $('client-product-empty').hidden=linked.size>0;
   if($('client-product-picker').hidden)return;
   const query=$('client-product-query').value;
-  const choices=state.boot.products.filter(p=>p.active&&!p.archived_at&&!linked.has(p.id)
-    &&matchesOrderChoice(query,[p.name,p.code,p.specification,p.photo_edition,categoryName(p.department),productPackingLabel(p)]))
+  const choices=state.boot.products.filter(p=>p.active&&!p.archived_at&&!linked.has(p.id)&&matchesCatalogProduct(query,p))
     .sort(compareProductNames);
   $('client-product-results').innerHTML=choices.slice(0,50).map(p=>{
     const label=[p.name,p.photo_edition,p.specification,productPackingLabel(p),p.code].filter(Boolean).join(' / ');
@@ -1927,6 +1955,7 @@ document.addEventListener('click',async event=>{
   if(action==='close-action'){closeAction();return;}
   if(action==='edit-order'){editOrder();return;}
   if(action==='add-entry-product'){openEntryProduct(control);return;}
+  if(action==='select-entry-product'){await useEntryProduct(control.dataset.id);return;}
   if(action==='add-item'){const ctx=draftContext(control);if(ctx.draft.items.length>=100){showError(ctx.error,new Error('明細は100行までです。'));return;}ctx.draft.items.push(newDraftItem());ctx.markDirty();renderDraft(ctx.target);return;}
   if(action==='remove-item'){const ctx=draftContext(control);ctx.draft.items=ctx.draft.items.filter(i=>i.id!==control.dataset.id);ctx.markDirty();renderDraft(ctx.target);return;}
   if(action==='attach-images'){control.closest('form').querySelector('[data-attachment-files]').click();return;}
@@ -2140,7 +2169,8 @@ document.addEventListener('input',event=>{
   if(event.target.id==='progress-column-text'&&columnMenu){
     changeColumnFilter(columnMenu,{...state.filters[columnMenu.scope].columns[columnMenu.key],text:event.target.value},true);return;
   }
-  const masterForm=event.target.closest('#master-form,#entry-master-form');
+  if(event.target.id==='entry-product-search'){renderEntryProducts();return;}
+  const masterForm=event.target.closest('#master-form');
   if(masterForm?.dataset.kind==='products'&&['name','specification'].includes(event.target.name)){
     const unit=masterForm.elements.measure_unit_id;
     if(!unit.dataset.manual&&!unit.dataset.suggestLocked)unit.value=suggestProductUnit(masterForm.elements.name.value,masterForm.elements.specification.value);
@@ -2220,7 +2250,7 @@ document.addEventListener('submit',async event=>{
   const form=event.target;event.preventDefault();
   if(form.id==='entry-master-form'){
     const picker=entryPicker,{kind,ctx}=picker,data=Object.fromEntries(new FormData(form));
-    if(kind!=='clients')data.client_id=ctx.draft.header.client_id;
+    if(kind==='deliveries')data.client_id=ctx.draft.header.client_id;
     await busy($('action-dialog'),async()=>{
       state.boot=await rpc('orders_create_entry_master',{p_kind:kind,p_id:form.dataset.id,p_data:data});state.version=state.boot.version;
       const warnings=state.boot.warnings||[];
