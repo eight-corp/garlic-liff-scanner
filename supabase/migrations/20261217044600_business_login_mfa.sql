@@ -1,13 +1,13 @@
 begin;
 
 alter table business_private.users
-  add column login_email text,
+  add column if not exists login_email text,
   add column auth_user_id uuid unique,
   add column modern_only boolean not null default false,
   add column migrated_at timestamptz,
   add column mfa_reset_at timestamptz,
   add column mfa_reset_pending boolean not null default false;
-create unique index business_users_login_email on business_private.users(lower(login_email)) where login_email is not null;
+create unique index if not exists business_users_login_email on business_private.users(lower(login_email)) where login_email is not null;
 alter table business_private.sessions add column auth_session_id uuid;
 
 create function business_private.verified_totp_session(p_user uuid, p_session uuid, p_reset_at timestamptz)
