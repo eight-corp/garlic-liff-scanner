@@ -247,7 +247,7 @@ img[data-rotation="270"] { rotate: 270deg; }
 @media(max-width:760px) { .order-line-photo { width: 42px; height: 40px; } }
 
 #detail-header { grid-template-columns: minmax(0,1fr); gap: 8px 0; }
-#detail-header > div { display: grid; grid-template-columns: 5rem minmax(0,1fr); align-items: center; gap: 10px; min-width: 0; }
+#detail-header > div { display: grid; grid-template-columns: 3.5rem minmax(0,1fr); align-items: center; gap: 4px; min-width: 0; }
 #detail-header dt { margin: 0; }
 #detail-header dt label { font-size: inherit; }
 #detail-header .order-date-input { width: 100%; min-width: 0; max-width: 16em; }
