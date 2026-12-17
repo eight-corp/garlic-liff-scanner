@@ -32,6 +32,7 @@ test('approved users switch individually, and only an administrator can enroll o
     await db.exec(sql('migrations/20261217044526_business_login_email_preparation.sql'));
     await db.exec(sql('migrations/20261217045321_business_login_combined_profile_save.sql'));
     await db.exec(sql('migrations/20261217050151_business_login_mfa.sql'));
+    await db.exec(sql('migrations/20261217051040_business_login_pending_email_correction.sql'));
     const call = (functionName, args = [], token = '', claims = {}, role = '') => db.transaction(async tx => {
       await tx.query("select set_config('request.headers',$1,true),set_config('request.jwt.claims',$2,true)", [
         JSON.stringify({ 'x-business-session': token }), JSON.stringify(claims),
@@ -53,6 +54,23 @@ test('approved users switch individually, and only an administrator can enroll o
     await assert.rejects(call('business_admin_save',['new','新規',true,'{}','124578'],admin), /メールアドレス/);
     await save('new','new@example.test',admin);
     assert.equal((await login('new')).ok,false);
+    const originalNewAuth = randomUUID();
+    await db.query("insert into auth.users values($1,'new@example.test',now(),'test-hash')",[originalNewAuth]);
+    await finish('invite','new',originalNewAuth);
+    const correctEmail = (id,email,previous,token=admin) =>
+      call('business_admin_set_login_email',[id,email,previous],token,{},'anon');
+    await assert.rejects(correctEmail('new','corrected@example.test','new@example.test',worker), /管理者/);
+    await assert.rejects(correctEmail('new','corrected@example.test','stale@example.test'), /別の管理者/);
+    const oldInviteSession = randomUUID(), oldInviteFactor = randomUUID();
+    await db.query("insert into auth.mfa_factors(id,user_id,factor_type,status) values($1,$2,'totp','verified')",[oldInviteFactor,originalNewAuth]);
+    await db.query("insert into auth.sessions(id,user_id,aal,factor_id) values($1,$2,'aal2',$3)",[oldInviteSession,originalNewAuth,oldInviteFactor]);
+    await call('business_admin_save_user_profile',['new','新規',true,'{}',null,'corrected@example.test','new@example.test',false],admin,{},'anon');
+    assert.equal((await target('invite','new',admin,'service_role')).email,'corrected@example.test');
+    await assert.rejects(finish('invite','new',originalNewAuth), /状態が変わりました/);
+    await assert.rejects(call('business_mfa_exchange',['menu'],'',{sub:originalNewAuth,session_id:oldInviteSession,aal:'aal2'},'authenticated'), /認証状態/);
+    const correctedAuth = randomUUID();
+    await db.query("insert into auth.users values($1,'corrected@example.test',now(),'test-hash')",[correctedAuth]);
+    await finish('invite','new',correctedAuth);
     await save('worker','Worker@example.test',admin);
     assert.equal((await target('invite','worker',admin,'service_role')).email,'worker@example.test');
     const authId = randomUUID();
@@ -70,6 +88,7 @@ test('approved users switch individually, and only an administrator can enroll o
     await assert.rejects(exchange(claims), /PINでログイン/);
     assert.equal((await login('worker')).ok,true);
     const modern = (await exchange(claims,worker)).token;
+    await assert.rejects(correctEmail('worker','wrong@example.test','worker@example.test'), /切り替え済み/);
     assert.equal((await login('worker')).ok,false);
     assert.equal((await call('business_session',[],secondPinSession)).ok,false);
     assert.equal((await call('business_session',[],modern)).workerName,'登録名');

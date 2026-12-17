@@ -59,7 +59,7 @@ function pinCell(user,formId,isNew){
 function loginEmailCell(user,isNew,formId){
  const value=loginEmails.get(user.workerId)||'';
  const label=user.workerName?user.workerName+'のログイン用メールアドレス':'ログイン用メールアドレス';
- return `<td class="login-email-cell"><input type="email" aria-label="${esc(label)}" form="${formId}" name="loginEmail" class="cell-input" maxlength="254" value="${esc(value)}" ${isNew?'required':''} ${user.authLinked?'readonly':''}>${isNew?'':mfaActions(user)}</td>`;
+ return `<td class="login-email-cell"><input type="email" aria-label="${esc(label)}" form="${formId}" name="loginEmail" class="cell-input" maxlength="254" value="${esc(value)}" ${isNew?'required':''} ${user.migrated?'readonly':''}>${isNew?'':mfaActions(user)}</td>`;
 }
 function userRow(user,key,isNew=false,reorderable=false,index=0,total=0){
  const formId=`user-form-${key}`;
@@ -78,9 +78,10 @@ function renderUserSettings(){
    <input name="pin" type="hidden"><input name="pinConfirm" type="hidden">
    <div class="grid">
      <label>氏名<input name="workerName" value="${esc(user.workerName)}" required></label>
-     <label>ログイン用メールアドレス<input type="email" name="loginEmail" value="${esc(loginEmails.get(user.workerId)||'')}" maxlength="254" ${user.authLinked?'readonly':''}></label>
+     <label>ログイン用メールアドレス<input type="email" name="loginEmail" value="${esc(loginEmails.get(user.workerId)||'')}" maxlength="254" ${user.migrated?'readonly':''}></label>
      <label><input type="checkbox" name="enabled" ${user.enabled?'checked':''}> 共通管理で有効</label>
    </div>
+   ${user.migrated?'<p class="muted">切り替え済みのメールアドレスは、この画面では変更できません。</p>':''}
    <fieldset><legend>各アプリの権限</legend><div class="grid">
      ${data.apps.map(app=>`<label>${esc(shortNames[app.app_id]||app.app_name)}${permissionControl(user,app,formId)}</label>`).join('')}
    </div></fieldset>
@@ -162,20 +163,33 @@ $('managementPanel').addEventListener('input',event=>{
  if(input.form?.matches('form[data-user]'))markDirty(input.form);
 });
 $('managementPanel').addEventListener('change',event=>{const form=event.target.form;if(form?.matches('form[data-user]'))markDirty(form);});
-$('managementPanel').addEventListener('submit',async event=>{if(!event.target.matches('form[data-user]'))return;event.preventDefault();const form=event.target,isNew=form.dataset.new==='true';const values=new FormData(form),workerId=String(values.get('workerId')).trim();const saveButton=form.querySelector('.save-button');saveButton.textContent=isNew?'追加中…':'保存中…';const succeeded=await busy(form,async()=>{
+$('managementPanel').addEventListener('submit',async event=>{
+ if(!event.target.matches('form[data-user]'))return;
+ event.preventDefault();
+ const form=event.target,isNew=form.dataset.new==='true';
+ const values=new FormData(form),workerId=String(values.get('workerId')).trim();
+ const email=String(values.get('loginEmail')||'').trim();
+ const previousEmail=loginEmails.get(workerId)||null;
+ const user=!isNew&&data.users.find(item=>item.workerId===workerId);
+ const cancelsInvite=user?.authLinked&&!user.migrated&&email.toLowerCase()!==(previousEmail||'').toLowerCase();
+ if(cancelsInvite&&!confirm('メールアドレスを変更すると、送信済みの招待は業務メニューで使えなくなります。変更を保存しますか？'))return;
+ const saveButton=form.querySelector('.save-button');
+ saveButton.textContent=isNew?'追加中…':'保存中…';
+ const succeeded=await busy(form,async()=>{
  if(values.get('pin')!==values.get('pinConfirm'))throw new Error('確認用PINが一致しません。');
- if(isNew&&!String(values.get('loginEmail')||'').trim())throw new Error('ログイン用メールアドレスを入力してください。');
+ if(isNew&&!email)throw new Error('ログイン用メールアドレスを入力してください。');
  const permissions=Object.fromEntries([...form.elements].filter(element=>element.dataset?.app).map(control=>[control.dataset.app,control.type==='checkbox'?(control.checked?'operator':''):control.value]));
  const args={p_worker_id:workerId,p_worker_name:String(values.get('workerName')).trim(),p_enabled:values.get('enabled')==='on',p_permissions:permissions,p_new_pin:values.get('pin')||null};
- const email=String(values.get('loginEmail')).trim();
  if(isNew){
   await auth.rpc('business_admin_save',{...args,p_login_email:email});
  }else{
   await auth.rpc('business_admin_save_user_profile',{
-   ...args,p_login_email:email,p_expected_login_email:loginEmails.get(workerId)||null,p_is_new:false,
+   ...args,p_login_email:email,p_expected_login_email:previousEmail,p_is_new:false,
   });
  }
- await refresh();markSaved(workerId);status(isNew?'ユーザーを追加しました。':'保存しました。',true);
+ await refresh();markSaved(workerId);
+ if(cancelsInvite)status(email?'メールアドレスを変更しました。新しい宛先に招待メールを送ってください。':'メールアドレスを削除し、招待を解除しました。',true);
+ else status(isNew?'ユーザーを追加しました。':'保存しました。',true);
  });if(!succeeded&&saveButton.isConnected)saveButton.textContent=isNew?'追加':'変更を保存';});
 $('managementPanel').addEventListener('click',event=>{const moveButton=event.target.closest('[data-move-user]');if(moveButton){moveActiveUser(moveButton.dataset.moveUser,moveButton.dataset.direction);return;}const pinButton=event.target.closest('[data-pin-form]');if(pinButton){openPinDialog(pinButton);return;}const button=event.target.closest('[data-system]');if(!button)return;const form=document.getElementById(button.dataset.formId);busy(form,async()=>{if(!confirm((button.dataset.system==='true'?'全体管理者に設定':'全体管理者を解除')+'：'+form.elements.workerName.value+'。実行しますか？'))return;await auth.rpc('business_admin_set_system_admin',{p_worker_id:form.dataset.user,p_enabled:button.dataset.system==='true'});await refresh();status('全体管理者の設定を更新しました。',true);});});
 $('managementPanel').addEventListener('click',event=>{
