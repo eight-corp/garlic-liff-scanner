@@ -1737,10 +1737,20 @@ begin
 
   if p_kind='products' then
     if not exists(select 1 from public.orders_categories where id=p_data->>'department' and id<>'unclassified') then raise exception 'カテゴリを選択してください。'; end if;
+    v_client_id:=nullif(p_data->>'client_id','')::uuid;
+    if v_client_id is not null then
+      perform 1 from public.orders_clients where id=v_client_id and active for update;
+      if not found then raise exception '有効な取引先を選択し直してください。'; end if;
+    end if;
     v_result:=orders_private.save_master(p_worker_id,'products',p_id,0,jsonb_build_object(
       'name',p_data->>'name','code',p_data->>'code','department',p_data->>'department','specification',p_data->>'specification',
       'pack_size',p_data->>'pack_size','case_pack_size',p_data->>'case_pack_size','band_box_count',p_data->>'band_box_count','notes',p_data->>'notes',
-      'case_format',p_data->>'case_format','parcel_case_limit',p_data->>'parcel_case_limit','packing_method',p_data->>'packing_method'));
+      'case_format',p_data->>'case_format','parcel_case_limit',p_data->>'parcel_case_limit','packing_method',p_data->>'packing_method',
+      'measure_unit_id',p_data->>'measure_unit_id'));
+    if v_client_id is not null then
+      insert into public.orders_client_products(client_id,product_id) values(v_client_id,p_id);
+      update public.orders_clients set revision=revision+1,updated_at=now() where id=v_client_id;
+    end if;
   elsif p_kind='clients' then
     v_result:=orders_private.save_master(p_worker_id,'clients',p_id,0,jsonb_build_object(
       'name',p_data->>'name','default_delivery_alias',p_data->>'alias','store_name',p_data->>'store_name','contact_name',p_data->>'contact_name',

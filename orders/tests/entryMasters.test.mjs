@@ -42,6 +42,17 @@ test('order entry adds new masters only, with isolated destinations and retry sa
     const noJan=await add('products',{name:'JANなし',department:'dry'});
     assert.equal(noJan.products.find(p=>p.name==='JANなし').code,'');
 
+    const linkedId=crypto.randomUUID(),linkedData={name:'注文入力の追加商品',department:'dry',pack_size:'6',client_id:s.client.id};
+    await assert.rejects(add('products',{...linkedData,client_id:crypto.randomUUID()},linkedId),/有効な取引先/);
+    await assert.rejects(add('products',linkedData,linkedId,'viewer'),/権限/);
+    const linkedBoot=await add('products',linkedData,linkedId);
+    const linkedClient=linkedBoot.clients.find(c=>c.id===s.client.id);
+    assert.ok(linkedClient.product_ids.includes(linkedId));
+    assert.equal(linkedClient.product_active[linkedId],true);
+    assert.equal(linkedClient.revision,s.client.revision+1);
+    assert.ok(!linkedBoot.clients.find(c=>c.id===clientId).product_ids.includes(linkedId));
+    assert.equal((await add('products',linkedData,linkedId)).version,linkedBoot.version);
+
     const destData={client_id:clientId,name:'第二納品先',address:'弘前市',postal_code:'036-0001',phone:'1234'};
     await assert.rejects(add('deliveries',{...destData,client_id:crypto.randomUUID()}),/有効な取引先/);
     await assert.rejects(add('deliveries',{...destData,postal_code:'123'}),/7桁/);

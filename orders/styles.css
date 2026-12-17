@@ -13,6 +13,9 @@
 .draft-choice-menu small,.draft-choice-empty{color:var(--muted)}
 .draft-choice-empty{padding:10px 12px}
 .draft-choice-menu [data-add-choice]{color:var(--green)}
+.draft-product [readonly]:not(:disabled){cursor:pointer}
+.draft-product-search{position:sticky;top:0;z-index:1;padding:8px 12px;border-bottom:1px solid var(--line);background:#fff}
+.draft-lines-heading{flex-wrap:wrap}
 .warning,#notice.warning{background:#fff3cd;border:1px solid #d6af4a;color:#765409}.warning{padding:10px 12px;border-radius:4px;font-size:16px;overflow-wrap:anywhere}
 .read-field{min-width:0;font-size:16px;font-weight:600;display:flex;flex-direction:column;gap:5px}.read-field output{display:block;min-height:37px;padding:8px 0;font-size:17px;font-weight:400;overflow-wrap:anywhere;white-space:pre-wrap}.delivery-editor{min-width:0;border-top:1px solid var(--line)}.delivery-editor .section-heading{margin-top:14px}.master-table.clients{min-width:1400px}
 .approval-carrier{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end;margin:14px 0}
