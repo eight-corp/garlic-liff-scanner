@@ -128,6 +128,7 @@ function progressQuantityDisplay(total,cases,loose){
 }
 function listRows(columns,progress){
   const products=progress?new Map(state.boot.products.map(product=>[product.id,product])):null;
+  const currentDate=progress?todayInTokyo():null;
   return state.list.rows.map((o,index,rows)=>{
     const startsOrder=progress&&index>0&&rows[index-1].id!==o.id;
     const deliveryLabel=o.client_name&&o.delivery_name&&o.client_name!==o.delivery_name
@@ -136,7 +137,9 @@ function listRows(columns,progress){
     const cells={
       client_name:orderLink(o.client_name),
       delivery_display:orderLink(deliveryLabel),
-      delivery_name:esc(o.delivery_name),requested_ship_date:date(o.requested_ship_date),progress:progress?progressBadges(o.line_statuses??[o.line_progress??o.progress]):badge(o.progress),
+      delivery_name:esc(o.delivery_name),
+      requested_ship_date:progress&&o.requested_ship_date===currentDate?`<strong>${date(o.requested_ship_date)}</strong>`:date(o.requested_ship_date),
+      progress:progress?progressBadges(o.line_statuses??[o.line_progress??o.progress]):badge(o.progress),
       product_name:progress?lineProductWithPhotos(products.get(o.product_id),esc(o.product_name??'—')):'',
       packed_quantity:progressQuantityDisplay(o.packed_quantity,o.ordered_cases,o.ordered_loose),
       unprepared_quantity:progressQuantityDisplay(o.unprepared_quantity,o.unprepared_cases,o.unprepared_loose),
