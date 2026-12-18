@@ -815,8 +815,10 @@ begin
     if p_revision<>0 or p_revision is null then raise exception '注文が見つかりません。'; end if;
   else
     if r.revision is distinct from p_revision then raise exception '他の担当者が更新しました。注文を開き直してください。' using errcode='40001'; end if;
-    if r.status not in ('draft','returned') then raise exception '事務確認待ち・確定済みの注文は書き換えできません。'; end if;
-    if r.created_by<>p_worker_id and not public.business_can('black_garlic_shipping','admin') then raise exception '登録担当者以外は変更できません。' using errcode='42501'; end if;
+    if r.status not in ('draft','returned','pending') then raise exception '確定済み・取消済みの注文は書き換えできません。'; end if;
+    if r.created_by<>p_worker_id and (r.status='pending' or not public.business_can('black_garlic_shipping','admin')) then
+      raise exception '登録担当者以外は変更できません。' using errcode='42501';
+    end if;
     v_before:=jsonb_build_object('header',to_jsonb(r),'items',coalesce((select jsonb_agg(to_jsonb(i) order by position) from public.orders_items i where order_id=p_order_id),'[]'));
   end if;
   select * into c from public.orders_clients where id=(p_header->>'client_id')::uuid for share;
@@ -896,9 +898,12 @@ begin
     requested_ship_date=(p_header->>'requested_ship_date')::date,
     arrival_date=case when p_header?'arrival_date' then nullif(p_header->>'arrival_date','')::date else r.arrival_date end,
     notes=coalesce(p_header->>'notes',''),
-    status=case when p_submit then 'pending' else 'draft' end,submitted_at=case when p_submit then now() else null end,return_reason=''
+    status=case when r.status='pending' or p_submit then 'pending' else 'draft' end,
+    submitted_at=case when r.status='pending' then r.submitted_at when p_submit then now() else null end,return_reason=''
     where id=p_order_id;
-  perform orders_private.event(p_order_id,p_worker_id,case when p_submit then 'submitted' when v_new then 'created' else 'saved' end,jsonb_build_object('before',v_before));
+  perform orders_private.event(p_order_id,p_worker_id,
+    case when r.status='pending' then 'saved' when p_submit then 'submitted' when v_new then 'created' else 'saved' end,
+    jsonb_build_object('before',v_before));
   return public.orders_detail(p_worker_id,p_order_id);
 end; $$;
 
@@ -1051,9 +1056,13 @@ create or replace function public.orders_delete_order(p_worker_id text,p_order_i
 returns boolean language plpgsql security definer set search_path=pg_catalog,public as $$
 declare r public.orders_orders;
 begin
-  perform orders_private.require_user(p_worker_id,'admin');
   r:=orders_private.lock_order(p_worker_id,p_order_id,p_revision);
-  if r.status<>'cancelled' then raise exception '取消済みの注文だけ完全削除できます。'; end if;
+  if r.status='pending' then
+    if r.created_by<>p_worker_id then raise exception '登録担当者以外は削除できません。' using errcode='42501'; end if;
+  else
+    perform orders_private.require_user(p_worker_id,'admin');
+    if r.status<>'cancelled' then raise exception '事務確認待ちまたは取消済みの注文だけ完全削除できます。'; end if;
+  end if;
   if exists(select 1 from public.orders_shipments where order_id=r.id and voided_at is null) then
     raise exception '有効な出荷記録がある注文は削除できません。';
   end if;

@@ -298,7 +298,30 @@ try {
       assert.doesNotMatch(await order.innerText(),/部署/);
       assert.equal(await order.getByRole('button',{name:'注文を確定',exact:true}).count(),0);
       assert.equal(await order.locator('img').count(),0,'Customer text is never interpreted as markup');
+      await order.getByRole('button',{name:'注文を変更',exact:true}).click();
+      const pendingEdit=order.locator('#draft-form');
+      assert.equal(await pendingEdit.getByRole('button',{name:'下書き保存',exact:true}).count(),0);
+      await pendingEdit.getByLabel('備考',{exact:true}).fill('確認待ちの修正');
+      await pendingEdit.getByRole('button',{name:'注文の変更を保存',exact:true}).click();
+      await order.getByRole('status').filter({hasText:'注文の変更を保存しました。'}).waitFor();
+      assert.equal(await order.locator('.order-detail-actions .badge').innerText(),'事務確認待ち');
+      await order.getByText('確認待ちの修正',{exact:true}).waitFor();
       await order.getByRole('button',{name:'注文を閉じる',exact:true}).click();
+      const pendingDeleteId=crypto.randomUUID();
+      await rpc('sales','orders_save',{p_order_id:pendingDeleteId,p_revision:0,p_submit:true,
+        p_header:{...s.header,requested_ship_date:databaseDay},
+        p_items:[{id:crypto.randomUUID(),product_id:s.product.id,quantity:1}]});
+      await sales.getByRole('button',{name:'再読み込み',exact:true}).click();
+      const pendingDeleteRow=sales.locator(`tr[data-order="${pendingDeleteId}"]`);
+      await pendingDeleteRow.locator('[data-action="open-order"]').click();
+      const pendingDeletion=sales.getByRole('dialog',{name:'注文を削除',exact:true});
+      await order.getByRole('button',{name:'注文を削除',exact:true}).click();
+      await pendingDeletion.getByRole('button',{name:'戻る',exact:true}).click();
+      assert.equal(await order.isVisible(),true);
+      await order.getByRole('button',{name:'注文を削除',exact:true}).click();
+      await pendingDeletion.getByRole('button',{name:'削除する',exact:true}).click();
+      await sales.locator('#notice').getByText('注文を完全に削除しました。',{exact:true}).waitFor();
+      await pendingDeleteRow.waitFor({state:'hidden'});
       await sales.getByRole('button',{name:'注文入力',exact:true}).click();
       assert.equal(await entry.getByLabel('取引先',{exact:true}).inputValue(),'');
       await sales.getByRole('button',{name:'注文検索',exact:true}).click();
@@ -307,7 +330,7 @@ try {
       await office.getByRole('button',{name:'進捗一覧',exact:true}).click();
       await office.getByRole('heading',{name:'進捗一覧',exact:true}).waitFor();
       await assertCenteredFilterHeadings(office.locator('#progress-column-table'));
-      assert.deepEqual(await office.locator('.list-table thead th span').allTextContents(),['状態','納品先','出荷日','商品名','合計注文数','残りの準備数','備考']);
+      assert.deepEqual(await office.locator('.list-table thead th span').allTextContents(),['状態','納品先','出荷日','商品名','合計注文数','残りの準備数']);
       await office.waitForFunction(()=>{
         const el=document.querySelector('#progress-column-table .order-line-name');
         return el?.isConnected&&getComputedStyle(el).whiteSpace==='nowrap';
@@ -319,6 +342,8 @@ try {
       await office.getByRole('button',openClientOrder).press('Enter');
       const officeOrder=office.locator('#order-dialog');
       await officeOrder.getByRole('button',{name:'差戻し',exact:true}).waitFor();
+      assert.equal(await officeOrder.getByRole('button',{name:'注文を変更',exact:true}).count(),0);
+      assert.equal(await officeOrder.getByRole('button',{name:'注文を削除',exact:true}).count(),0);
       await assertDetailHeader(officeOrder);
       assert.equal(await officeOrder.getByText('登録担当者',{exact:true}).count(),1);
       assert.equal(await officeOrder.locator('.order-detail-actions').evaluate(row=>{
@@ -423,9 +448,7 @@ try {
       assert.deepEqual((await lineRow.locator('[data-line-quantity] strong').allTextContents()).map(text=>text.trim()),
         ['123 個','25 個','98 個','0 個']);
       assert.equal((await rpc('sales','orders_detail',{p_order_id:(await rpc('sales','orders_list')).rows[0].id})).items[0].work_status,'working');
-      const note=order.getByLabel('乾燥にんにくの備考',{exact:true});
-      assert.equal(await lineRow.locator('td').last().locator('input[data-progress-note]').count(),1);
-      await note.fill('梱包完了');
+      assert.equal(await lineRow.locator('[data-progress-note]').count(),0);
       await order.getByLabel('出荷日',{exact:true}).fill('2099-12-20');
       await order.getByLabel('納品日',{exact:true}).fill('2099-12-22');
       assert.equal(await lineProgress.isVisible(),false);
@@ -437,15 +460,14 @@ try {
       await order.getByText(/出荷日・着日変更.*2099\/12\/20.*2099\/12\/22/).waitFor();
       await office.clock.fastForward(60_001);
       await office.waitForFunction(()=>document.querySelector('#order-dialog .line-progress-button')?.textContent==='一部出荷準備完了',{},{timeout:12000});
-      await officeOrder.getByLabel('乾燥にんにくの備考',{exact:true}).fill('未保存の現場メモ');
+      await officeOrder.getByLabel('出荷日',{exact:true}).fill('2099-12-21');
       assert.equal(await order.getByRole('button',{name:'出荷を登録',exact:true}).count(),0);
       assert.equal(await order.locator('.detail-quantity-summary').count(),0);
       assert.equal(await order.evaluate(dialog=>{
         const size=selector=>parseFloat(getComputedStyle(dialog.querySelector(selector)).fontSize);
         return size('#detail-header .order-date dd')-size('#detail-header .order-date dt')===4&&
           size('#detail-requested_ship_date')-size('#detail-header dt label')===4&&
-          size('.detail-table .item-quantities')-size('.detail-table th')===4&&
-          size('.detail-table .detail-note input')-size('.detail-table th')===4;
+          size('.detail-table .item-quantities')-size('.detail-table th')===4;
       }),true);
       assert.deepEqual((await lineRow.locator('[data-line-quantity] strong').allTextContents()).map(text=>text.trim()),
         ['123 個','25 個','98 個','0 個']);
@@ -504,7 +526,7 @@ try {
       await progressRow.locator('.progress-quantity-total').filter({hasText:/^25 個$/}).waitFor({state:'attached'});
       assert.deepEqual(await progressRow.locator('.progress-quantity-total').allTextContents(),['123 個','25 個']);
       assert.deepEqual(await progressRow.locator('.progress-quantity-breakdown').allTextContents(),['10 ケース / バラ 3 個','2 ケース / バラ 1 個']);
-      assert.equal(await progressRow.locator('.progress-line-note').textContent(),'梱包完了');
+      assert.equal(await progressRow.locator('.progress-line-note').count(),0);
       await progressRow.locator('.progress-status-badges .partly_ready').waitFor({state:'attached'});
       assert.deepEqual(await progressRow.locator('.progress-status-badges .badge').allTextContents(),['一部出荷','一部出荷準備完了']);
       assert.deepEqual(await lineRow.locator('.progress-status-badges .badge').allTextContents(),['一部出荷','一部出荷準備完了']);
@@ -514,7 +536,7 @@ try {
         ['123 個','25 個','49 個','49 個']);
       await office.clock.fastForward(60_001);
       await office.getByText('他の担当者が更新しました',{exact:true}).waitFor({timeout:12000});
-      assert.equal(await officeOrder.getByLabel('乾燥にんにくの備考',{exact:true}).inputValue(),'未保存の現場メモ');
+      assert.equal(await officeOrder.getByLabel('出荷日',{exact:true}).inputValue(),'2099-12-21');
       if(artifacts)await sales.screenshot({path:path.join(artifacts,`orders-partial-${width}.png`)});
       await lineRow.locator('[data-line-quantity="ordered"]').click();
       await lineProgress.getByLabel('進捗',{exact:true}).selectOption('ready');
@@ -1273,7 +1295,7 @@ try {
       await detailThumbnails.last().locator('img').waitFor();
       assert.equal(await detailThumbnails.last().locator('img').evaluate(img=>img.naturalWidth),64);
       assert.equal(await detailThumbnails.last().evaluate(photo=>photo.getBoundingClientRect().right<=photo.closest('tr').querySelector('.order-line-name').getBoundingClientRect().left),true);
-      assert.deepEqual(await officeOrder.locator('.detail-table th').allTextContents(),['状態・画像','商品・規格','入数','合計注文数','残りの準備数','出荷できる数量','出荷済み数量','備考']);
+      assert.deepEqual(await officeOrder.locator('.detail-table th').allTextContents(),['状態・画像','商品・規格','入数','合計注文数','残りの準備数','出荷できる数量','出荷済み数量']);
       assert.deepEqual(await detailLines.first().locator('.detail-quantity-pair span').allTextContents(),
         ['合計注文数','残りの準備数','出荷できる数量','出荷済み数量']);
       assert.equal(await officeOrder.locator('.detail-table').evaluate(table=>{

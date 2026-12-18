@@ -33,7 +33,7 @@ const searchColumns=[
 ];
 const {cancelled:cancelledLabel,...progressStatuses}=statuses;
 const progressColumns=[['progress','状態',progressStatuses],['delivery_display','納品先'],['requested_ship_date','出荷日'],
-  ['product_name','商品名'],['packed_quantity','合計注文数'],['unprepared_quantity','残りの準備数'],['work_note','備考']];
+  ['product_name','商品名'],['packed_quantity','合計注文数'],['unprepared_quantity','残りの準備数']];
 const numericListColumns=new Set(['shipment_progress','packed_quantity','unprepared_quantity']);
 const productColumns=[['category','カテゴリ'],['name','商品名'],['specification','規格'],['measure_unit','出荷集計の単位'],['pack_size','入数'],
   ['packing','1個口の荷姿'],['code','JANコード'],['notes','備考'],['clients','取扱取引先'],['conversion','集計数量'],['active','有効']];
@@ -105,7 +105,6 @@ function listRows(columns,progress){
       product_name:progress?lineProductWithPhotos(products.get(o.product_id),esc(o.product_name??'—')):'',
       packed_quantity:progressQuantityDisplay(o.packed_quantity,o.ordered_cases,o.ordered_loose),
       unprepared_quantity:progressQuantityDisplay(o.unprepared_quantity,o.unprepared_cases,o.unprepared_loose),
-      work_note:`<div class="progress-line-note">${esc(o.work_note??'')}</div>`,
       shipment_progress:`${o.shipped_item_count} / ${o.item_count}`,creator_name:esc(o.creator_name),
       updated_at:time(o.updated_at,progress?'Asia/Tokyo':undefined)
     };
@@ -386,7 +385,19 @@ async function openOrder(id){
   },order.open?'order-error':undefined);
 }
 function editOrder(){const {header:h,items,attachments}=state.detail;if(!canEditOrder())return;const {department,departments:categoryIds,...header}=h;state.draft={id:h.id,revision:h.revision,header,amending:h.status==='confirmed',items:items.map(i=>({id:i.id,product_id:i.product_id,quantity:String(i.quantity),loose_quantity:String(i.loose_quantity||'')})),attachments:[...(attachments||[])]};state.dirty=false;renderDraft();}
-function canEditOrder(){const h=state.detail?.header;return h&&capabilities().canOperate&&(['draft','returned'].includes(h.status)||(h.status==='confirmed'&&h.progress!=='shipped'))&&(h.created_by===state.session.workerId||capabilities().canMaster);}
+function canEditOrder(){
+  const h=state.detail?.header;
+  if(!h||!capabilities().canOperate)return false;
+  const own=h.created_by===state.session.workerId;
+  if(h.status==='pending')return own;
+  return (['draft','returned'].includes(h.status)||(h.status==='confirmed'&&h.progress!=='shipped'))&&(own||capabilities().canMaster);
+}
+function canDeleteOrder(){
+  const h=state.detail?.header;
+  if(!h||!capabilities().canOperate||state.detail.shipments.some(shipment=>!shipment.voided_at))return false;
+  if(h.status==='pending')return h.created_by===state.session.workerId;
+  return h.status==='cancelled'&&capabilities().canMaster;
+}
 function refreshPackTotals(formId,draft){
   const form=$(formId);
   if(!form||!draft)return;
@@ -448,6 +459,7 @@ function renderDraft(target='order-body'){
   const inline=target==='entry-body';
   if(!inline)orderHeading();
   const d=inline?state.entryDraft:state.draft,h=d.header,available=clientProducts(h.client_id);
+  const savingChanges=d.amending||h.status==='pending';
   const client=state.boot.clients.find(c=>c.id===h.client_id);
   const canAddProduct=client?.active&&(d.items.length<100||d.items.some(item=>!item.product_id));
   unobserveProductPhotos($(target));
@@ -466,7 +478,7 @@ function renderDraft(target='order-body'){
   <div class="row draft-add-row">${button('add-item','明細追加','plus')}</div>
   <div class="draft-total"><span>明細数 <strong>${d.items.length}件</strong></span><span>合計数量 <output data-pack-total aria-label="全明細の合計数量">—</output></span></div>
   ${attachmentSection(d.attachments,!d.amending)}
-  <div class="dialog-actions">${inline?button('clear-entry','クリア','reset','secondary left'):button('close-order','取消','close','secondary left')}${d.amending?`<button class="primary" type="submit">${icon('save')}注文の変更を保存</button>`:`${inline?'':`<button class="secondary" type="submit" name="intent" value="draft">${icon('save')}下書き保存</button>`}<button class="primary" type="submit" name="intent" value="submit">${icon('send')}注文入力を確定</button>`}</div></form>`;
+  <div class="dialog-actions">${inline?button('clear-entry','クリア','reset','secondary left'):button('close-order','取消','close','secondary left')}${savingChanges?`<button class="primary" type="submit">${icon('save')}注文の変更を保存</button>`:`${inline?'':`<button class="secondary" type="submit" name="intent" value="draft">${icon('save')}下書き保存</button>`}<button class="primary" type="submit" name="intent" value="submit">${icon('send')}注文入力を確定</button>`}</div></form>`;
   refreshPackTotals(inline?'entry-form':'draft-form',d);
   bindDraftChoices($(target));
   observeProductPhotos($(target));
@@ -558,14 +570,10 @@ function detailQuantities(item){
 }
 function renderOrderLine(item,product,canWork,cancelled){
   const pending=state.progressDrafts.get(item.id);
-  const editable=canWork&&hasRemaining(item);
   const badges=itemProgressBadges(item,pending);
   const progress=canWork?`<button type="button" class="line-progress-button" data-action="edit-line-progress" data-id="${esc(item.id)}"
     aria-label="${esc(item.product_name)}の進捗を変更">${badges}</button>`:badges;
   const quantities=detailQuantities(item);
-  const note=pending?.note??item.work_note??'';
-  const noteDisplay=editable?`<input type="text" data-progress-note="${esc(item.id)}" value="${esc(note)}"
-    aria-label="${esc(item.product_name)}の備考" maxlength="2000">`:`<span class="note">${esc(note)}</span>`;
   const name=`<strong>${esc(item.product_name)}</strong><small>${esc([item.product_code,item.specification].filter(Boolean).join(' / '))}</small>`;
   const photoSlots=product?productPhotoSlots(product):[];
   return `<tr${canWork?` data-progress-line="${esc(item.id)}"`:''}><td class="detail-media">
@@ -578,7 +586,6 @@ function renderOrderLine(item,product,canWork,cancelled){
     <td class="numeric item-quantities" data-line-quantity="ready">${detailQuantity('出荷できる数量',cancelled?null:quantities.ready,item.effective_pack_size)}</td>
     <td class="numeric item-quantities" data-line-quantity="shipped">${detailQuantity('出荷済み数量',quantities.shipped,item.effective_pack_size)}
       <div class="meter"><span style="width:${shippedPercent(item)}%"></span></div></td>
-    <td class="detail-note"><span class="detail-quantity-label">備考</span>${noteDisplay}</td>
   </tr>`;
 }
 function shipmentProducts(shipment){
@@ -617,7 +624,7 @@ function renderDetail(){
   ${state.detailNotice?`<div class="saved-notice" role="status">${esc(state.detailNotice)}</div>`:''}
   <div class="row order-detail-actions">${badge(h.progress)}
     <div class="order-detail-registrant"><small>登録担当者</small><strong>${esc(h.creator_name)}</strong></div></div>
-  <div class="row order-detail-controls">${canEditOrder()?button('edit-order','注文を変更','edit'):''}${capabilities().canApprove&&h.status==='pending'?button('approve-order','注文を確定','approve','primary')+button('return-order','差戻し','reset'):''}${capabilities().canApprove&&h.status!=='cancelled'&&!shipped?button('cancel-order','注文取消','close','danger'):''}${capabilities().canMaster&&h.status==='cancelled'&&!shipped?button('delete-order','注文を完全削除','trash','danger'):''}</div>
+  <div class="row order-detail-controls">${canEditOrder()?button('edit-order','注文を変更','edit'):''}${capabilities().canApprove&&h.status==='pending'?button('approve-order','注文を確定','approve','primary')+button('return-order','差戻し','reset'):''}${capabilities().canApprove&&h.status!=='cancelled'&&!shipped?button('cancel-order','注文取消','close','danger'):''}${canDeleteOrder()?button('delete-order',h.status==='pending'?'注文を削除':'注文を完全削除','trash','danger'):''}</div>
   ${h.return_reason?`<div class="error">差戻し理由：${esc(h.return_reason)}</div>`:''}
   <dl class="definition-grid" id="detail-header">
     ${definition('取引先',h.client_name)}
@@ -627,7 +634,7 @@ function renderDetail(){
     ${definition('備考',h.notes)}
   </dl>
   <div class="section-heading"><h3>注文明細</h3></div>
-  ${tableRegion('注文明細の表')}<table class="detail-table"><thead><tr><th scope="col">状態・画像</th><th scope="col">商品・規格</th><th scope="col">入数</th><th scope="col">合計注文数</th><th scope="col">残りの準備数</th><th scope="col">出荷できる数量</th><th scope="col">出荷済み数量</th><th scope="col">備考</th></tr></thead>
+  ${tableRegion('注文明細の表')}<table class="detail-table"><thead><tr><th scope="col">状態・画像</th><th scope="col">商品・規格</th><th scope="col">入数</th><th scope="col">合計注文数</th><th scope="col">残りの準備数</th><th scope="col">出荷できる数量</th><th scope="col">出荷済み数量</th></tr></thead>
     <tbody>${items.map(item=>renderOrderLine(item,products.get(item.product_id),canWork,h.status==='cancelled')).join('')}</tbody></table></div>
   ${canWork?`<div class="row detail-save-actions">${button('save-line-progress','明細を保存','save','primary',`id="save-line-progress" disabled`)}</div>`:''}
   ${attachmentSection(state.detail.attachments)}
@@ -800,12 +807,13 @@ function shipmentForm(item){
 }
 function deleteOrderDialog(){
   const h=state.detail.header;
-  if(!capabilities().canMaster||h.status!=='cancelled')return;
-  actionDialog('注文を完全削除',`<form id="delete-order-form" data-id="${esc(h.id)}" data-revision="${h.revision}">
+  if(!canDeleteOrder())return;
+  const pending=h.status==='pending';
+  actionDialog(pending?'注文を削除':'注文を完全削除',`<form id="delete-order-form" data-id="${esc(h.id)}" data-revision="${h.revision}">
     <p>${orderNumber(h.order_no)}　${esc(h.client_name)}</p>
-    <p>注文明細・添付画像・出荷履歴も削除されます。元に戻せません。</p>
+    <p>注文明細・添付画像${pending?'':'・出荷履歴'}も削除されます。元に戻せません。</p>
     <div class="dialog-actions"><button type="button" class="secondary" data-action="close-action" autofocus>戻る</button>
-      <button type="submit" class="danger">${icon('trash')}完全削除する</button></div>
+      <button type="submit" class="danger">${icon('trash')}${pending?'削除する':'完全削除する'}</button></div>
   </form>`);
 }
 function dismissOrderDetail(){
@@ -2212,11 +2220,6 @@ document.addEventListener('input',event=>{
     return;
   }
   if(event.target.closest('#detail-header')&&event.target.matches('input[type=date]')){markDetailChanges();return;}
-  if(event.target.hasAttribute('data-progress-note')){
-    const item=editableProgressItem(event.target.dataset.progressNote);
-    if(item)stageLineProgress(item,{note:event.target.value});
-    return;
-  }
   if(event.target.id==='progress-column-text'&&columnMenu){
     changeColumnFilter(columnMenu,{...state.filters[columnMenu.scope].columns[columnMenu.key],text:event.target.value},true);return;
   }
@@ -2340,7 +2343,7 @@ document.addEventListener('submit',async event=>{
   if(form.id==='packing-import-form'){await saveProductImport(form,event.submitter?.value==='all');return;}
   if(form.id==='client-import-form'){await saveClientImport();return;}
   if(form.id==='draft-form'||form.id==='entry-form'){
-    const ctx=draftContext(form),submit=ctx.inline||event.submitter?.value==='submit';
+    const ctx=draftContext(form),submit=ctx.inline||ctx.draft.header.status==='pending'||event.submitter?.value==='submit';
     if(ctx.inline&&state.entrySaving)return;
     const pending=[...form.querySelectorAll('[data-draft-choice]:not(:disabled)')].find(input=>input.value!==input.defaultValue);
     if(pending){
@@ -2368,7 +2371,7 @@ document.addEventListener('submit',async event=>{
         data=await rpc('orders_save',{p_order_id:d.id,p_revision:d.revision,p_header:{...d.header,attachments},p_items:items,p_submit:submit});
       }
       state.progressDrafts.clear();
-      const message=d.amending?'注文の変更を保存しました。':submit?'注文入力を確定しました。事務確認待ちです。':'下書きを保存しました。';
+      const message=d.amending||d.header.status==='pending'?'注文の変更を保存しました。':submit?'注文入力を確定しました。事務確認待ちです。':'下書きを保存しました。';
       if(ctx.inline){
         state.entryDraft=null;state.entryDirty=false;
         if(state.view==='input')renderInput();

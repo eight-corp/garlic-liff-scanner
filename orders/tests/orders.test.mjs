@@ -75,8 +75,9 @@ test('arrival date survives older edits and cancelled orders can be found and pe
     const attachment={id:crypto.randomUUID(),name:'注文画像.jpg',data:'/9j/2Q=='}
     detail=await save({...s.header,arrival_date:'2026-10-28',attachments:[attachment]},detail.header.revision,true)
     assert.equal(detail.header.arrival_date,'2026-10-28')
-    await assert.rejects(rpc('admin','orders_delete_order',args()),/取消済み/)
+    await assert.rejects(rpc('admin','orders_delete_order',args()),/登録担当者/)
     detail=await rpc('office','orders_approve',args())
+    await assert.rejects(rpc('admin','orders_delete_order',args()),/取消済み/)
     detail=await rpc('sales','orders_progress',{...args(),p_item_id:s.itemId,p_status:'ready'})
     const shipmentId=crypto.randomUUID()
     detail=await rpc('sales','orders_ship',{...args(),p_shipment_id:shipmentId,p_data:{
@@ -106,6 +107,42 @@ test('arrival date survives older edits and cancelled orders can be found and pe
       (select count(*)::int from orders_events where order_id is not null) order_events`)
     assert.deepEqual(removed.rows,[{items:0,shipments:0,shipment_items:0,attachments:0,order_events:0}])
     assert.equal((await db.query("select count(*)::int total from orders_events where kind='delete_order' and order_id is null")).rows[0].total,1)
+  }finally{await db.close()}
+})
+
+test('only the registered operator can edit or delete an order awaiting office review',async()=>{
+  const {db,rpc}=await database()
+  try{
+    const s=await seed(rpc)
+    const attachment={id:crypto.randomUUID(),name:'注文画像.jpg',data:'/9j/2Q=='}
+    const save=(actor,revision,items=s.items,header=s.header,submit=false,worker=actor)=>rpc(actor,'orders_save',{
+      p_worker_id:worker,p_order_id:s.orderId,p_revision:revision,p_header:header,p_items:items,p_submit:submit
+    })
+    const initial=await save('sales',0,s.items,{...s.header,attachments:[attachment]},true)
+    const revision=initial.header.revision
+    const remove=(actor,p_revision=revision,worker=actor)=>rpc(actor,'orders_delete_order',{p_worker_id:worker,p_order_id:s.orderId,p_revision})
+    for(const actor of ['other','office','admin']){
+      await assert.rejects(save(actor,revision),/登録担当者/)
+      await assert.rejects(remove(actor),/登録担当者/)
+    }
+    await assert.rejects(save('viewer',revision),/権限/)
+    await assert.rejects(remove('viewer'),/権限/)
+    await assert.rejects(remove('other',revision,'sales'),/権限/)
+    await assert.rejects(save('other',revision,s.items,s.header,false,'sales'),/権限/)
+    const edited=await save('sales',revision,[{...s.items[0],quantity:7}],{...s.header,notes:'確認待ちで修正'})
+    assert.equal(edited.header.status,'pending')
+    assert.equal(edited.header.submitted_at,initial.header.submitted_at)
+    assert.equal(edited.header.created_by,'sales')
+    assert.equal(edited.header.notes,'確認待ちで修正')
+    assert.equal(Number(edited.items[0].quantity),7)
+    assert.equal(edited.attachments.length,1)
+    assert.equal(edited.events.find(event=>event.kind==='saved').actor_id,'sales')
+    await assert.rejects(rpc('office','orders_approve',{p_order_id:s.orderId,p_revision:revision}),/更新/)
+    await assert.rejects(remove('sales'),/更新/)
+    assert.equal(await remove('sales',edited.header.revision),true)
+    assert.equal((await rpc('sales','orders_list',{p_filters:{status:'pending'}})).total,0)
+    assert.equal((await db.query('select count(*)::int total from orders_attachments where order_id=$1',[s.orderId])).rows[0].total,0)
+    assert.equal((await db.query("select count(*)::int total from orders_events where kind='delete_order' and actor_id='sales'")).rows[0].total,1)
   }finally{await db.close()}
 })
 
