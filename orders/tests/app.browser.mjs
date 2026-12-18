@@ -321,6 +321,13 @@ try {
       await order.getByRole('button',{name:'注文を変更',exact:true}).click();
       const pendingEdit=order.locator('#draft-form');
       assert.equal(await pendingEdit.getByRole('button',{name:'下書き保存',exact:true}).count(),0);
+      const pendingDelivery=pendingEdit.getByRole('combobox',{name:'納品先',exact:true});
+      assert.equal(await pendingDelivery.inputValue(),s.client.name);
+      await pendingDelivery.click();
+      const pendingDeliveryOptions=await draftOptions(pendingDelivery);
+      assert.equal(await pendingDeliveryOptions.locator('[data-choice-value="__saved__"]').count(),0);
+      assert.equal(await pendingDeliveryOptions.locator(`[data-choice-value="${s.client.id}"]`).count(),1);
+      await pendingDelivery.press('Escape');
       await pendingEdit.getByLabel('備考',{exact:true}).fill('確認待ちの修正');
       await pendingEdit.getByRole('button',{name:'注文の変更を保存',exact:true}).click();
       await order.getByRole('status').filter({hasText:'注文の変更を保存しました。'}).waitFor();
@@ -331,9 +338,36 @@ try {
       await rpc('sales','orders_save',{p_order_id:pendingDeleteId,p_revision:0,p_submit:true,
         p_header:{...s.header,requested_ship_date:databaseDay},
         p_items:[{id:crypto.randomUUID(),product_id:s.product.id,quantity:1}]});
+      await db.query('update orders_orders set delivery_id=null,delivery_address=$1,delivery_phone=$2 where id=$3',
+        ['注文時の住所','注文時の電話番号',pendingDeleteId]);
       await sales.getByRole('button',{name:'再読み込み',exact:true}).click();
       const pendingDeleteRow=sales.locator(`tr[data-order="${pendingDeleteId}"]`);
       await pendingDeleteRow.locator('[data-action="open-order"]').click();
+      await order.getByRole('button',{name:'注文を変更',exact:true}).click();
+      assert.equal(await pendingDelivery.inputValue(),s.delivery.name);
+      await pendingDelivery.click();
+      const changedDeliveryOptions=await draftOptions(pendingDelivery);
+      assert.equal(await changedDeliveryOptions.locator('[data-choice-value="__saved__"]').count(),0);
+      assert.equal(await changedDeliveryOptions.locator(`[data-choice-value="${s.delivery.id}"]`).count(),1);
+      await pendingDelivery.press('Escape');
+      await pendingEdit.getByLabel('備考',{exact:true}).fill('納品先名を保持');
+      await pendingEdit.getByRole('button',{name:'注文の変更を保存',exact:true}).click();
+      await order.getByRole('status').filter({hasText:'注文の変更を保存しました。'}).waitFor();
+      assert.equal((await rpc('sales','orders_detail',{p_order_id:pendingDeleteId})).header.delivery_name,s.delivery.name);
+      await order.getByRole('button',{name:'注文を閉じる',exact:true}).click();
+      await db.query('update orders_orders set delivery_name=$1 where id=$2',['注文時の納品先',pendingDeleteId]);
+      await pendingDeleteRow.locator('[data-action="open-order"]').click();
+      await order.getByRole('button',{name:'注文を変更',exact:true}).click();
+      assert.equal(await pendingDelivery.inputValue(),'保存済み：注文時の納品先');
+      await pendingDelivery.click();
+      assert.equal(await changedDeliveryOptions.locator('[data-choice-value="__saved__"]').count(),1);
+      assert.equal(await changedDeliveryOptions.locator(`[data-choice-value="${s.delivery.id}"]`).count(),1);
+      await pendingDelivery.press('Escape');
+      await chooseDraftOption(pendingDelivery,s.delivery.id);
+      assert.equal(await pendingDelivery.inputValue(),s.delivery.name);
+      await pendingEdit.getByRole('button',{name:'注文の変更を保存',exact:true}).click();
+      await order.getByRole('status').filter({hasText:'注文の変更を保存しました。'}).waitFor();
+      assert.equal((await rpc('sales','orders_detail',{p_order_id:pendingDeleteId})).header.delivery_name,s.delivery.name);
       const pendingDeletion=sales.getByRole('dialog',{name:'注文を削除',exact:true});
       await order.getByRole('button',{name:'注文を削除',exact:true}).click();
       await pendingDeletion.getByRole('button',{name:'戻る',exact:true}).click();
@@ -1196,7 +1230,7 @@ try {
       assert.equal(await order.getByLabel('納品日',{exact:true}).inputValue(),'2100-01-02');
       await order.getByLabel('納品日',{exact:true}).fill('2100-01-03');
       assert.equal(await order.locator('[data-item-category]').innerText(),'乾燥にんにく');
-      assert.equal(await order.getByLabel('納品先',{exact:true}).getAttribute('data-choice-id'),'__saved__');
+      assert.equal(await order.getByLabel('納品先',{exact:true}).getAttribute('data-choice-id'),extraDeliveryId);
       await chooseDraftOption(order.getByRole('combobox',{name:'納品先',exact:true}),s.delivery.id);
       await order.getByLabel('注文ケース数',{exact:true}).fill('2');
       await order.getByRole('button',{name:'下書き保存',exact:true}).click();

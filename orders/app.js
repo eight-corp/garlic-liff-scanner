@@ -384,6 +384,10 @@ function savedDraftDelivery(draft){
   const saved=state.detail?.header;
   return saved?.id===draft.id&&saved.client_id===draft.header.client_id&&saved.delivery_name?saved:null;
 }
+function matchingDelivery(deliveries,saved){
+  const matches=deliveries.filter(delivery=>delivery.name===saved.delivery_name);
+  return matches.find(delivery=>delivery.id===saved.delivery_id)??(matches.length===1?matches[0]:null);
+}
 function draftChoiceField(target,kind,{itemId='',id='',value='',placeholder,disabled=false}){
   const product=kind==='products',label=product?'品名':entryMasterLabels[kind];
   const control=draftChoiceId(target,kind,itemId);
@@ -402,8 +406,10 @@ function draftChoiceField(target,kind,{itemId='',id='',value='',placeholder,disa
 function deliverySelect(draft,target){
   const h=draft.header,client=state.boot.clients.find(c=>c.id===h.client_id),saved=savedDraftDelivery(draft);
   const deliveries=(client?.deliveries||[]).filter(d=>d.active);
-  const useSaved=saved&&['delivery_id','delivery_name','delivery_address','delivery_phone'].every(key=>(h[key]||'')===(saved[key]||''));
-  const active=deliveries.find(delivery=>delivery.id===h.delivery_id);
+  const unchanged=saved&&(h.delivery_id||'')===(saved.delivery_id||'')&&h.delivery_name===saved.delivery_name;
+  const registered=unchanged?matchingDelivery(deliveries,saved):null;
+  const useSaved=unchanged&&!registered;
+  const active=registered??deliveries.find(delivery=>delivery.id===h.delivery_id);
   return draftChoiceField(target,'deliveries',{
     id:useSaved?'__saved__':active?.id,value:useSaved?'保存済み：'+saved.delivery_name:active?.name,
     placeholder:client?'納品先名・通称で検索':'先に取引先を選択',disabled:!client||(!client.active&&!deliveries.length&&!saved)
@@ -916,7 +922,7 @@ function pickerChoices({kind,ctx}){
   if(kind==='deliveries'){
     const choices=(state.boot.clients.find(c=>c.id===h.client_id)?.deliveries||[]).filter(d=>d.active).map(d=>({...d,label:d.name,meta:d.alias?'通称 '+d.alias:''}));
     const saved=savedDraftDelivery(ctx.draft);
-    if(saved)choices.unshift({id:'__saved__',label:'保存済み：'+saved.delivery_name});
+    if(saved&&!matchingDelivery(choices,saved))choices.unshift({id:'__saved__',label:'保存済み：'+saved.delivery_name});
     return choices;
   }
   return clientProducts(h.client_id).map(p=>({...p,label:p.name,meta:[categoryName(p.department),p.specification,p.code,productPackingLabel(p)].filter(Boolean).join(' / ')}));
@@ -2416,7 +2422,7 @@ document.addEventListener('submit',async event=>{
       if(d.amending){
         const {delivery_id,requested_ship_date,arrival_date,notes}=d.header;
         const saved=state.detail.header;
-        const destinationChanged=['delivery_id','delivery_name','delivery_address','delivery_phone']
+        const destinationChanged=['delivery_id','delivery_name']
           .some(key=>(d.header[key]||'')!==(saved[key]||''));
         if(destinationChanged&&!d.header.delivery_name.trim())throw new Error('納品先名を選択してください。');
         const header={requested_ship_date,arrival_date,notes,...(destinationChanged?{delivery_id}:{})};
