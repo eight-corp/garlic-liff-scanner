@@ -2066,11 +2066,7 @@ function restoreClientEditor(message=''){
 document.addEventListener('click',async event=>{
   const nav=event.target.closest('[data-view]');if(nav){activateView(nav.dataset.view,nav.dataset.kind);return;}
   const dateField=event.target.closest('[data-order-date]');
-  if(dateField){
-    const input=dateField.querySelector('input');
-    try{if(input.showPicker){input.showPicker();if(event.target!==input)event.preventDefault();}}catch{/* Keep the browser's native date interaction available. */}
-    return;
-  }
+  if(dateField)return;
   const disclosure=event.target.closest('.client-list-disclosure');
   if(disclosure){
     if(event.target.closest('summary')){

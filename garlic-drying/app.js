@@ -94,15 +94,6 @@ openDryingApp().then(active => {
 
 function installDateInputGuard() {
   const input = elements.date;
-  input.addEventListener('click', event => {
-    if (typeof input.showPicker !== 'function') return;
-    try {
-      input.showPicker();
-      event.preventDefault();
-    } catch {
-      // Preserve the browser's native behavior if it cannot open the picker programmatically.
-    }
-  });
   input.addEventListener('input', () => enforceDateLimit(input));
   input.addEventListener('change', () => enforceDateLimit(input));
   installDateInputGuardFor(elements.temperatureDate);
