@@ -44,6 +44,31 @@ const syncInterval=60_000;
 const dayMillis=86_400_000;
 const tokyoOffsetMillis=32_400_000;
 const tokyoDay=()=>Math.floor((Date.now()+tokyoOffsetMillis)/dayMillis);
+const headerClockSyncInterval=60*60*1000;
+const headerClockFormat=new Intl.DateTimeFormat('ja-JP',{
+  timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit',weekday:'short',
+  hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'
+});
+let headerClockAnchor,headerClockTimer;
+function updateHeaderClock(){
+  const now=new Date(headerClockAnchor
+    ?headerClockAnchor.epoch+performance.now()-headerClockAnchor.measuredAt
+    :Date.now());
+  const clock=$('header-clock');
+  clock.dateTime=now.toISOString();
+  clock.textContent=headerClockFormat.format(now);
+  clearTimeout(headerClockTimer);
+  headerClockTimer=setTimeout(updateHeaderClock,1000-(now.getTime()%1000)+5);
+}
+function syncHeaderClock(serverTime,startedAt){
+  const measuredAt=(startedAt+performance.now())/2;
+  if(headerClockAnchor&&measuredAt-headerClockAnchor.measuredAt<headerClockSyncInterval)return;
+  const epoch=Date.parse(serverTime);
+  if(!Number.isFinite(epoch))return;
+  headerClockAnchor={epoch,measuredAt};
+  $('header-clock').title='日本時間（サーバー同期）';
+  updateHeaderClock();
+}
 
 const state={progressTab:'',progressDay:null,lastVersionCheck:null,session:null,boot:null,view:'progress',master:'products',masterQuery:'',list:{rows:[],total:0},version:0,load:0,detail:null,draft:null,entryDraft:null,entryDirty:false,entrySaving:false,progressCategoryDirty:false,progressCategorySaving:false,dirty:false,actionDirty:false,progressDrafts:new Map(),detailNotice:'',syncing:false,filters:{
   progress:{columns:{},offset:0},
@@ -53,7 +78,12 @@ const state={progressTab:'',progressDay:null,lastVersionCheck:null,session:null,
 }};
 function notice(text,error=false,warning=false){$('notice').hidden=!text;$('notice').className=error?'error':warning?'warning':'';$('notice').innerHTML=`<span>${esc(text)}</span><button type="button" class="icon-button" data-action="dismiss-notice" title="閉じる" aria-label="通知を閉じる">${icon('close')}</button>`;}
 function showError(id,error){const box=$(id);box.hidden=false;box.textContent=error.message||String(error);box.scrollIntoView({block:'nearest'});}
-async function rpc(name,args={}){return auth.rpc(name,{p_worker_id:state.session.workerId,...args});}
+async function rpc(name,args={}){
+  const startedAt=performance.now();
+  const data=await auth.rpc(name,{p_worker_id:state.session.workerId,...args});
+  if(name==='orders_bootstrap'||name==='orders_version')syncHeaderClock(data?.server_time,startedAt);
+  return data;
+}
 async function busy(root,fn,errorId){const controls=[...root.querySelectorAll('button,input,select,textarea')].map(el=>[el,el.disabled]);controls.forEach(([el])=>el.disabled=true);root.setAttribute('aria-busy','true');if(errorId)$(errorId).hidden=true;try{return await fn();}catch(error){if(errorId)showError(errorId,error);else notice(error.message,true);return null;}finally{controls.forEach(([el,disabled])=>{if(el.isConnected)el.disabled=disabled;});root.removeAttribute('aria-busy');}}
 function capabilities(){return state.boot||{};}
 function syncLabel(offline=false){$('sync').classList.toggle('offline',offline);$('sync').textContent=offline?'接続できません':'同期 '+new Date().toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'});}
@@ -541,6 +571,7 @@ const hasRemaining=item=>remaining(item)>0||remainingLoose(item)>0;
 const readyCases=item=>Number(item.ready_case_quantity??(item.work_status==='ready'?remaining(item):0));
 const readyLoose=item=>Number(item.ready_loose_quantity??(item.work_status==='ready'?remainingLoose(item):0));
 const canShipItem=item=>readyCases(item)>0||readyLoose(item)>0;
+const workInputStatus=status=>status==='unstarted'?'unstarted':'working';
 function itemProgress(item,draft){
   if(state.detail.header.status!=='confirmed')return state.detail.header.progress;
   if(!hasRemaining(item))return 'shipped';
@@ -548,7 +579,9 @@ function itemProgress(item,draft){
   if(!draft&&item.line_progress)return item.line_progress;
   const status=draft?.status??item.work_status;
   const cases=draft?.prepared_cases??readyCases(item),loose=draft?.prepared_loose??readyLoose(item);
-  return status==='working'&&(cases>0||loose>0)?'partly_ready':status;
+  if(status==='unstarted')return status;
+  if(cases===remaining(item)&&loose===remainingLoose(item))return 'ready';
+  return cases>0||loose>0?'partly_ready':'working';
 }
 function itemProgressBadges(item,draft){
   const status=itemProgress(item,draft);
@@ -675,7 +708,7 @@ function markDetailChanges(){
   $('save-line-progress').disabled=!state.dirty;
 }
 function lineProgressChange(item,change){
-  const saved={status:item.work_status,note:item.work_note??'',prepared_cases:readyCases(item),prepared_loose:readyLoose(item)};
+  const saved={status:workInputStatus(item.work_status),note:item.work_note??'',prepared_cases:readyCases(item),prepared_loose:readyLoose(item)};
   const next={...saved,...state.progressDrafts.get(item.id),...change};
   return Object.keys(saved).every(key=>next[key]===saved[key])?null:next;
 }
@@ -697,8 +730,7 @@ function linePreparation(item,form){
   const prepared_cases=Number(casesText),prepared_loose=Number(looseText);
   const cases=remaining(item),loose=remainingLoose(item);
   if(!/^(?:\d+(?:\.\d{1,3})?)?$/.test(casesText)||!/^\d*$/.test(looseText)||prepared_cases>cases||prepared_loose>loose)return null;
-  const status=prepared_cases===cases&&prepared_loose===loose?'ready':'working';
-  return {status,prepared_cases,prepared_loose};
+  return {status:'working',prepared_cases,prepared_loose};
 }
 function updateShipmentTotal(form){
   const {quantity,loose_quantity}=form.elements;
@@ -710,7 +742,7 @@ function updateShipmentAvailability(item,form,prep){
   form.querySelector('[data-shippable]').textContent=caseAndLoose(readyCases(item),readyLoose(item));
   form.querySelector('button[type="submit"]').disabled=!visible||!canShipItem(item);
 }
-function updateLinePreparation(item,form,statusSelected=false){
+function updateLinePreparation(item,form){
   const {status,prepared_cases,prepared_loose}=form.elements;
   const shipment=$('shipment-form');
   if(status.value==='unstarted'){
@@ -719,19 +751,10 @@ function updateLinePreparation(item,form,statusSelected=false){
     shipment.elements.quantity.value='';
     shipment.elements.loose_quantity.value='';
     updateShipmentTotal(shipment);
-  }else if(statusSelected&&status.value==='ready'){
-    prepared_cases.value=remaining(item)||'';
-    prepared_loose.value=remainingLoose(item)||'';
-  }else if(statusSelected&&status.value==='working'&&linePreparation(item,form)?.status==='ready'){
-    prepared_cases.value='';
-    prepared_loose.value='';
   }
   form.querySelectorAll('[data-prepared-fields]').forEach(field=>{field.hidden=status.value==='unstarted';});
   const prep=linePreparation(item,form);
-  if(prep){
-    status.value=prep.status;
-    $('line-progress-state').innerHTML=itemProgressBadges(item,prep);
-  }
+  if(prep)$('line-progress-state').innerHTML=itemProgressBadges(item,prep);
   updateShipmentAvailability(item,shipment,prep);
 }
 function openLineProgress(id){
@@ -745,9 +768,9 @@ function openLineProgress(id){
     actionDialog('出荷済みの商品',heading+historySection+`<div class="dialog-actions">${button('close-action','閉じる','close')}</div>`);
     return;
   }
-  const choices=Object.entries(workStatuses).map(([id,name])=>({id,name}));
+  const choices=Object.entries(workStatuses).filter(([id])=>id!=='ready').map(([id,name])=>({id,name}));
   const draft=state.progressDrafts.get(id);
-  const status=draft?.status??item.work_status;
+  const status=workInputStatus(draft?.status??item.work_status);
   actionDialog('進捗を変更',`${heading}<form id="line-progress-form" data-id="${esc(id)}">
     <div class="line-progress-fields">
       <label>進捗<select name="status" aria-label="進捗" autofocus>${choices.map(choice=>
@@ -2247,7 +2270,7 @@ document.addEventListener('input',event=>{
     const item=editableProgressItem(progressForm.dataset.id);
     if(item){
       $('line-progress-saved').hidden=true;
-      updateLinePreparation(item,progressForm,event.target.name==='status');
+      updateLinePreparation(item,progressForm);
     }
     return;
   }
@@ -2678,7 +2701,8 @@ function scheduleProgressDayRefresh(){
 async function start(){try{state.session=await auth.session();if(!state.session){if(!auth.getToken()){location.replace('../menu.html');return;}throw new Error('ログインを確認できません。接続を確認してください。');}if(!auth.allows(state.session,'black_garlic_shipping')){location.replace('../menu.html');return;}$('businessLogout').hidden=false;$('worker').textContent=state.session.workerName+' / '+({admin:'管理者',operator:'作業者',viewer:'閲覧者'}[state.session.permissions.black_garlic_shipping]||'');await bootstrap();await activateView('progress');syncLabel();}catch(error){$('view').removeAttribute('aria-busy');$('view').innerHTML=`<div class="connection-error"><p>${esc(error.message)}</p><button type="button" class="secondary" data-action="retry">${icon('refresh')}再試行</button></div>`;syncLabel(true);}}
 document.addEventListener('click',event=>{if(event.target.closest('[data-action="retry"]'))void start();});
 window.addEventListener('online',()=>void synchronize({reconnected:true}));
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)void synchronize();});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){updateHeaderClock();void synchronize();}});
+updateHeaderClock();
 setInterval(()=>void synchronize(),syncInterval);
 scheduleProgressDayRefresh();
 setInterval(()=>{if(!document.hidden)void auth.session();},240000);

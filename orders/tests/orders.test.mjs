@@ -31,7 +31,10 @@ test('loose pieces are saved, shipped separately and restored by shipment cancel
     assert.equal(list.rows[0].packed_quantity,'5','Loose-only lines have an exact total without a pack size')
     const args=()=>({p_order_id:s.orderId,p_revision:detail.header.revision})
     detail=await rpc('office','orders_approve',args())
-    detail=await rpc('sales','orders_progress',{...args(),p_item_id:s.itemId,p_status:'ready'})
+    await assert.rejects(rpc('sales','orders_progress',{...args(),p_item_id:s.itemId,p_status:'ready'}),/自動で設定/)
+    await assert.rejects(rpc('sales','orders_save_progress',{...args(),p_changes:[{item_id:s.itemId,status:'ready',prepared_cases:0,prepared_loose:1}]}),/自動で設定/)
+    detail=await rpc('sales','orders_save_progress',{...args(),p_changes:[{item_id:s.itemId,status:'working',prepared_cases:0,prepared_loose:5}]})
+    assert.equal(detail.header.progress,'ready')
     assert.deepEqual(amounts((await getList()).rows[0]),['5','0','5','0'])
     const ship=(loose,shipmentId=crypto.randomUUID())=>rpc('sales','orders_ship',{...args(),p_shipment_id:shipmentId,
       p_data:{shipped_on:'2026-10-25',items:[{item_id:s.itemId,quantity:0,loose_quantity:loose}]}})
@@ -78,7 +81,7 @@ test('arrival date survives older edits and cancelled orders can be found and pe
     await assert.rejects(rpc('admin','orders_delete_order',args()),/登録担当者/)
     detail=await rpc('office','orders_approve',args())
     await assert.rejects(rpc('admin','orders_delete_order',args()),/取消済み/)
-    detail=await rpc('sales','orders_progress',{...args(),p_item_id:s.itemId,p_status:'ready'})
+    detail=await rpc('sales','orders_save_progress',{...args(),p_changes:[{item_id:s.itemId,status:'working',prepared_cases:10,prepared_loose:0}]})
     const shipmentId=crypto.randomUUID()
     detail=await rpc('sales','orders_ship',{...args(),p_shipment_id:shipmentId,p_data:{
       shipped_on:'2026-10-25',items:[{item_id:s.itemId,quantity:1}]
@@ -187,7 +190,8 @@ test('orders follow approval, progress and partial shipment rules without changi
       detail=await decision('office','approve')
       assert.equal(detail.header.status,'confirmed')
       await assert.rejects(save(),/書き換え/)
-      detail=await rpc('sales','orders_progress',{p_order_id:s.orderId,p_revision:detail.header.revision,p_item_id:s.itemId,p_status:'ready',p_note:'完了'})
+      detail=await rpc('sales','orders_save_progress',{p_order_id:s.orderId,p_revision:detail.header.revision,
+        p_changes:[{item_id:s.itemId,status:'working',prepared_cases:10,prepared_loose:0,note:'完了'}]})
     })
     const shipmentId=crypto.randomUUID()
     const shipment={shipped_on:'2026-10-22',carrier_id:s.carrier.id,tracking_no:'A-001',notes:'分納',items:[{item_id:s.itemId,quantity:4}]}

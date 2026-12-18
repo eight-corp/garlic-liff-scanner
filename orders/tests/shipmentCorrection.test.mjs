@@ -13,7 +13,10 @@ test('shipment reductions preserve the original and return only the selected qua
       p_items:[{...s.items[0],loose_quantity:3},{id:blackId,product_id:s.black.id,quantity:2}]});
     const params=()=>({p_order_id:s.orderId,p_revision:order.header.revision});
     order=await rpc('office','orders_approve',params());
-    order=await rpc('sales','orders_save_progress',{...params(),p_changes:[s.itemId,blackId].map(item_id=>({item_id,status:'ready'}))});
+    order=await rpc('sales','orders_save_progress',{...params(),p_changes:[
+      {item_id:s.itemId,status:'working',prepared_cases:10,prepared_loose:3},
+      {item_id:blackId,status:'working',prepared_cases:2,prepared_loose:0}
+    ]});
     const originalId=crypto.randomUUID();
     order=await rpc('sales','orders_ship',{...params(),p_shipment_id:originalId,p_data:{
       shipped_on:'2026-10-25',carrier_id:s.carrier.id,tracking_no:'TEST-001',

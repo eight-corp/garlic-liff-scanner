@@ -315,7 +315,8 @@ select i.id,i.order_id,i.product_id,i.product_code,i.product_name,i.specificatio
   case
     when coalesce(shipped.quantity,0)>=i.quantity and coalesce(shipped.loose_quantity,0)>=i.loose_quantity then 'shipped'
     when coalesce(shipped.quantity,0)>0 or coalesce(shipped.loose_quantity,0)>0 then 'partial'
-    when i.work_status='ready' then 'ready'
+    when i.work_status='ready' or (i.work_status='working' and i.prepared_quantity=i.quantity
+      and i.prepared_loose_quantity=i.loose_quantity) then 'ready'
     when i.work_status='working' and (i.prepared_quantity>0 or i.prepared_loose_quantity>0) then 'partly_ready'
     when i.work_status='working' then 'working'
     else 'confirmed'
@@ -412,7 +413,8 @@ begin
       ||':'||(select revision::text from orders_private.progress_settings where singleton)
       ||':'||(select coalesce(sum(revision),0)::text from public.orders_product_units)
       ||':'||(select coalesce(sum(revision),0)::text from public.orders_clients)
-      ||':'||(select coalesce(sum(revision),0)::text from public.orders_products));
+      ||':'||(select coalesce(sum(revision),0)::text from public.orders_products),
+    'server_time',clock_timestamp());
 end; $$;
 create or replace function public.orders_version(p_worker_id text)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
@@ -426,7 +428,7 @@ begin
       ||':'||(select coalesce(sum(revision),0)::text from public.orders_clients)
       ||':'||(select coalesce(sum(revision),0)::text from public.orders_products),
     'canOperate',public.business_can('black_garlic_shipping','operator'),'canApprove',orders_private.can_approve(),
-    'canMaster',public.business_can('black_garlic_shipping','admin'));
+    'canMaster',public.business_can('black_garlic_shipping','admin'),'server_time',clock_timestamp());
 end; $$;
 create or replace function public.orders_save_progress_tabs(p_worker_id text,p_revision integer,p_tabs jsonb)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $progress_tabs$
@@ -1129,17 +1131,17 @@ create or replace function orders_private.set_line_progress(p_worker_id text,p_o
 returns void language plpgsql set search_path=pg_catalog,public as $line_progress$
 declare i record; v_cases numeric; v_loose numeric; v_remaining_cases numeric; v_remaining_loose numeric; v_status text:=p_status;
 begin
-  if p_status is null or p_status not in ('unstarted','working','ready') then raise exception '進捗が不正です。'; end if;
+  if p_status is null or p_status not in ('unstarted','working') then
+    raise exception '作業前または作業中を指定してください。出荷準備完了は準備済み数量に応じて自動で設定されます。';
+  end if;
   select * into i from orders_private.item_summary where id=p_item_id and order_id=p_order_id
     and (shipped_quantity<quantity or shipped_loose_quantity<loose_quantity);
   if not found then raise exception '未出荷の明細が見つかりません。'; end if;
   v_remaining_cases:=i.quantity-i.shipped_quantity;
   v_remaining_loose:=i.loose_quantity-i.shipped_loose_quantity;
-  if p_status='ready' then
-    v_cases:=v_remaining_cases; v_loose:=v_remaining_loose;
-  elsif p_status='working' then
-    v_cases:=coalesce(p_prepared_cases,case when i.work_status='working' then i.ready_case_quantity else 0 end);
-    v_loose:=coalesce(p_prepared_loose,case when i.work_status='working' then i.ready_loose_quantity else 0 end);
+  if p_status='working' then
+    v_cases:=coalesce(p_prepared_cases,i.ready_case_quantity);
+    v_loose:=coalesce(p_prepared_loose,i.ready_loose_quantity);
     if v_cases<0 or v_cases<>round(v_cases,3) or v_cases>v_remaining_cases
       or v_loose<0 or v_loose<>trunc(v_loose) or v_loose>v_remaining_loose then
       raise exception '準備済み数量は未出荷残数以内で入力してください。';

@@ -62,6 +62,17 @@ try {
       await page.clock.install({time:new Date(databaseDay+'T12:00:00+09:00')});
       await page.goto('https://orders.test/orders/');
       await page.getByRole('heading',{name:'進捗一覧',exact:true}).waitFor();
+      const clock=page.locator('#header-clock');
+      assert.equal(await clock.getAttribute('title'),'日本時間（サーバー同期）');
+      assert.ok(Math.abs(Date.parse(await clock.getAttribute('datetime'))-Date.parse((await rpc(actor,'orders_version')).server_time))<3000);
+      assert.match(await clock.innerText(),/[日月火水木金土].*\d{2}:\d{2}:\d{2}/);
+      const firstClockTime=Date.parse(await clock.getAttribute('datetime'));
+      await page.clock.fastForward(1250);
+      assert.ok(Date.parse(await clock.getAttribute('datetime'))>firstClockTime);
+      assert.equal(await clock.evaluate(el=>{
+        const clockBox=el.getBoundingClientRect(),header=el.closest('header').getBoundingClientRect();
+        return Math.abs(clockBox.left+clockBox.right-header.left-header.right)<3&&clockBox.width<=header.width;
+      }),true);
       assert.equal(await page.locator('.main-nav [aria-current=page]').innerText(),'進捗一覧');
       const mainTabs=['注文入力','進捗一覧','出荷集計','注文検索','商品一覧','取引先一覧','配送業者一覧'];
       if(role==='admin')mainTabs.push('進捗カテゴリ');
@@ -424,7 +435,13 @@ try {
         form.elements.prepared_cases.value,form.elements.prepared_loose.value
       ]),['','']);
       assert.deepEqual(await ship.evaluate(form=>[form.elements.quantity.value,form.elements.loose_quantity.value]),['','']);
-      await lineProgress.getByLabel('進捗',{exact:true}).selectOption('ready');
+      assert.deepEqual(await lineProgress.getByLabel('進捗',{exact:true}).locator('option').allTextContents(),['作業前','作業中']);
+      await lineProgress.getByLabel('進捗',{exact:true}).selectOption('working');
+      assert.equal(await lineProgress.getByLabel('準備済みケース数',{exact:true}).inputValue(),'');
+      await lineProgress.getByLabel('準備済みケース数',{exact:true}).fill('10');
+      assert.equal(await lineProgress.locator('#line-progress-state').innerText(),'一部出荷準備完了');
+      await lineProgress.getByLabel('準備済みバラ個数',{exact:true}).fill('3');
+      assert.equal(await lineProgress.locator('#line-progress-state').innerText(),'出荷準備完了');
       assert.equal(await shipSubmit.isDisabled(),true);
       assert.equal(await shipQuantity.inputValue(),'');
       assert.equal(await shipLoose.inputValue(),'');
@@ -440,9 +457,13 @@ try {
       await closeProgress.click();
       assert.equal(await saveLines.isDisabled(),true);
       await lineRow.locator('[data-line-quantity="ordered"]').click();
-      await lineProgress.getByLabel('進捗',{exact:true}).selectOption('ready');
+      await lineProgress.getByLabel('進捗',{exact:true}).selectOption('working');
+      await lineProgress.getByLabel('準備済みケース数',{exact:true}).fill('10');
+      await lineProgress.getByLabel('準備済みバラ個数',{exact:true}).fill('3');
       await reflect.click();
       await preparationSaved.waitFor();
+      assert.equal(await lineProgress.locator('#line-progress-state').innerText(),'出荷準備完了');
+      assert.equal(await lineProgress.getByLabel('進捗',{exact:true}).inputValue(),'working');
       assert.equal(await shipSubmit.isEnabled(),true);
       assert.equal(await lineProgress.getByLabel('準備済みケース数',{exact:true}).inputValue(),'10');
       assert.equal(await lineProgress.getByLabel('準備済みバラ個数',{exact:true}).inputValue(),'3');
@@ -548,7 +569,8 @@ try {
       assert.equal(await officeOrder.getByLabel('出荷日',{exact:true}).inputValue(),'2099-12-21');
       if(artifacts)await sales.screenshot({path:path.join(artifacts,`orders-partial-${width}.png`)});
       await lineRow.locator('[data-line-quantity="ordered"]').click();
-      await lineProgress.getByLabel('進捗',{exact:true}).selectOption('ready');
+      await lineProgress.getByLabel('準備済みケース数',{exact:true}).fill('6');
+      await lineProgress.getByLabel('準備済みバラ個数',{exact:true}).fill('2');
       assert.equal(await lineProgress.getByLabel('準備済みケース数',{exact:true}).inputValue(),'6');
       assert.equal(await lineProgress.getByLabel('準備済みバラ個数',{exact:true}).inputValue(),'2');
       await reflect.click();
@@ -568,7 +590,8 @@ try {
       await lineProgress.getByLabel('進捗',{exact:true}).selectOption('working');
       assert.equal(await lineProgress.getByLabel('準備済みケース数',{exact:true}).inputValue(),'');
       assert.equal(await lineProgress.getByLabel('準備済みバラ個数',{exact:true}).inputValue(),'');
-      await lineProgress.getByLabel('進捗',{exact:true}).selectOption('ready');
+      await lineProgress.getByLabel('準備済みケース数',{exact:true}).fill('6');
+      await lineProgress.getByLabel('準備済みバラ個数',{exact:true}).fill('2');
       assert.equal(await shipSubmit.isDisabled(),true);
       assert.equal(await shipQuantity.inputValue(),'');
       assert.equal(await shipLoose.inputValue(),'');
@@ -1515,7 +1538,7 @@ try {
         const orderParams=()=>({p_order_id:detail.header.id,p_revision:detail.header.revision});
         detail=await rpc('office','orders_approve',orderParams());
         detail=await rpc('sales','orders_save_progress',{...orderParams(),
-          p_changes:items.map(item=>({item_id:item.id,status:'ready'}))});
+          p_changes:items.map(item=>({item_id:item.id,status:'working',prepared_cases:item.quantity,prepared_loose:0}))});
         await sales.reload();
         await sales.getByRole('button',{name:testClient+'の注文を開く',exact:true}).first().click();
         await order.getByRole('button',{name:testProduct+'の進捗を変更',exact:true}).click();
@@ -1634,8 +1657,8 @@ try {
           p_header:{...s.header,requested_ship_date:'2099-12-20'},
           p_items:[{id:amendedItemId,product_id:s.product.id,quantity:10}],p_submit:true});
         amended=await rpc('office','orders_approve',{p_order_id:amendedOrderId,p_revision:amended.header.revision});
-        amended=await rpc('sales','orders_progress',{p_order_id:amendedOrderId,p_revision:amended.header.revision,
-          p_item_id:amendedItemId,p_status:'ready',p_note:''});
+        amended=await rpc('sales','orders_save_progress',{p_order_id:amendedOrderId,p_revision:amended.header.revision,
+          p_changes:[{item_id:amendedItemId,status:'working',prepared_cases:10,prepared_loose:0}]});
         await sales.reload();
         await sales.locator(`tr[data-order="${amendedOrderId}"] [data-action="open-order"]`).first().click();
         const amendedDialog=sales.locator('#order-dialog');

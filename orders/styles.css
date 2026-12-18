@@ -186,6 +186,15 @@ img[data-rotation="270"] { rotate: 270deg; }
 
 
 .main-nav.business-tab-bar { grid-auto-columns: minmax(44px, 1fr); overflow-x: auto; scrollbar-width: none; overscroll-behavior-inline: contain; }
+.app-header { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); }
+.app-header .brand { justify-self: start; max-width: 100%; }
+.app-header .header-actions { justify-self: end; }
+.header-clock { justify-self: center; white-space: nowrap; font-size: clamp(24px,2.5vw,34px); font-weight: 700; color: var(--green); line-height: 1.25; font-variant-numeric: tabular-nums; }
+@media (max-width: 900px) {
+  .app-header { grid-template-columns: minmax(0,1fr) auto; row-gap: 4px; }
+  .app-header .header-actions { grid-column: 2; grid-row: 1; }
+  .header-clock { grid-column: 1/-1; grid-row: 2; font-size: clamp(20px,4vw,28px); }
+}
 @media (max-width: 420px) {
   .main-nav.business-tab-bar > button > svg { width: 16px; height: 16px; }
 }

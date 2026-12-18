@@ -40,14 +40,13 @@ test('mixed product categories are not stored on the order and work in lists, up
     mixed=await save([{...items[0],quantity:1500},{...items[1],quantity:7}],mixed.header.revision,true);
     const params=()=>({p_order_id:id,p_revision:mixed.header.revision});
     mixed=await rpc('office','orders_approve',params());
-    const status=(item,status)=>rpc('sales','orders_progress',{...params(),p_item_id:item.id,p_status:status});
     const shipBlack=(quantity=7,shipmentId=crypto.randomUUID())=>rpc('sales','orders_ship',{...params(),p_shipment_id:shipmentId,
       p_data:{shipped_on:'2026-10-25',items:[{item_id:items[1].id,quantity}]}});
     await assert.rejects(shipBlack(),/作業中または出荷準備完了/);
     const batch=(p_changes,actor='sales',revision=mixed.header.revision)=>rpc(actor,'orders_save_progress',{
       p_order_id:id,p_revision:revision,p_changes,
     });
-    const readyBlack={item_id:items[1].id,status:'ready',note:'黒の作業備考'};
+    const readyBlack={item_id:items[1].id,status:'working',prepared_cases:7,prepared_loose:0,note:'黒の作業備考'};
     await assert.rejects(batch([readyBlack],'viewer'),/権限/);
     await assert.rejects(batch([readyBlack,{item_id:crypto.randomUUID(),status:'working',note:'保存されない'}]),/未出荷の明細/);
     const unchanged=await rpc('sales','orders_detail',{p_order_id:id});
@@ -80,9 +79,9 @@ test('mixed product categories are not stored on the order and work in lists, up
     assert.deepEqual((await detailList({status:'working'})).rows.map(row=>row.line_id),[items[0].id]);
     assert.deepEqual((await detailList({facet:'progress'})).values,['draft','ready','working']);
     assert.deepEqual((await list({facet:'progress'})).values,['draft','partly_ready']);
-    mixed=await status(items[0],'ready');
+    mixed=await batch([{item_id:items[0].id,status:'working',prepared_cases:1500,prepared_loose:0}]);
     assert.equal(mixed.header.progress,'ready');
-    mixed=await status(items[1],'working');
+    mixed=await batch([{...readyBlack,prepared_cases:0}]);
     assert.equal(mixed.header.progress,'partly_ready');
     await assert.rejects(shipBlack(),/準備済み数量/);
     const prepareBlack={...readyBlack,status:'working',prepared_cases:6,prepared_loose:0};
@@ -136,7 +135,7 @@ test('mixed product categories are not stored on the order and work in lists, up
     assert.deepEqual(await mixedRows(),[[items[0].id,'ready'],[items[1].id,'shipped']]);
     assert.ok(!(await detailList({progress_only:true,facet:'progress'})).values.includes('shipped'));
     assert.ok(!(await rpc('sales','orders_progress_shipping')).lines.some(line=>line.department==='black'));
-    mixed=await rpc('sales','orders_progress',{...params(),p_item_id:items[0].id,p_status:'ready'});
+    mixed=await batch([{item_id:items[0].id,status:'working',prepared_cases:1500,prepared_loose:0}]);
     const firstPartial=crypto.randomUUID();
     for(const [shipmentId,quantity] of [[firstPartial,1234.125],[crypto.randomUUID(),0.125]]){
       mixed=await rpc('sales','orders_ship',{...params(),p_shipment_id:shipmentId,

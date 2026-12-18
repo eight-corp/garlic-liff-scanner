@@ -11,7 +11,8 @@ test('confirmed orders can add, reduce and remove unshipped lines without losing
     const initial=await rpc('sales','orders_save',{p_order_id:s.orderId,p_revision:0,p_header:s.header,p_items:s.items,p_submit:true});
     await assert.rejects(rpc('sales','orders_amend',{p_order_id:s.orderId,p_revision:initial.header.revision,p_items:s.items}),/確定済み/);
     let detail=await rpc('office','orders_approve',{p_order_id:s.orderId,p_revision:initial.header.revision});
-    detail=await rpc('sales','orders_progress',{p_order_id:s.orderId,p_revision:detail.header.revision,p_item_id:s.itemId,p_status:'ready',p_note:''});
+    detail=await rpc('sales','orders_save_progress',{p_order_id:s.orderId,p_revision:detail.header.revision,
+      p_changes:[{item_id:s.itemId,status:'working',prepared_cases:10,prepared_loose:0}]});
     const blackId=crypto.randomUUID();
     const items=(cases,black=true)=>[
       {id:s.itemId,product_id:s.product.id,quantity:cases},
@@ -30,6 +31,7 @@ test('confirmed orders can add, reduce and remove unshipped lines without losing
     await assert.rejects(amend('sales',detail.header.revision,items(12)),/変更された/);
     detail=await amend('sales',detail.header.revision,items(8));
     assert.equal(Number(detail.items[0].ready_case_quantity),8);
+    assert.equal(detail.items[0].line_progress,'ready');
     const shipment={shipped_on:'2026-10-22',carrier_id:s.carrier.id,tracking_no:'A-001',notes:'',items:[{item_id:s.itemId,quantity:4}]};
     detail=await rpc('sales','orders_ship',{p_order_id:s.orderId,p_revision:detail.header.revision,p_shipment_id:crypto.randomUUID(),p_data:shipment});
     assert.equal(detail.header.progress,'partial');
