@@ -1282,6 +1282,8 @@ try {
         return orderedBox.top===row.querySelector('.progress-cell').getBoundingClientRect().top
           &&Math.abs(orderedBox.right-rowBox.right)<2
           &&remaining.getBoundingClientRect().top>orderedBox.top
+          &&Math.abs(remaining.getBoundingClientRect().left-row.querySelector('.detail-photo-cell').getBoundingClientRect().right)<2
+          &&Math.abs(row.querySelector('[data-line-quantity="ready"]').getBoundingClientRect().left-remaining.getBoundingClientRect().right)<2
           &&photoBox.top<remaining.getBoundingClientRect().top&&photoBox.bottom>=remaining.getBoundingClientRect().bottom-8
           &&[...row.querySelectorAll('[data-line-quantity]')].every(cell=>{
             const label=cell.querySelector('.detail-quantity-label'),total=cell.querySelector('.progress-quantity-total');

@@ -275,7 +275,7 @@ img[data-rotation="270"] { rotate: 270deg; }
 .detail-table:has(.detail-photo-cell .order-line-photo + .order-line-photo) { --detail-photo-width: 270px; }
 .detail-table tbody { display: block; }
 .detail-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.detail-table tbody tr { display: grid; grid-template-columns: minmax(124px,1fr) var(--detail-photo-width) repeat(2,minmax(120px,1fr)) minmax(96px,.8fr) minmax(170px,1.4fr); }
+.detail-table tbody tr { display: grid; grid-template-columns: minmax(124px,1fr) var(--detail-photo-width) repeat(2,minmax(120px,1fr)) minmax(120px,.8fr) minmax(170px,1.4fr); }
 .detail-table :is(th,td) { min-width: 0; }
 .detail-table .progress-cell { grid-column: 1; grid-row: 1; }
 .detail-table .detail-photo-cell { grid-column: 2; grid-row: 1 / span 2; display: flex; align-items: stretch; gap: 4px; padding: 4px; }
@@ -283,10 +283,10 @@ img[data-rotation="270"] { rotate: 270deg; }
 .detail-table .detail-product { grid-column: 3 / span 2; grid-row: 1; }
 .detail-table .detail-pack-size { grid-column: 5; grid-row: 1; }
 .detail-table [data-line-quantity="ordered"] { grid-column: 6; grid-row: 1; }
-.detail-table [data-line-quantity="unprepared"] { grid-column: 1; }
-.detail-table [data-line-quantity="ready"] { grid-column: 3; }
-.detail-table [data-line-quantity="shipped"] { grid-column: 4; }
-.detail-table .detail-note { grid-column: 5 / span 2; }
+.detail-table [data-line-quantity="unprepared"] { grid-column: 3; }
+.detail-table [data-line-quantity="ready"] { grid-column: 4; }
+.detail-table [data-line-quantity="shipped"] { grid-column: 5; }
+.detail-table .detail-note { grid-column: 6; }
 .detail-table :is([data-line-quantity="unprepared"],[data-line-quantity="ready"],[data-line-quantity="shipped"],.detail-note) { grid-row: 2; border-top: 1px solid var(--line); }
 .detail-quantity-pair { display: flex; align-items: flex-end; flex-direction: column; gap: 4px; }
 .detail-quantity-label,.detail-line-label { font-size: 14px; font-weight: 600; color: var(--muted); white-space: nowrap; }
