@@ -10,7 +10,7 @@ test('confirmed orders can add, reduce and remove unshipped lines without losing
     const s=await seed(rpc,{linkBlack:true});
     const initial=await rpc('sales','orders_save',{p_order_id:s.orderId,p_revision:0,p_header:s.header,p_items:s.items,p_submit:true});
     await assert.rejects(rpc('sales','orders_amend',{p_order_id:s.orderId,p_revision:initial.header.revision,p_items:s.items}),/確定済み/);
-    let detail=await rpc('office','orders_approve',{p_order_id:s.orderId,p_revision:initial.header.revision});
+    let detail=await rpc('office','orders_approve',{p_order_id:s.orderId,p_revision:initial.header.revision,p_carrier_id:s.carrier.id});
     detail=await rpc('sales','orders_save_progress',{p_order_id:s.orderId,p_revision:detail.header.revision,
       p_changes:[{item_id:s.itemId,status:'working',prepared_cases:10,prepared_loose:0}]});
     const blackId=crypto.randomUUID();
@@ -38,6 +38,23 @@ test('confirmed orders can add, reduce and remove unshipped lines without losing
     const original=detail;
     const updateHeader=p_header=>rpc('sales','orders_amend',{p_order_id:s.orderId,p_revision:detail.header.revision,
       p_items:items(8),p_header});
+    const otherCarrier=(await rpc('admin','orders_save_master',{p_kind:'carriers',p_id:null,p_revision:0,
+      p_data:{code:'D002',name:'変更先配送業者'}})).carriers.find(carrier=>carrier.code==='D002');
+    const disabledCarrier=(await rpc('admin','orders_save_master',{p_kind:'carriers',p_id:null,p_revision:0,
+      p_data:{code:'D003',name:'無効配送業者',active:false}})).carriers.find(carrier=>carrier.code==='D003');
+    await assert.rejects(updateHeader({planned_carrier_id:disabledCarrier.id}),/配送業者が利用できません/);
+    await assert.rejects(updateHeader({planned_carrier_id:crypto.randomUUID()}),/配送業者が利用できません/);
+    detail=await updateHeader({planned_carrier_id:otherCarrier.id,planned_carrier_name:'偽の名称'});
+    assert.equal(detail.header.planned_carrier_id,otherCarrier.id);
+    assert.equal(detail.header.planned_carrier_name,otherCarrier.name);
+    assert.deepEqual(detail.items,original.items);
+    assert.deepEqual(detail.shipments,original.shipments);
+    const changedCarrier=detail.events.find(event=>event.kind==='amended').detail;
+    assert.equal(changedCarrier.header_before.planned_carrier_id,s.carrier.id);
+    assert.equal(changedCarrier.header_after.planned_carrier_id,otherCarrier.id);
+    detail=await updateHeader({planned_carrier_id:''});
+    assert.equal(detail.header.planned_carrier_id,null);
+    assert.equal(detail.header.planned_carrier_name,'');
     const other=(await rpc('admin','orders_save_master',{p_kind:'clients',p_id:null,p_revision:0,
       p_data:{name:'変更できない納品先'}})).clients.find(c=>c.id!==s.client.id);
     await assert.rejects(updateHeader({delivery_id:other.id,notes:'保存しない'}),/取引先に登録された納品先/);

@@ -50,10 +50,14 @@ const headerClockFormat=new Intl.DateTimeFormat('ja-JP',{
   hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'
 });
 let headerClockAnchor,headerClockTimer;
-function updateHeaderClock(){
-  const now=new Date(headerClockAnchor
+function synchronizedTime(){
+  return headerClockAnchor
     ?headerClockAnchor.epoch+performance.now()-headerClockAnchor.measuredAt
-    :Date.now());
+    :Date.now();
+}
+const todayInTokyo=()=>new Date(synchronizedTime()+tokyoOffsetMillis).toISOString().slice(0,10);
+function updateHeaderClock(){
+  const now=new Date(synchronizedTime());
   const clock=$('header-clock');
   clock.dateTime=now.toISOString();
   clock.textContent=headerClockFormat.format(now);
@@ -520,6 +524,7 @@ function renderDraft(target='order-body'){
   ${deliverySelect(d,target)}
   ${orderDateField('出荷日','requested_ship_date',h.requested_ship_date,true)}
   ${orderDateField('納品日','arrival_date',h.arrival_date)}
+  ${d.amending?plannedCarrierSelect(h):''}
   <label class="full">備考<textarea name="notes" aria-label="備考" data-header="notes" maxlength="4000">${esc(h.notes)}</textarea></label></div>
   ${d.amending?'<p class="muted">出荷済み数量より少ない数量への変更、出荷履歴のある明細の削除はできません。</p>':''}
   <div class="section-heading draft-lines-heading"><h3>注文明細</h3><div class="row">
@@ -805,6 +810,14 @@ async function saveLineProgress(){
   },'order-error');
 }
 function carrierSelect(id){return `<label>配送業者<select aria-label="配送業者" name="carrier_id">${options(state.boot.carriers.filter(c=>c.active),id,'未設定')}</select></label>`;}
+function plannedCarrierSelect(header){
+  const carriers=state.boot.carriers.filter(carrier=>carrier.active);
+  const saved=state.detail.header;
+  if(saved.planned_carrier_id&&!carriers.some(carrier=>carrier.id===saved.planned_carrier_id)){
+    carriers.unshift({id:saved.planned_carrier_id,name:(saved.planned_carrier_name||'登録済み配送業者')+'（無効）'});
+  }
+  return `<label>配送業者<select aria-label="配送業者" name="planned_carrier_id" data-header="planned_carrier_id">${options(carriers,header.planned_carrier_id,'未設定')}</select></label>`;
+}
 function clientCarrier(){
   const packing=state.boot.clients.find(c=>c.id===state.detail.header.client_id)?.product_packing||{};
   const choices=new Set(state.detail.items.map(item=>packing[item.product_id]?.carrier_id??null));
@@ -839,7 +852,7 @@ function shipmentForm(item){
         ${field('出荷ケース数','quantity','','text','inputmode="decimal"')}
         ${field('出荷バラ個数','loose_quantity','','text','inputmode="numeric"')}
         <p class="full">合計数量 <output data-ship-total></output></p>
-        ${orderDateField('出荷日','shipped_on','',true)}
+        ${orderDateField('出荷日','shipped_on',todayInTokyo(),true)}
         ${carrierSelect('')}
         <div class="full"><div id="shipment-tracking-numbers">${trackingNumberField(1)}</div>
           ${button('add-tracking-number','伝票番号を追加','plus')}
@@ -2420,12 +2433,13 @@ document.addEventListener('submit',async event=>{
       const items=d.items.map(i=>({id:i.id,product_id:i.product_id,...orderAmounts(i.quantity,i.loose_quantity)}));
       let data;
       if(d.amending){
-        const {delivery_id,requested_ship_date,arrival_date,notes}=d.header;
+        const {delivery_id,requested_ship_date,arrival_date,notes,planned_carrier_id}=d.header;
         const saved=state.detail.header;
         const destinationChanged=['delivery_id','delivery_name']
           .some(key=>(d.header[key]||'')!==(saved[key]||''));
         if(destinationChanged&&!d.header.delivery_name.trim())throw new Error('納品先名を選択してください。');
-        const header={requested_ship_date,arrival_date,notes,...(destinationChanged?{delivery_id}:{})};
+        const carrierChanged=(planned_carrier_id||'')!==(saved.planned_carrier_id||'');
+        const header={requested_ship_date,arrival_date,notes,...(destinationChanged?{delivery_id}:{}),...(carrierChanged?{planned_carrier_id}:{})};
         data=await rpc('orders_amend',{p_order_id:d.id,p_revision:d.revision,p_items:items,p_header:header});
       }else{
         const attachments=d.attachments.map(({id,name,data})=>data?{id,name,data}:{id});

@@ -479,7 +479,7 @@ try {
       assert.equal(await shipSubmit.isDisabled(),true);
       assert.equal(await shipQuantity.inputValue(),'');
       assert.equal(await shipLoose.inputValue(),'');
-      assert.equal(await ship.getByLabel('出荷日',{exact:true}).inputValue(),'');
+      assert.equal(await ship.getByLabel('出荷日',{exact:true}).inputValue(),databaseDay);
       assert.equal(await ship.getByLabel('配送業者',{exact:true}).inputValue(),'');
       assert.equal(await lineProgress.getByLabel('準備済みケース数',{exact:true}).inputValue(),'10');
       assert.equal(await lineProgress.getByLabel('準備済みバラ個数',{exact:true}).inputValue(),'3');
@@ -1690,7 +1690,7 @@ try {
         let amended=await rpc('sales','orders_save',{p_order_id:amendedOrderId,p_revision:0,
           p_header:{...s.header,requested_ship_date:'2099-12-20'},
           p_items:[{id:amendedItemId,product_id:s.product.id,quantity:10}],p_submit:true});
-        amended=await rpc('office','orders_approve',{p_order_id:amendedOrderId,p_revision:amended.header.revision});
+        amended=await rpc('office','orders_approve',{p_order_id:amendedOrderId,p_revision:amended.header.revision,p_carrier_id:s.carrier.id});
         amended=await rpc('sales','orders_save_progress',{p_order_id:amendedOrderId,p_revision:amended.header.revision,
           p_changes:[{item_id:amendedItemId,status:'working',prepared_cases:10,prepared_loose:0}]});
         await sales.reload();
@@ -1700,6 +1700,9 @@ try {
         const amendedForm=amendedDialog.locator('#draft-form');
         assert.equal(await amendedForm.locator('[data-product]').first().isDisabled(),true);
         assert.equal(await amendedForm.locator('[name="client_id"]').count(),0);
+        const plannedCarrier=amendedForm.getByLabel('配送業者',{exact:true});
+        assert.equal(await plannedCarrier.inputValue(),s.carrier.id);
+        await plannedCarrier.selectOption(newCarrier.id);
         await chooseDraftOption(amendedForm.getByRole('combobox',{name:'納品先',exact:true}),s.client.id);
         await amendedForm.getByLabel('出荷日',{exact:true}).fill('2099-09-24');
         await amendedForm.getByLabel('納品日',{exact:true}).fill('2099-09-26');
@@ -1717,6 +1720,15 @@ try {
         assert.equal(amended.items.length,2);
         assert.equal(Number(amended.items[0].ready_case_quantity),8);
         assert.equal(Number(amended.items[1].ready_case_quantity),0);
+        assert.equal(amended.header.planned_carrier_id,newCarrier.id);
+        assert.equal(amended.header.planned_carrier_name,newCarrier.name);
+        await amendedDialog.getByRole('button',{name:'注文を変更',exact:true}).click();
+        assert.equal(await plannedCarrier.inputValue(),newCarrier.id);
+        await plannedCarrier.selectOption(s.carrier.id);
+        await amendedForm.getByRole('button',{name:'注文の変更を保存',exact:true}).click();
+        await amendedDialog.getByRole('status').filter({hasText:'注文の変更を保存しました。'}).waitFor();
+        amended=await rpc('sales','orders_detail',{p_order_id:amendedOrderId});
+        assert.equal(amended.header.planned_carrier_id,s.carrier.id);
         await amendedDialog.getByRole('button',{name:'注文を閉じる',exact:true}).click();
       }
       const catalog=await rpc('admin','orders_save_master',{p_kind:'products',p_id:null,p_revision:0,

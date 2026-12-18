@@ -911,7 +911,7 @@ end; $$;
 
 create or replace function orders_private.amended_order_header(r public.orders_orders,p_header jsonb)
 returns public.orders_orders language plpgsql set search_path=pg_catalog,public as $amend_header$
-declare v_header public.orders_orders:=r; v_destination jsonb; v_delivery_id uuid;
+declare v_header public.orders_orders:=r; v_destination jsonb; v_delivery_id uuid; v_carrier_id uuid;
 begin
   if p_header is null then return r; end if;
   if jsonb_typeof(p_header)<>'object' then raise exception '注文の変更内容が不正です。'; end if;
@@ -938,6 +938,18 @@ begin
     if v_header.requested_ship_date is null then raise exception '出荷日を入力してください。'; end if;
   end if;
   if p_header?'arrival_date' then v_header.arrival_date:=nullif(p_header->>'arrival_date','')::date; end if;
+  if p_header?'planned_carrier_id' then
+    v_carrier_id:=nullif(p_header->>'planned_carrier_id','')::uuid;
+    if v_carrier_id is distinct from r.planned_carrier_id then
+      v_header.planned_carrier_id:=v_carrier_id;
+      v_header.planned_carrier_name:='';
+      if v_carrier_id is not null then
+        select name into v_header.planned_carrier_name from public.orders_carriers
+          where id=v_carrier_id and active for share;
+        if not found then raise exception '配送業者が利用できません。'; end if;
+      end if;
+    end if;
+  end if;
   if p_header?'notes' then v_header.notes:=left(coalesce(p_header->>'notes',''),4000); end if;
   return v_header;
 end; $amend_header$;
@@ -1037,7 +1049,8 @@ begin
   if v_header_changed then
     update public.orders_orders set delivery_id=v_header.delivery_id,delivery_name=v_header.delivery_name,
       delivery_address=v_header.delivery_address,delivery_phone=v_header.delivery_phone,
-      requested_ship_date=v_header.requested_ship_date,arrival_date=v_header.arrival_date,notes=v_header.notes
+      requested_ship_date=v_header.requested_ship_date,arrival_date=v_header.arrival_date,notes=v_header.notes,
+      planned_carrier_id=v_header.planned_carrier_id,planned_carrier_name=v_header.planned_carrier_name
       where id=r.id;
   end if;
   perform orders_private.event(r.id,p_worker_id,'amended',jsonb_build_object('before',v_before,'after',p_items)
