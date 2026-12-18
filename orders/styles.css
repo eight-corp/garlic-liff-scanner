@@ -72,7 +72,8 @@ thead th,thead th.numeric{text-align:center}
 .order-link{max-width:240px;text-align:left;white-space:normal;overflow-wrap:anywhere}
 #progress-column-table .order-group-start td{border-top:2px solid #81988a}
 .progress-status-badges { display: grid; justify-items: start; gap: 4px; }
-#progress-column-table .progress-status-badges .badge { font-size: 19px; line-height: 19.6px; }
+#progress-column-table :is(th,td):first-child { width: 1%; padding-inline: 4px; }
+#progress-column-table .progress-status-badges .badge { font-size: 19px; line-height: 19.6px; padding-inline: 3px; }
 .progress-quantity-total { font-weight: 700; }
 .progress-quantity-breakdown { display: block; color: var(--muted); font-size: 13px; }
 .master-table.products { min-width: 840px; }
