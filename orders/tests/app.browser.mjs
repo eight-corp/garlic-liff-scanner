@@ -1273,18 +1273,20 @@ try {
       await detailThumbnails.last().locator('img').waitFor();
       assert.equal(await detailThumbnails.last().locator('img').evaluate(img=>img.naturalWidth),64);
       assert.equal(await detailThumbnails.last().evaluate(photo=>photo.getBoundingClientRect().right<=photo.closest('tr').querySelector('.order-line-name').getBoundingClientRect().left),true);
-      assert.deepEqual(await officeOrder.locator('.detail-table th').allTextContents(),['進捗','画像','商品・規格','入数','合計注文数','残りの準備数','出荷できる数量','出荷済み数量','備考']);
+      assert.deepEqual(await officeOrder.locator('.detail-table th').allTextContents(),['状態・画像','商品・規格','入数','合計注文数','残りの準備数','出荷できる数量','出荷済み数量','備考']);
       assert.deepEqual(await detailLines.first().locator('.detail-quantity-pair span').allTextContents(),
         ['合計注文数','残りの準備数','出荷できる数量','出荷済み数量']);
       assert.equal(await officeOrder.locator('.detail-table').evaluate(table=>{
         const row=table.tBodies[0].rows[0],ordered=row.querySelector('[data-line-quantity="ordered"]'),remaining=row.querySelector('[data-line-quantity="unprepared"]');
         const orderedBox=ordered.getBoundingClientRect(),rowBox=row.getBoundingClientRect(),photoBox=row.querySelector('.order-line-photo').getBoundingClientRect();
-        return orderedBox.top===row.querySelector('.progress-cell').getBoundingClientRect().top
+        const mediaBox=row.querySelector('.detail-media').getBoundingClientRect(),statusBox=row.querySelector('.progress-cell').getBoundingClientRect();
+        return orderedBox.top===mediaBox.top&&statusBox.top-mediaBox.top<=6
           &&Math.abs(orderedBox.right-rowBox.right)<2
           &&remaining.getBoundingClientRect().top>orderedBox.top
-          &&Math.abs(remaining.getBoundingClientRect().left-row.querySelector('.detail-photo-cell').getBoundingClientRect().right)<2
+          &&Math.abs(remaining.getBoundingClientRect().left-mediaBox.right)<2
           &&Math.abs(row.querySelector('[data-line-quantity="ready"]').getBoundingClientRect().left-remaining.getBoundingClientRect().right)<2
-          &&photoBox.top<remaining.getBoundingClientRect().top&&photoBox.bottom>=remaining.getBoundingClientRect().bottom-8
+          &&photoBox.top>=statusBox.bottom&&photoBox.bottom>=remaining.getBoundingClientRect().bottom-8
+          &&Math.abs(mediaBox.bottom-remaining.getBoundingClientRect().bottom)<2
           &&[...row.querySelectorAll('[data-line-quantity]')].every(cell=>{
             const label=cell.querySelector('.detail-quantity-label'),total=cell.querySelector('.progress-quantity-total');
             const breakdown=cell.querySelector('.progress-quantity-breakdown');
@@ -1293,10 +1295,11 @@ try {
           })
           &&parseFloat(getComputedStyle(ordered.querySelector('strong')).fontSize)>parseFloat(getComputedStyle(ordered).fontSize);
       }),true);
-      assert.equal(await detailLines.first().locator('td').first().getAttribute('class'),'progress-cell');
+      assert.equal(await detailLines.first().locator('td').first().getAttribute('class'),'detail-media');
+      assert.equal(await detailLines.locator('.detail-media .detail-line-label').count(),0);
       assert.deepEqual(await detailLines.evaluateAll(lines=>lines.map(row=>[row.querySelector('.detail-pack-size').lastElementChild.textContent,row.querySelector('[data-line-quantity="ordered"] strong').textContent])),[['12 個','12 個'],['未設定','個数未設定']]);
       assert.equal(await officeOrder.locator('.detail-quantity-summary').count(),0);
-      const lineLabels=await detailLines.evaluateAll(lines=>lines.map(row=>[...row.querySelectorAll('.progress-cell,.detail-product,.detail-pack-size')].map(cell=>{
+      const lineLabels=await detailLines.evaluateAll(lines=>lines.map(row=>[...row.querySelectorAll('.detail-product,.detail-pack-size')].map(cell=>{
         const label=cell.querySelector('.detail-line-label');
         assertLabelAboveValue(label);
         return label.textContent;
@@ -1305,7 +1308,7 @@ try {
             throw new Error('The line label overlaps its value');
         }
       })));
-      assert.deepEqual(lineLabels,[['進捗','商品・規格','入数'],['進捗','商品・規格','入数']]);
+      assert.deepEqual(lineLabels,[['商品・規格','入数'],['商品・規格','入数']]);
       await officeOrder.getByRole('button',{name:'注文を閉じる',exact:true}).click();
       const statusFilter=office.getByRole('button',{name:'状態を絞り込む',exact:true});
       await statusFilter.click();

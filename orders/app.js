@@ -568,8 +568,9 @@ function renderOrderLine(item,product,canWork,cancelled){
     aria-label="${esc(item.product_name)}の備考" maxlength="2000">`:`<span class="note">${esc(note)}</span>`;
   const name=`<strong>${esc(item.product_name)}</strong><small>${esc([item.product_code,item.specification].filter(Boolean).join(' / '))}</small>`;
   const photoSlots=product?productPhotoSlots(product):[];
-  return `<tr${canWork?` data-progress-line="${esc(item.id)}"`:''}><td class="progress-cell"><span class="detail-line-label" aria-hidden="true">進捗</span>${progress}</td>
-    <td class="detail-photo-cell">${photoSlots.length?productPhotoThumbnails(product,photoSlots,'order-line-photo'):''}</td>
+  return `<tr${canWork?` data-progress-line="${esc(item.id)}"`:''}><td class="detail-media">
+    <div class="progress-cell">${progress}</div>
+    ${photoSlots.length?`<div class="detail-photo-cell">${productPhotoThumbnails(product,photoSlots,'order-line-photo')}</div>`:''}</td>
     <td class="detail-product"><span class="detail-line-label" aria-hidden="true">商品・規格</span><span class="order-line-name">${name}</span></td>
     <td class="numeric item-quantities detail-pack-size"><span class="detail-line-label" aria-hidden="true">入数</span><span>${item.effective_pack_size==null?'未設定':number(item.effective_pack_size)+' 個'}</span></td>
     <td class="numeric item-quantities" data-line-quantity="ordered">${detailQuantity('合計注文数',quantities.ordered,item.effective_pack_size)}</td>
@@ -626,7 +627,7 @@ function renderDetail(){
     ${definition('備考',h.notes)}
   </dl>
   <div class="section-heading"><h3>注文明細</h3></div>
-  ${tableRegion('注文明細の表')}<table class="detail-table"><thead><tr><th scope="col">進捗</th><th scope="col">画像</th><th scope="col">商品・規格</th><th scope="col">入数</th><th scope="col">合計注文数</th><th scope="col">残りの準備数</th><th scope="col">出荷できる数量</th><th scope="col">出荷済み数量</th><th scope="col">備考</th></tr></thead>
+  ${tableRegion('注文明細の表')}<table class="detail-table"><thead><tr><th scope="col">状態・画像</th><th scope="col">商品・規格</th><th scope="col">入数</th><th scope="col">合計注文数</th><th scope="col">残りの準備数</th><th scope="col">出荷できる数量</th><th scope="col">出荷済み数量</th><th scope="col">備考</th></tr></thead>
     <tbody>${items.map(item=>renderOrderLine(item,products.get(item.product_id),canWork,h.status==='cancelled')).join('')}</tbody></table></div>
   ${canWork?`<div class="row detail-save-actions">${button('save-line-progress','明細を保存','save','primary',`id="save-line-progress" disabled`)}</div>`:''}
   ${attachmentSection(state.detail.attachments)}
