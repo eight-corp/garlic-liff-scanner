@@ -39,7 +39,30 @@ test('shipment reductions preserve the original and return only the selected qua
     assert.equal(order.events[0].kind,'shipment_corrected');
     assert.equal(order.events[0].actor_id,'sales');
     await assert.rejects(correct(),/訂正できる出荷記録/);
-    order=await correct({p_shipment_id:active.id,p_cases:0,p_loose:0});
+    const yamato=(await rpc('admin','orders_save_master',{p_kind:'carriers',p_id:null,p_revision:0,
+      p_data:{code:'Y01',name:'ヤマト運輸'}})).carriers.find(row=>row.code==='Y01');
+    const editRecord=(p_shipment_id,p_data,actor='sales')=>rpc(actor,'orders_correct_shipment',{...params(),
+      p_shipment_id,p_item_id:s.itemId,p_cases:8,p_loose:1,p_reason:'出荷情報の確認',p_data});
+    await assert.rejects(editRecord(active.id,{shipped_on:'2026-10-20'}),/注文日以降/);
+    await assert.rejects(editRecord(active.id,{carrier_id:crypto.randomUUID()}),/利用できません/);
+    await assert.rejects(editRecord(active.id,{carrier_id:yamato.id}),/伝票番号/);
+    const mod7=prefix=>prefix+(Number(prefix)%7);
+    const tracking=[mod7('12345678901'),mod7('12345678902')];
+    const changes={shipped_on:'2026-10-26',carrier_id:yamato.id,tracking_numbers:tracking};
+    await assert.rejects(editRecord(active.id,changes,'viewer'),/権限/);
+    order=await editRecord(active.id,changes);
+    const corrected=order.shipments.find(row=>!row.voided_at);
+    assert.deepEqual([corrected.shipped_on,corrected.carrier_id,corrected.carrier_name,corrected.tracking_no],
+      [changes.shipped_on,yamato.id,yamato.name,tracking.join('\n')]);
+    assert.deepEqual(corrected.items.map(row=>[row.item_id,row.quantity,row.loose_quantity]),
+      active.items.map(row=>[row.item_id,row.quantity,row.loose_quantity]));
+    assert.equal(corrected.created_at,original.created_at);
+    assert.equal(order.events[0].detail.previous_tracking_no,active.tracking_no);
+    order=await editRecord(corrected.id,{tracking_numbers:[]});
+    const cleared=order.shipments.find(row=>!row.voided_at);
+    assert.equal(cleared.tracking_no,'');
+    assert.deepEqual(cleared.items.map(row=>row.quantity),corrected.items.map(row=>row.quantity));
+    order=await correct({p_shipment_id:cleared.id,p_cases:0,p_loose:0});
     assert.deepEqual(order.items.map(row=>[row.line_progress,row.shipped_quantity,row.ready_case_quantity]),
       [['ready',0,10],['shipped',2,0]]);
     const remaining=order.shipments.filter(record=>!record.voided_at);

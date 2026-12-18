@@ -360,7 +360,8 @@ commit;`;
 export function shipmentCorrectionDeploymentSql(){
   return `begin;
 set local lock_timeout='5s';
-${schemaSection(readSchema(),'create or replace function public.orders_correct_shipment_quantity','create or replace function public.orders_void_shipment')}
+${schemaSection(readSchema(),'create or replace function orders_private.checked_tracking_numbers','create or replace function public.orders_ship(')}
+${schemaSection(readSchema(),'create or replace function public.orders_correct_shipment(','create or replace function public.orders_void_shipment')}
 notify pgrst,'reload schema';
 commit;`;
 }

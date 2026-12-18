@@ -594,7 +594,9 @@ returns jsonb language sql stable set search_path=pg_catalog as $progress_bucket
       'unprepared_cases',max(bucket.cases) filter(where bucket.key='unprepared_quantity'),
       'unprepared_loose',max(bucket.loose) filter(where bucket.key='unprepared_quantity'),
       'ready_cases',max(bucket.cases) filter(where bucket.key='ready_quantity'),
-      'ready_loose',max(bucket.loose) filter(where bucket.key='ready_quantity'))
+      'ready_loose',max(bucket.loose) filter(where bucket.key='ready_quantity'),
+      'shipped_cases',max(bucket.cases) filter(where bucket.key='shipped_quantity'),
+      'shipped_loose',max(bucket.loose) filter(where bucket.key='shipped_quantity'))
   from orders_private.item_summary line
   cross join lateral (
     select greatest(line.quantity-line.shipped_quantity,0) cases,
@@ -1270,6 +1272,25 @@ begin
 end; $tracking_number$;
 revoke all on function orders_private.checked_tracking_number(text,text) from public,anon,authenticated;
 
+create or replace function orders_private.checked_tracking_numbers(p_carrier text,p_numbers jsonb)
+returns text language plpgsql immutable set search_path=pg_catalog as $tracking_numbers$
+declare v_tracking text;
+begin
+  if jsonb_typeof(p_numbers) is distinct from 'array' then
+    raise exception '伝票番号の形式を確認してください。';
+  end if;
+  if exists(select from jsonb_array_elements(p_numbers) as number(value)
+    where jsonb_typeof(value)<>'string' or length(value #>> '{}')>120
+      or position(chr(10) in (value #>> '{}'))>0 or position(chr(13) in (value #>> '{}'))>0) then
+    raise exception '伝票番号は1件ずつ120文字以内で入力してください。';
+  end if;
+  select coalesce(string_agg(nullif(orders_private.checked_tracking_number(p_carrier,btrim(value)),''),chr(10) order by position),'')
+    into v_tracking
+    from jsonb_array_elements_text(p_numbers) with ordinality as number(value,position);
+  return v_tracking;
+end; $tracking_numbers$;
+revoke all on function orders_private.checked_tracking_numbers(text,jsonb) from public,anon,authenticated;
+
 create or replace function public.orders_ship(p_worker_id text,p_order_id uuid,p_revision integer,p_shipment_id uuid,p_data jsonb)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
 declare r public.orders_orders; c public.orders_carriers; s public.orders_shipments; x jsonb; i record; n integer:=0; q numeric; v_loose numeric;
@@ -1291,17 +1312,7 @@ begin
     if not found then raise exception '配送業者が利用できません。'; end if;
   end if;
   if p_data?'tracking_numbers' then
-    if jsonb_typeof(p_data->'tracking_numbers') is distinct from 'array' then
-      raise exception '伝票番号の形式を確認してください。';
-    end if;
-    if exists(select from jsonb_array_elements(p_data->'tracking_numbers') as number(value)
-      where jsonb_typeof(value)<>'string' or length(value #>> '{}')>120
-        or position(chr(10) in (value #>> '{}'))>0 or position(chr(13) in (value #>> '{}'))>0) then
-      raise exception '伝票番号は1件ずつ120文字以内で入力してください。';
-    end if;
-    select coalesce(string_agg(nullif(orders_private.checked_tracking_number(c.name,btrim(value)),''),chr(10) order by position),'')
-      into v_tracking
-      from jsonb_array_elements_text(p_data->'tracking_numbers') with ordinality as number(value,position);
+    v_tracking:=orders_private.checked_tracking_numbers(c.name,p_data->'tracking_numbers');
   else
     v_tracking:=orders_private.checked_tracking_number(c.name,p_data->>'tracking_no');
   end if;
@@ -1346,16 +1357,18 @@ end; $save_and_ship$;
 revoke all on function public.orders_save_and_ship(text,uuid,integer,uuid,jsonb,jsonb,jsonb) from public,anon,authenticated;
 grant execute on function public.orders_save_and_ship(text,uuid,integer,uuid,jsonb,jsonb,jsonb) to anon,authenticated;
 
-create or replace function public.orders_correct_shipment_quantity(
+create or replace function public.orders_correct_shipment(
   p_worker_id text,p_order_id uuid,p_revision integer,p_shipment_id uuid,p_item_id uuid,
-  p_cases numeric,p_loose numeric,p_reason text)
+  p_cases numeric,p_loose numeric,p_reason text,p_data jsonb)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $correct_shipment$
 declare r public.orders_orders; s public.orders_shipments; i public.orders_shipment_items;
   v_replacement uuid; v_reason text:=left(btrim(coalesce(p_reason,'')),2000);
+  v_shipped_on date; v_carrier_id uuid; v_carrier_name text; v_tracking text; v_metadata_changed boolean;
 begin
   r:=orders_private.lock_order(p_worker_id,p_order_id,p_revision);
-  if r.status<>'confirmed' then raise exception '確定済みの注文だけ出荷数量を訂正できます。'; end if;
+  if r.status<>'confirmed' then raise exception '確定済みの注文だけ出荷記録を訂正できます。'; end if;
   if v_reason='' then raise exception '訂正理由を入力してください。'; end if;
+  if p_data is not null and jsonb_typeof(p_data) is distinct from 'object' then raise exception '出荷記録の訂正内容が不正です。'; end if;
 
   select * into s from public.orders_shipments where id=p_shipment_id and order_id=r.id and voided_at is null;
   if not found then raise exception '訂正できる出荷記録が見つかりません。'; end if;
@@ -1365,15 +1378,38 @@ begin
     or p_loose<>trunc(p_loose) or p_cases>i.quantity or p_loose>i.loose_quantity then
     raise exception '訂正後の数量は元の出荷数量以内で入力してください。';
   end if;
-  if p_cases=i.quantity and p_loose=i.loose_quantity then raise exception '出荷数量を変更してください。'; end if;
+  v_shipped_on:=s.shipped_on; v_carrier_id:=s.carrier_id; v_carrier_name:=s.carrier_name; v_tracking:=s.tracking_no;
+  if p_data?'shipped_on' then
+    if nullif(p_data->>'shipped_on','') is null then raise exception '出荷日を入力してください。'; end if;
+    v_shipped_on:=(p_data->>'shipped_on')::date;
+    if v_shipped_on<r.ordered_on then raise exception '出荷日は注文日以降を指定してください。'; end if;
+  end if;
+  if p_data?'carrier_id' then
+    v_carrier_id:=nullif(p_data->>'carrier_id','')::uuid;
+    if v_carrier_id is distinct from s.carrier_id then
+      v_carrier_name:='';
+      if v_carrier_id is not null then
+        select name into v_carrier_name from public.orders_carriers where id=v_carrier_id and active for share;
+        if not found then raise exception '配送業者が利用できません。'; end if;
+      end if;
+    end if;
+  end if;
+  if p_data?'tracking_numbers' then
+    v_tracking:=orders_private.checked_tracking_numbers(v_carrier_name,p_data->'tracking_numbers');
+  elsif v_carrier_id is distinct from s.carrier_id then
+    v_tracking:=orders_private.checked_tracking_numbers(v_carrier_name,to_jsonb(string_to_array(s.tracking_no,chr(10))));
+  end if;
+  v_metadata_changed:=v_shipped_on is distinct from s.shipped_on
+    or v_carrier_id is distinct from s.carrier_id or v_tracking is distinct from s.tracking_no;
+  if p_cases=i.quantity and p_loose=i.loose_quantity and not v_metadata_changed then raise exception '変更された項目がありません。'; end if;
 
   -- Preserve the original record and copy any quantities that are still shipped.
   update public.orders_shipments set voided_at=clock_timestamp(),voided_by=p_worker_id,
-    void_reason='数量訂正：'||v_reason where id=s.id;
+    void_reason=(case when v_metadata_changed then '出荷記録訂正：' else '数量訂正：' end)||v_reason where id=s.id;
   if p_cases>0 or p_loose>0 or exists(select 1 from public.orders_shipment_items where shipment_id=s.id and item_id<>p_item_id) then
     v_replacement:=gen_random_uuid();
     insert into public.orders_shipments(id,order_id,shipped_on,carrier_id,carrier_name,tracking_no,notes,created_by,created_at,request_payload)
-      values(v_replacement,s.order_id,s.shipped_on,s.carrier_id,s.carrier_name,s.tracking_no,s.notes,s.created_by,s.created_at,
+      values(v_replacement,s.order_id,v_shipped_on,v_carrier_id,v_carrier_name,v_tracking,s.notes,s.created_by,s.created_at,
         jsonb_build_object('corrects_shipment_id',s.id));
     insert into public.orders_shipment_items(shipment_id,item_id,quantity,loose_quantity)
       select v_replacement,si.item_id,case when si.item_id=p_item_id then p_cases else si.quantity end,
@@ -1382,9 +1418,21 @@ begin
   end if;
   perform orders_private.event(r.id,p_worker_id,'shipment_corrected',jsonb_build_object(
     'shipment_id',s.id,'replacement_id',v_replacement,'item_id',p_item_id,'reason',v_reason,
-    'previous_cases',i.quantity,'previous_loose',i.loose_quantity,'cases',p_cases,'loose',p_loose));
+    'previous_cases',i.quantity,'previous_loose',i.loose_quantity,'cases',p_cases,'loose',p_loose,
+    'previous_shipped_on',s.shipped_on,'shipped_on',v_shipped_on,
+    'previous_carrier_id',s.carrier_id,'carrier_id',v_carrier_id,'previous_carrier_name',s.carrier_name,'carrier_name',v_carrier_name,
+    'previous_tracking_no',s.tracking_no,'tracking_no',v_tracking));
   return public.orders_detail(p_worker_id,r.id);
 end; $correct_shipment$;
+revoke all on function public.orders_correct_shipment(text,uuid,integer,uuid,uuid,numeric,numeric,text,jsonb) from public,anon,authenticated;
+grant execute on function public.orders_correct_shipment(text,uuid,integer,uuid,uuid,numeric,numeric,text,jsonb) to anon,authenticated;
+
+create or replace function public.orders_correct_shipment_quantity(
+  p_worker_id text,p_order_id uuid,p_revision integer,p_shipment_id uuid,p_item_id uuid,
+  p_cases numeric,p_loose numeric,p_reason text)
+returns jsonb language sql security definer set search_path=pg_catalog,public as $correct_shipment_quantity$
+  select public.orders_correct_shipment(p_worker_id,p_order_id,p_revision,p_shipment_id,p_item_id,p_cases,p_loose,p_reason,null::jsonb);
+$correct_shipment_quantity$;
 revoke all on function public.orders_correct_shipment_quantity(text,uuid,integer,uuid,uuid,numeric,numeric,text) from public,anon,authenticated;
 grant execute on function public.orders_correct_shipment_quantity(text,uuid,integer,uuid,uuid,numeric,numeric,text) to anon,authenticated;
 

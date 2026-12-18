@@ -1,5 +1,5 @@
 import {summarizeDailyShipping} from './daily-shipping.js?v=20261210-kg-and-pieces';
-import {departments,statuses,workStatuses,eventNames,esc,number,remaining,remainingLoose,orderNumber,today,date,time,orderAmounts,matchesOrderChoice,packedQuantity,formatPackedQuantity,productNameKey,productTextKey} from './model.js?v=20261210-shipment-correction';
+import {departments,statuses,workStatuses,eventNames,esc,number,remaining,remainingLoose,orderNumber,today,date,time,orderAmounts,matchesOrderChoice,packedQuantity,formatPackedQuantity,productNameKey,productTextKey} from './model.js?v=shipment-record-correction';
 
 const auth=window.BusinessAuth;
 auth.init(window.BusinessConfig.url,window.BusinessConfig.key);
@@ -33,8 +33,8 @@ const searchColumns=[
 ];
 const {cancelled:cancelledLabel,...progressStatuses}=statuses;
 const progressColumns=[['progress','状態',progressStatuses],['delivery_display','納品先'],['requested_ship_date','出荷日'],
-  ['product_name','商品名'],['packed_quantity','合計注文数'],['unprepared_quantity','残りの準備数'],['ready_quantity','出荷準備完了']];
-const numericListColumns=new Set(['shipment_progress','packed_quantity','unprepared_quantity','ready_quantity']);
+  ['product_name','商品名'],['packed_quantity','合計注文数'],['unprepared_quantity','残りの準備数'],['ready_quantity','出荷準備完了'],['shipped_quantity','出荷済み']];
+const numericListColumns=new Set(['shipment_progress','packed_quantity','unprepared_quantity','ready_quantity','shipped_quantity']);
 const productColumns=[['category','カテゴリ'],['name','商品名'],['specification','規格'],['measure_unit','出荷集計の単位'],['pack_size','入数'],
   ['packing','1個口の荷姿'],['code','JANコード'],['notes','備考'],['clients','取扱取引先'],['conversion','集計数量'],['active','有効']];
 const clientColumns=[['code','コード'],['name','取引先名'],['deliveries','納品先名'],['products','取扱商品'],['notes','備考'],['active','有効']];
@@ -141,6 +141,7 @@ function listRows(columns,progress){
       packed_quantity:progressQuantityDisplay(o.packed_quantity,o.ordered_cases,o.ordered_loose),
       unprepared_quantity:progressQuantityDisplay(o.unprepared_quantity,o.unprepared_cases,o.unprepared_loose),
       ready_quantity:progressQuantityDisplay(o.ready_quantity,o.ready_cases,o.ready_loose),
+      shipped_quantity:progressQuantityDisplay(o.shipped_quantity,o.shipped_cases,o.shipped_loose),
       shipment_progress:`${o.shipped_item_count} / ${o.item_count}`,creator_name:esc(o.creator_name),
       updated_at:time(o.updated_at,progress?'Asia/Tokyo':undefined)
     };
@@ -660,7 +661,7 @@ function shipmentEntry(shipment,lineId=''){
   return `<div class="shipment-entry ${disabled?'voided':''}">
     <div class="row"><strong>${date(shipment.shipped_on)}　${esc(shipment.carrier_name||'配送業者未設定')}</strong>
       ${disabled?badge('cancelled'):canCorrect||canCancel?`<div class="row">
-        ${canCorrect?button('correct-shipment-quantity','出荷数量を訂正','edit','secondary',
+        ${canCorrect?button('correct-shipment','出荷記録を訂正','edit','secondary',
           `data-id="${esc(shipment.id)}" data-line-id="${esc(lineId)}"`):''}
         ${canCancel?button('void-shipment','出荷取消','reset','secondary',`data-id="${esc(shipment.id)}" data-line-id="${esc(lineId)}"`):''}</div>`:''}</div>
     <p>${shipmentProducts(shipment)}</p>
@@ -810,7 +811,11 @@ async function saveLineProgress(){
     await applyDetail(data,'明細を保存しました。');
   },'order-error');
 }
-function carrierSelect(id){return `<label>配送業者<select aria-label="配送業者" name="carrier_id">${options(state.boot.carriers.filter(c=>c.active),id,'未設定')}</select></label>`;}
+function carrierSelect(id,savedName=''){
+  const carriers=state.boot.carriers.filter(carrier=>carrier.active);
+  if(id&&!carriers.some(carrier=>carrier.id===id))carriers.unshift({id,name:(savedName||'登録済み配送業者')+'（無効）'});
+  return `<label>配送業者<select aria-label="配送業者" name="carrier_id">${options(carriers,id,'未設定')}</select></label>`;
+}
 function plannedCarrierSelect(header){
   const carriers=state.boot.carriers.filter(carrier=>carrier.active);
   const saved=state.detail.header;
@@ -841,8 +846,36 @@ function shipmentTotal(value,packSize,loose){
   const total=packedQuantity(value,packSize,loose);
   return total===null?'—':formatPackedQuantity(total)+' 個';
 }
-function trackingNumberField(index){
-  return field(`伝票番号${index}`,'tracking_no','','text','maxlength="120" autocomplete="off" spellcheck="false" aria-describedby="tracking-number-hint"');
+function trackingNumberField(index,value=''){
+  return `<div class="tracking-number-row">
+    <label for="tracking-number-${index}">伝票番号${index}</label>
+    <input id="tracking-number-${index}" name="tracking_no" type="text" value="${esc(value)}" maxlength="120" autocomplete="off" spellcheck="false" aria-describedby="tracking-number-hint">
+    <button type="button" class="icon-button tracking-remove" data-action="remove-tracking-number" title="伝票番号を削除" aria-label="伝票番号${index}を削除">${icon('trash')}</button>
+  </div>`;
+}
+function trackingNumberFields(numbers=[]){
+  return `<div class="full"><div id="shipment-tracking-numbers">${(numbers.length?numbers:['']).map((value,index)=>trackingNumberField(index+1,value)).join('')}</div>
+    ${button('add-tracking-number','伝票番号を追加','plus')}
+    <small id="tracking-number-hint" class="muted">登録時に配送業者に応じて番号を確認します。</small></div>`;
+}
+function trackingNumbersFromForm(form){
+  return new FormData(form).getAll('tracking_no').map(value=>value.trim()).filter(Boolean);
+}
+function renumberTrackingNumbers(fields){
+  [...fields.children].forEach((row,index)=>{
+    const number=index+1,label=row.querySelector('label'),input=row.querySelector('input');
+    label.textContent='伝票番号'+number;
+    label.htmlFor=input.id='tracking-number-'+number;
+    row.querySelector('button').setAttribute('aria-label',label.textContent+'を削除');
+  });
+}
+function addTrackingNumber(fields){
+  const previous=[...fields.querySelectorAll('input')].reverse().find(input=>input.value.trim());
+  const prefix=previous?.value.match(/^[^\-－‐‑–—−]+[\-－‐‑–—−][^\-－‐‑–—−]+[\-－‐‑–—−]/u)?.[0]??'';
+  fields.insertAdjacentHTML('beforeend',trackingNumberField(fields.children.length+1,prefix));
+  const input=fields.lastElementChild.querySelector('input');
+  input.focus();
+  input.setSelectionRange(input.value.length,input.value.length);
 }
 function shipmentForm(item){
   const packSize=item.effective_pack_size;
@@ -855,9 +888,7 @@ function shipmentForm(item){
         <p class="full">合計数量 <output data-ship-total></output></p>
         ${orderDateField('出荷日','shipped_on',todayInTokyo(),true)}
         ${carrierSelect('')}
-        <div class="full"><div id="shipment-tracking-numbers">${trackingNumberField(1)}</div>
-          ${button('add-tracking-number','伝票番号を追加','plus')}
-          <small id="tracking-number-hint" class="muted">登録時に配送業者に応じて番号を確認します。</small></div>
+        ${trackingNumberFields()}
         <label class="full">出荷備考<textarea name="notes" maxlength="2000"></textarea></label>
       </div>
       <div class="dialog-actions"><button type="submit" class="primary" disabled>${icon('truck')}出荷を登録</button></div>
@@ -878,17 +909,21 @@ function dismissOrderDetail(){
   state.detail=null;state.draft=null;state.dirty=false;state.progressDrafts.clear();
   $('order-dialog').close();
 }
-function shipmentQuantityDialog(id,lineId){
+function shipmentCorrectionDialog(id,lineId){
   if(!capabilities().canOperate)return;
   const shipment=state.detail.shipments.find(record=>record.id===id&&!record.voided_at);
   const line=shipment?.items.find(item=>item.item_id===lineId);
   if(!line)return;
-  actionDialog('出荷数量を訂正',`<form id="shipment-quantity-form" data-shipment="${esc(id)}" data-line-id="${esc(lineId)}">
-    <p>${date(shipment.shipped_on)}　${esc(line.product_name)}</p>
+  actionDialog('出荷記録を訂正',`<form id="shipment-correction-form" data-shipment="${esc(id)}" data-line-id="${esc(lineId)}">
+    <p>${esc(line.product_name)}</p>
     <p class="muted">訂正後の出荷数量を入力してください。減らした分は未出荷に戻ります。</p>
+    ${shipment.items.length>1?'<p class="muted">出荷日・配送業者・伝票番号の変更は同じ出荷記録の全商品に反映されます。</p>':''}
     <div class="form-grid">
       ${field('訂正後の出荷ケース数','cases',line.quantity,'text','inputmode="decimal"')}
       ${field('訂正後の出荷バラ個数','loose',line.loose_quantity,'text','inputmode="numeric"')}
+      ${orderDateField('出荷日','shipped_on',shipment.shipped_on,true)}
+      ${carrierSelect(shipment.carrier_id,shipment.carrier_name)}
+      ${trackingNumberFields(shipmentTrackingNumbers(shipment))}
       <label class="full">訂正理由<textarea name="reason" maxlength="2000" required></textarea></label>
     </div>
     <div class="dialog-actions">${button('back-line-progress','戻る','left','secondary',`data-id="${esc(lineId)}"`)}
@@ -2052,9 +2087,16 @@ document.addEventListener('click',async event=>{
   }
   if(action==='edit-line-progress'){openLineProgress(control.dataset.id);return;}
   if(action==='add-tracking-number'){
-    const fields=$('shipment-tracking-numbers');
-    fields.insertAdjacentHTML('beforeend',trackingNumberField(fields.children.length+1));
-    fields.lastElementChild.querySelector('input').focus();
+    addTrackingNumber($('shipment-tracking-numbers'));
+    state.actionDirty=true;
+    return;
+  }
+  if(action==='remove-tracking-number'){
+    const row=control.closest('.tracking-number-row'),fields=row.parentElement,neighbor=row.nextElementSibling??row.previousElementSibling;
+    row.remove();
+    renumberTrackingNumbers(fields);
+    (neighbor?.querySelector('input')??fields.parentElement.querySelector('[data-action="add-tracking-number"]')).focus();
+    state.actionDirty=true;
     return;
   }
   if(action==='save-line-progress'){await saveLineProgress();return;}
@@ -2096,8 +2138,8 @@ document.addEventListener('click',async event=>{
     control.setAttribute('aria-expanded',String(active));control.innerHTML=icon(active?'close':'plus')+(active?'新規追加を取消':'配送業者を追加');
     if(active)form.elements.new_carrier_name.focus();return;
   }
-  if(action==='void-shipment'||action==='correct-shipment-quantity'){
-    if(action==='correct-shipment-quantity'&&state.dirty){
+  if(action==='void-shipment'||action==='correct-shipment'){
+    if(action==='correct-shipment'&&state.dirty){
       showError('action-error',new Error('先に「明細を保存」を押してください。'));
       return;
     }
@@ -2105,7 +2147,7 @@ document.addEventListener('click',async event=>{
     const prep=item&&linePreparation(item,form);
     if($('action-dialog').open&&(state.actionDirty||(item&&(!prep||lineProgressChange(item,prep))))&&
       !confirm('入力中の内容を破棄して出荷記録を変更しますか？'))return;
-    if(action==='correct-shipment-quantity')shipmentQuantityDialog(control.dataset.id,control.dataset.lineId);
+    if(action==='correct-shipment')shipmentCorrectionDialog(control.dataset.id,control.dataset.lineId);
     else voidDialog(control.dataset.id,control.dataset.lineId);
     return;
   }
@@ -2613,7 +2655,7 @@ document.addEventListener('submit',async event=>{
       return;
     }
     if(state.dirty){showError('action-error',new Error('先に「明細を保存」を押してください。'));return;}
-    const tracking_numbers=new FormData(form).getAll('tracking_no').map(value=>value.trim()).filter(Boolean);
+    const tracking_numbers=trackingNumbersFromForm(form);
     await busy($('action-dialog'),async()=>{
       const {shipped_on,carrier_id,notes,quantity,loose_quantity}=form.elements;
       const amounts=orderAmounts(quantity.value,loose_quantity.value);
@@ -2632,16 +2674,23 @@ document.addEventListener('submit',async event=>{
     },'action-error');
     return;
   }
-  if(form.id==='shipment-quantity-form'){
+  if(form.id==='shipment-correction-form'){
+    const tracking_numbers=trackingNumbersFromForm(form);
     await busy($('action-dialog'),async()=>{
       const {id,revision}=state.detail.header;
-      const {cases,loose,reason}=form.elements;
+      const {cases,loose,reason,shipped_on,carrier_id}=form.elements;
+      const shipment=state.detail.shipments.find(record=>record.id===form.dataset.shipment&&!record.voided_at);
+      if(!shipment)throw new Error('訂正できる出荷記録が見つかりません。');
       const amounts=orderAmounts(cases.value,loose.value,{allowZero:true});
-      const data=await rpc('orders_correct_shipment_quantity',{p_order_id:id,p_revision:revision,
-        p_shipment_id:form.dataset.shipment,p_item_id:form.dataset.lineId,p_cases:amounts.quantity,p_loose:amounts.loose_quantity,p_reason:reason.value});
+      const changes={};
+      if(shipped_on.value!==shipment.shipped_on)changes.shipped_on=shipped_on.value;
+      if(carrier_id.value!==(shipment.carrier_id||''))changes.carrier_id=carrier_id.value||null;
+      if('carrier_id' in changes||JSON.stringify(tracking_numbers)!==JSON.stringify(shipmentTrackingNumbers(shipment)))changes.tracking_numbers=tracking_numbers;
+      const data=await rpc('orders_correct_shipment',{p_order_id:id,p_revision:revision,
+        p_shipment_id:form.dataset.shipment,p_item_id:form.dataset.lineId,p_cases:amounts.quantity,p_loose:amounts.loose_quantity,p_reason:reason.value,p_data:changes});
       state.actionDirty=false;
       $('action-dialog').close();
-      await applyDetail(data,'出荷数量を訂正しました。');
+      await applyDetail(data,'出荷記録を訂正しました。');
     },'action-error');
     return;
   }

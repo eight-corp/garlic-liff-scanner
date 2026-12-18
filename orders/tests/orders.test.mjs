@@ -49,6 +49,7 @@ test('loose pieces are saved, shipped separately and restored by shipment cancel
     const filteredReady=await getList({columns:{ready_quantity:{include:['3']}}})
     assert.equal(filteredReady.total,1)
     assert.deepEqual([filteredReady.rows[0].ready_cases,filteredReady.rows[0].ready_loose],[0,3])
+    assert.deepEqual([filteredReady.rows[0].shipped_cases,filteredReady.rows[0].shipped_loose],[0,2])
     assert.equal((await getList({columns:{shipped_quantity:{include:['2']}}})).total,1)
     assert.equal((await getList({columns:{unprepared_quantity:{include:['3']}}})).total,0)
     const shipmentId=crypto.randomUUID()

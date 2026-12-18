@@ -312,7 +312,7 @@ img[data-rotation="270"] { rotate: 270deg; }
 .order-detail-registrant small { margin-inline-end: 6px; color: var(--muted); }
 .order-detail-registrant strong { font-size: 18px; }
 .order-detail-controls:not(:empty) { margin-top: 8px; }
-#shipment-quantity-form p { margin-bottom: 8px; }
+#shipment-correction-form p { margin-bottom: 8px; }
 .order-detail-actions > .badge { font-size: 22px; font-weight: 750; padding: 6px 12px; border: 1px solid currentColor; border-radius: 5px; }
 .detail-table .progress-cell .badge {
   max-width: 100%; padding: 5px 8px; border: 1px solid currentColor; border-radius: 5px;
@@ -332,16 +332,21 @@ img[data-rotation="270"] { rotate: 270deg; }
 .line-shipment h3 { color: var(--green); }
 .line-shipment form > p { margin-block: 10px; }
 #shipment-tracking-numbers { display: grid; gap: 8px; margin-bottom: 8px; }
-#shipment-tracking-numbers > label {
+#shipment-tracking-numbers > .tracking-number-row {
   display: grid;
-  grid-template-columns: 5.5em minmax(0, 1fr);
+  grid-template-columns: 4.6em minmax(0, calc(16ch + 22px)) auto;
   align-items: center;
-  gap: 10px;
+  justify-content: start;
+  gap: 8px;
 }
 #shipment-tracking-numbers input {
-  width: min(100%, calc(16ch + 22px));
+  width: 100%;
+  min-width: 0;
   font-variant-numeric: tabular-nums;
 }
+#shipment-tracking-numbers .tracking-remove { width: 32px; min-height: 32px; padding: 4px; }
+#shipment-correction-form label { font-size: 14px; }
+#shipment-correction-form :is(input, select, textarea) { font-size: 18px; }
 .detail-save-actions { justify-content: flex-end; margin-top: 10px; }
 .dialog-header > :first-child { min-width: 0; overflow-wrap: anywhere; }
 .dialog-header > :last-child { flex-shrink: 0; }
