@@ -427,8 +427,9 @@ function draftItemRow(item,draft,available,target){
     :saved?'保存済み：'+saved.product_name:'';
   return `<tr data-item="${item.id}">
     <td class="draft-category"><span class="draft-mobile-label" aria-hidden="true">カテゴリ</span><span data-item-category>${esc(categoryName(department)??'—')}</span></td>
+    <td class="draft-photo">${orderProductPhotos(product)}</td>
     <td class="draft-product"><span class="draft-mobile-label" aria-hidden="true">品名</span>
-      ${draftChoiceField(target,'products',{itemId:item.id,id:item.product_id,value,placeholder:prompt,disabled:existing||(!available.length&&!saved)})}${orderProductPhotos(product)}</td>
+      ${draftChoiceField(target,'products',{itemId:item.id,id:item.product_id,value,placeholder:prompt,disabled:existing||(!available.length&&!saved)})}</td>
     <td class="quantity-cell"><span class="draft-mobile-label" aria-hidden="true">注文ケース数</span><input class="quantity-input" inputmode="decimal" data-quantity="${item.id}" value="${esc(item.quantity)}" aria-label="注文ケース数"></td>
     <td class="quantity-cell"><span class="draft-mobile-label" aria-hidden="true">バラ（個）</span><input class="quantity-input" inputmode="numeric" data-loose-quantity="${item.id}" value="${esc(item.loose_quantity)}" aria-label="バラ（個）"></td>
     <td class="numeric pack-cell"><span class="draft-mobile-label">入数</span><span data-pack-size></span></td>
@@ -461,7 +462,7 @@ function renderDraft(target='order-body'){
   <div class="section-heading draft-lines-heading"><h3>注文明細</h3><div class="row">
     ${button('add-entry-product','商品を追加','plus','secondary',canAddProduct?'':'disabled')}
   </div></div>
-  ${tableRegion('入力中の注文明細')}<table class="draft-table"><thead><tr><th>カテゴリ</th><th>品名</th><th>注文ケース数</th><th>バラ（個）</th><th class="numeric">入数（個）</th><th class="numeric">合計数量（個）</th><th></th></tr></thead><tbody>${d.items.map(item=>draftItemRow(item,d,available,target)).join('')}</tbody></table></div>
+  ${tableRegion('入力中の注文明細')}<table class="draft-table"><thead><tr><th class="draft-category-heading">カテゴリ</th><th class="draft-photo-heading">画像</th><th>品名</th><th>注文ケース数</th><th>バラ（個）</th><th class="numeric">入数（個）</th><th class="numeric">合計数量（個）</th><th></th></tr></thead><tbody>${d.items.map(item=>draftItemRow(item,d,available,target)).join('')}</tbody></table></div>
   <div class="row draft-add-row">${button('add-item','明細追加','plus')}</div>
   <div class="draft-total"><span>明細数 <strong>${d.items.length}件</strong></span><span>合計数量 <output data-pack-total aria-label="全明細の合計数量">—</output></span></div>
   ${attachmentSection(d.attachments,!d.amending)}
@@ -566,9 +567,11 @@ function renderOrderLine(item,product,canWork,cancelled){
   const noteDisplay=editable?`<input type="text" data-progress-note="${esc(item.id)}" value="${esc(note)}"
     aria-label="${esc(item.product_name)}の備考" maxlength="2000">`:`<span class="note">${esc(note)}</span>`;
   const name=`<strong>${esc(item.product_name)}</strong><small>${esc([item.product_code,item.specification].filter(Boolean).join(' / '))}</small>`;
+  const photoSlots=product?productPhotoSlots(product):[];
   return `<tr${canWork?` data-progress-line="${esc(item.id)}"`:''}><td class="progress-cell"><span class="detail-line-label" aria-hidden="true">進捗</span>${progress}</td>
-    <td class="detail-product"><span class="detail-line-label" aria-hidden="true">商品・規格</span>${lineProductWithPhotos(product,name)}</td>
-    <td class="numeric item-quantities"><span class="detail-line-label" aria-hidden="true">入数</span><span>${item.effective_pack_size==null?'未設定':number(item.effective_pack_size)+' 個'}</span></td>
+    <td class="detail-photo-cell">${photoSlots.length?productPhotoThumbnails(product,photoSlots,'order-line-photo'):''}</td>
+    <td class="detail-product"><span class="detail-line-label" aria-hidden="true">商品・規格</span><span class="order-line-name">${name}</span></td>
+    <td class="numeric item-quantities detail-pack-size"><span class="detail-line-label" aria-hidden="true">入数</span><span>${item.effective_pack_size==null?'未設定':number(item.effective_pack_size)+' 個'}</span></td>
     <td class="numeric item-quantities" data-line-quantity="ordered">${detailQuantity('合計注文数',quantities.ordered,item.effective_pack_size)}</td>
     <td class="numeric item-quantities" data-line-quantity="unprepared">${detailQuantity('残りの準備数',cancelled?null:quantities.unprepared,item.effective_pack_size)}</td>
     <td class="numeric item-quantities" data-line-quantity="ready">${detailQuantity('出荷できる数量',cancelled?null:quantities.ready,item.effective_pack_size)}</td>
@@ -623,7 +626,7 @@ function renderDetail(){
     ${definition('備考',h.notes)}
   </dl>
   <div class="section-heading"><h3>注文明細</h3></div>
-  ${tableRegion('注文明細の表')}<table class="detail-table"><thead><tr><th scope="col" class="progress-cell">進捗</th><th scope="col">商品・規格</th><th scope="col">入数</th></tr></thead>
+  ${tableRegion('注文明細の表')}<table class="detail-table"><thead><tr><th scope="col">進捗</th><th scope="col">画像</th><th scope="col">商品・規格</th><th scope="col">入数</th><th scope="col">合計注文数</th><th scope="col">残りの準備数</th><th scope="col">出荷できる数量</th><th scope="col">出荷済み数量</th><th scope="col">備考</th></tr></thead>
     <tbody>${items.map(item=>renderOrderLine(item,products.get(item.product_id),canWork,h.status==='cancelled')).join('')}</tbody></table></div>
   ${canWork?`<div class="row detail-save-actions">${button('save-line-progress','明細を保存','save','primary',`id="save-line-progress" disabled`)}</div>`:''}
   ${attachmentSection(state.detail.attachments)}
