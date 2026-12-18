@@ -63,6 +63,15 @@ try {
       await page.goto('https://orders.test/orders/');
       await page.getByRole('heading',{name:'進捗一覧',exact:true}).waitFor();
       assert.equal(await page.locator('.main-nav [aria-current=page]').innerText(),'進捗一覧');
+      const mainTabs=['注文入力','進捗一覧','出荷集計','注文検索','商品一覧','取引先一覧','配送業者一覧'];
+      if(role==='admin')mainTabs.push('進捗カテゴリ');
+      assert.deepEqual(await page.locator('.main-nav button:visible').allTextContents(),mainTabs);
+      assert.equal(await page.locator('#view').evaluate(view=>{
+        const flow=view.querySelector('.progress-flow'),tabs=view.querySelector('#progress-tabs'),table=view.querySelector('#progress-column-table').parentElement;
+        const heading=view.querySelector('.progress-heading');
+        return heading.nextElementSibling===flow&&flow.nextElementSibling===tabs&&tabs.nextElementSibling===table
+          &&Math.abs(table.getBoundingClientRect().top-tabs.getBoundingClientRect().bottom)<2;
+      }),true);
       return page;
     }
     try {
@@ -326,7 +335,7 @@ try {
       assert.equal(await entry.getByLabel('取引先',{exact:true}).inputValue(),'');
       await sales.getByRole('button',{name:'注文検索',exact:true}).click();
       const office=await pageFor('office');
-      assert.deepEqual(await office.locator('.main-nav button').allTextContents(),['注文入力','進捗一覧','注文検索','商品一覧','取引先一覧','配送業者一覧']);
+      assert.deepEqual(await office.locator('.main-nav button:visible').allTextContents(),['注文入力','進捗一覧','出荷集計','注文検索','商品一覧','取引先一覧','配送業者一覧']);
       await office.getByRole('button',{name:'進捗一覧',exact:true}).click();
       await office.getByRole('heading',{name:'進捗一覧',exact:true}).waitFor();
       await assertCenteredFilterHeadings(office.locator('#progress-column-table'));
@@ -1455,7 +1464,10 @@ try {
       assert.match(await flowDetail.innerText(),/翌日午前0時（日本時間）/);
       await flowDetail.getByRole('button',{name:'閉じる',exact:true}).click();
       await office.getByRole('button',{name:'出荷集計',exact:true}).click();
-      const daily=office.getByRole('dialog',{name:'出荷集計',exact:true});
+      const daily=office.locator('#view');
+      await daily.getByRole('heading',{name:'出荷集計',exact:true}).waitFor();
+      assert.equal(await office.locator('.main-nav [aria-current=page]').innerText(),'出荷集計');
+      assert.equal(await office.locator('#action-dialog').isVisible(),false);
       const blackReport=daily.getByRole('region',{name:'黒にんにくの出荷集計',exact:true});
       const blackTotal=blackReport.getByRole('row').filter({hasText:'黒にんにく 合計'});
       await blackTotal.getByText('1 kg',{exact:true}).first().waitFor();
@@ -1487,7 +1499,7 @@ try {
       assert.equal(await statusTable.getByRole('rowheader',{name:'注文数',exact:true}).count(),1);
       assert.equal(await daily.getByText(/未分類/).count(),0);
       assert.equal(await daily.locator('input[type=date]').count(),0);
-      await daily.getByRole('button',{name:'閉じる',exact:true}).click();
+      await office.getByRole('button',{name:'進捗一覧',exact:true}).click();
       if(width===1440){
         const testProduct='商品別出荷のテスト品';
         const catalog=await rpc('admin','orders_save_master',{p_kind:'products',p_id:null,p_revision:0,
@@ -1581,9 +1593,10 @@ try {
         assert.equal(restored.shipments.find(record=>record.id===activeShipment.id).void_reason,'');
         await assertDeviceLayouts(sales,admin,testClient,testProduct);
 
-        await admin.getByRole('button',{name:'進捗一覧',exact:true}).click();
-        await admin.getByRole('button',{name:'タブ設定',exact:true}).click();
-        const settings=admin.getByRole('dialog',{name:'進捗一覧のタブ設定'});
+        await admin.getByRole('button',{name:'進捗カテゴリ',exact:true}).click();
+        const settings=admin.locator('#view');
+        await settings.getByRole('heading',{name:'進捗カテゴリ',exact:true}).waitFor();
+        assert.equal(await admin.locator('.main-nav [aria-current=page]').innerText(),'進捗カテゴリ');
         const addTab=settings.getByRole('button',{name:'タブを追加',exact:true});
         await addTab.click();
         const rows=settings.locator('[data-progress-tab-id]');
@@ -1595,22 +1608,26 @@ try {
         await rows.nth(1).getByRole('checkbox',{name:'乾燥にんにく',exact:true}).check();
         await settings.getByRole('button',{name:'タブ 2を上へ移動'}).click();
         await settings.getByRole('button',{name:'保存',exact:true}).click();
-        await admin.locator('#notice').getByText('タブ設定を保存しました。').waitFor();
+        await admin.locator('#notice').getByText('進捗カテゴリを保存しました。').waitFor();
 
         await sales.reload();
         const tabs=sales.getByRole('group',{name:'進捗一覧のタブ'});
         await tabs.waitFor();
         assert.deepEqual(await tabs.getByRole('button').allTextContents(),['全体','共用作業場','黒にんにく作業場']);
-        assert.equal(await sales.getByRole('button',{name:'タブ設定',exact:true}).count(),0);
+        assert.equal(await sales.getByRole('button',{name:'進捗カテゴリ',exact:true}).count(),0);
         await tabs.getByRole('button',{name:'黒にんにく作業場',exact:true}).click();
         await sameOrderRows.first().waitFor();
         assert.equal(await sameOrderRows.count(),1);
         assert.match(await sameOrderRows.first().innerText(),new RegExp(testProduct));
         await tabs.getByRole('button',{name:'共用作業場',exact:true}).click();
         await sameOrderRows.nth(1).waitFor();
-        await admin.getByRole('button',{name:'タブ設定',exact:true}).click();
         await settings.getByRole('button',{name:'タブ 2を削除'}).click();
+        admin.once('dialog',dialog=>dialog.dismiss());
+        await admin.getByRole('button',{name:'進捗一覧',exact:true}).click();
+        assert.equal(await settings.getByRole('heading',{name:'進捗カテゴリ',exact:true}).isVisible(),true);
         await settings.getByRole('button',{name:'保存',exact:true}).click();
+        await admin.locator('#notice').getByText('進捗カテゴリを保存しました。').waitFor();
+        await admin.getByRole('button',{name:'進捗一覧',exact:true}).click();
         await admin.getByRole('group',{name:'進捗一覧のタブ'}).getByRole('button',{name:'黒にんにく作業場',exact:true}).waitFor({state:'hidden'});
         const amendedOrderId=crypto.randomUUID(),amendedItemId=crypto.randomUUID();
         let amended=await rpc('sales','orders_save',{p_order_id:amendedOrderId,p_revision:0,
@@ -1743,10 +1760,9 @@ async function assertDeviceLayouts(sales,admin,clientName,productName){
     await order.getByRole('button',{name:'注文を閉じる',exact:true}).click();
 
     await sales.getByRole('button',{name:'出荷集計',exact:true}).click();
-    const report=sales.getByRole('dialog',{name:'出荷集計',exact:true});
+    const report=sales.locator('#view');
     await report.getByRole('region',{name:'ステータス別の出荷集計'}).waitFor();
-    await checkDialog(report);
-    await report.getByRole('button',{name:'閉じる',exact:true}).click();
+    await checkPage(sales);
 
     await sales.getByRole('button',{name:'注文入力',exact:true}).click();
     await sales.locator('#entry-form').waitFor();
