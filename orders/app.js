@@ -924,7 +924,7 @@ function shipmentCorrectionDialog(id,lineId){
       ${orderDateField('出荷日','shipped_on',shipment.shipped_on,true)}
       ${carrierSelect(shipment.carrier_id,shipment.carrier_name)}
       ${trackingNumberFields(shipmentTrackingNumbers(shipment))}
-      <label class="full">訂正理由<textarea name="reason" maxlength="2000" required></textarea></label>
+      <label class="full">訂正理由（任意）<textarea name="reason" maxlength="2000"></textarea></label>
     </div>
     <div class="dialog-actions">${button('back-line-progress','戻る','left','secondary',`data-id="${esc(lineId)}"`)}
       <button class="primary" type="submit">${icon('save')}訂正を保存</button></div>

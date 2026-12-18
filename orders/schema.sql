@@ -1367,7 +1367,6 @@ declare r public.orders_orders; s public.orders_shipments; i public.orders_shipm
 begin
   r:=orders_private.lock_order(p_worker_id,p_order_id,p_revision);
   if r.status<>'confirmed' then raise exception '確定済みの注文だけ出荷記録を訂正できます。'; end if;
-  if v_reason='' then raise exception '訂正理由を入力してください。'; end if;
   if p_data is not null and jsonb_typeof(p_data) is distinct from 'object' then raise exception '出荷記録の訂正内容が不正です。'; end if;
 
   select * into s from public.orders_shipments where id=p_shipment_id and order_id=r.id and voided_at is null;
@@ -1405,7 +1404,8 @@ begin
 
   -- Preserve the original record and copy any quantities that are still shipped.
   update public.orders_shipments set voided_at=clock_timestamp(),voided_by=p_worker_id,
-    void_reason=(case when v_metadata_changed then '出荷記録訂正：' else '数量訂正：' end)||v_reason where id=s.id;
+    void_reason=(case when v_metadata_changed then '出荷記録訂正' else '数量訂正' end)
+      ||(case when v_reason<>'' then '：'||v_reason else '' end) where id=s.id;
   if p_cases>0 or p_loose>0 or exists(select 1 from public.orders_shipment_items where shipment_id=s.id and item_id<>p_item_id) then
     v_replacement:=gen_random_uuid();
     insert into public.orders_shipments(id,order_id,shipped_on,carrier_id,carrier_name,tracking_no,notes,created_by,created_at,request_payload)

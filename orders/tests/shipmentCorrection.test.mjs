@@ -28,8 +28,7 @@ test('shipment reductions preserve the original and return only the selected qua
       p_shipment_id:originalId,p_item_id:s.itemId,p_cases:8,p_loose:1,p_reason:'数量確認',...fields});
     await assert.rejects(correct({},'viewer'),/権限/);
     await assert.rejects(correct({p_cases:11}),/元の出荷数量以内/);
-    await assert.rejects(correct({p_reason:''}),/訂正理由/);
-    order=await correct();
+    order=await correct({p_reason:''});
     const active=order.shipments.find(record=>!record.voided_at);
     assert.equal(active.created_at,original.created_at);
     assert.equal(active.tracking_no,original.tracking_no);
@@ -38,11 +37,13 @@ test('shipment reductions preserve the original and return only the selected qua
       [['partial',8,1,2,2],['shipped',2,0,0,0]]);
     assert.equal(order.events[0].kind,'shipment_corrected');
     assert.equal(order.events[0].actor_id,'sales');
+    assert.equal(order.events[0].detail.reason,'');
+    assert.equal(order.shipments.find(record=>record.id===originalId).void_reason,'数量訂正');
     await assert.rejects(correct(),/訂正できる出荷記録/);
     const yamato=(await rpc('admin','orders_save_master',{p_kind:'carriers',p_id:null,p_revision:0,
       p_data:{code:'Y01',name:'ヤマト運輸'}})).carriers.find(row=>row.code==='Y01');
     const editRecord=(p_shipment_id,p_data,actor='sales')=>rpc(actor,'orders_correct_shipment',{...params(),
-      p_shipment_id,p_item_id:s.itemId,p_cases:8,p_loose:1,p_reason:'出荷情報の確認',p_data});
+      p_shipment_id,p_item_id:s.itemId,p_cases:8,p_loose:1,p_reason:'',p_data});
     await assert.rejects(editRecord(active.id,{shipped_on:'2026-10-20'}),/注文日以降/);
     await assert.rejects(editRecord(active.id,{carrier_id:crypto.randomUUID()}),/利用できません/);
     await assert.rejects(editRecord(active.id,{carrier_id:yamato.id}),/伝票番号/);

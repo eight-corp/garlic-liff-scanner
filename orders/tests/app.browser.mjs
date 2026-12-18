@@ -1654,7 +1654,7 @@ try {
         await correction.getByRole('button',{name:'伝票番号を追加',exact:true}).click();
         assert.equal(await correction.getByLabel('伝票番号2',{exact:true}).inputValue(),'1234-5678-');
         await correction.getByLabel('伝票番号2',{exact:true}).fill('1234-5678-9013');
-        await correction.getByLabel('訂正理由',{exact:true}).fill('配送情報の訂正');
+        assert.equal(await correction.getByLabel('訂正理由（任意）',{exact:true}).inputValue(),'');
         await correction.getByRole('button',{name:'訂正を保存',exact:true}).click();
         await order.getByRole('status').filter({hasText:'出荷記録を訂正しました。'}).waitFor();
         const metadataOnly=await rpc('sales','orders_detail',{p_order_id:detail.header.id});
@@ -1668,7 +1668,7 @@ try {
         await correction.getByRole('button',{name:'伝票番号1を削除',exact:true}).click();
         assert.equal(await correction.getByLabel('伝票番号1',{exact:true}).inputValue(),'1234-5678-9013');
         await correctedCases.fill('0.5');
-        await correction.getByLabel('訂正理由',{exact:true}).fill('出荷数量を訂正');
+        await correction.getByLabel('訂正理由（任意）',{exact:true}).fill('出荷数量を訂正');
         await correction.getByRole('button',{name:'訂正を保存',exact:true}).click();
         await order.getByRole('status').filter({hasText:'出荷記録を訂正しました。'}).waitFor();
         await order.getByRole('button',{name:'注文を閉じる',exact:true}).click();
