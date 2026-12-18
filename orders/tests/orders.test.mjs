@@ -36,6 +36,8 @@ test('loose pieces are saved, shipped separately and restored by shipment cancel
     detail=await rpc('sales','orders_save_progress',{...args(),p_changes:[{item_id:s.itemId,status:'working',prepared_cases:0,prepared_loose:5}]})
     assert.equal(detail.header.progress,'ready')
     assert.deepEqual(amounts((await getList()).rows[0]),['5','0','5','0'])
+    const readyRow=(await getList()).rows[0]
+    assert.deepEqual([readyRow.ready_cases,readyRow.ready_loose],[0,5])
     const ship=(loose,shipmentId=crypto.randomUUID())=>rpc('sales','orders_ship',{...args(),p_shipment_id:shipmentId,
       p_data:{shipped_on:'2026-10-25',items:[{item_id:s.itemId,quantity:0,loose_quantity:loose}]}})
     await assert.rejects(ship(6),/未出荷残数/)
@@ -44,6 +46,9 @@ test('loose pieces are saved, shipped separately and restored by shipment cancel
     assert.equal(detail.header.shipped_quantity_total,'2 個')
     assert.deepEqual(amounts((await getList()).rows[0]),['5','0','3','2'])
     assert.deepEqual((await getList({facet:'ready_quantity'})).values,['3'])
+    const filteredReady=await getList({columns:{ready_quantity:{include:['3']}}})
+    assert.equal(filteredReady.total,1)
+    assert.deepEqual([filteredReady.rows[0].ready_cases,filteredReady.rows[0].ready_loose],[0,3])
     assert.equal((await getList({columns:{shipped_quantity:{include:['2']}}})).total,1)
     assert.equal((await getList({columns:{unprepared_quantity:{include:['3']}}})).total,0)
     const shipmentId=crypto.randomUUID()

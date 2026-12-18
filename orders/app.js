@@ -33,8 +33,8 @@ const searchColumns=[
 ];
 const {cancelled:cancelledLabel,...progressStatuses}=statuses;
 const progressColumns=[['progress','状態',progressStatuses],['delivery_display','納品先'],['requested_ship_date','出荷日'],
-  ['product_name','商品名'],['packed_quantity','合計注文数'],['unprepared_quantity','残りの準備数']];
-const numericListColumns=new Set(['shipment_progress','packed_quantity','unprepared_quantity']);
+  ['product_name','商品名'],['packed_quantity','合計注文数'],['unprepared_quantity','残りの準備数'],['ready_quantity','出荷準備完了']];
+const numericListColumns=new Set(['shipment_progress','packed_quantity','unprepared_quantity','ready_quantity']);
 const productColumns=[['category','カテゴリ'],['name','商品名'],['specification','規格'],['measure_unit','出荷集計の単位'],['pack_size','入数'],
   ['packing','1個口の荷姿'],['code','JANコード'],['notes','備考'],['clients','取扱取引先'],['conversion','集計数量'],['active','有効']];
 const clientColumns=[['code','コード'],['name','取引先名'],['deliveries','納品先名'],['products','取扱商品'],['notes','備考'],['active','有効']];
@@ -140,6 +140,7 @@ function listRows(columns,progress){
       product_name:progress?lineProductWithPhotos(products.get(o.product_id),esc(o.product_name??'—')):'',
       packed_quantity:progressQuantityDisplay(o.packed_quantity,o.ordered_cases,o.ordered_loose),
       unprepared_quantity:progressQuantityDisplay(o.unprepared_quantity,o.unprepared_cases,o.unprepared_loose),
+      ready_quantity:progressQuantityDisplay(o.ready_quantity,o.ready_cases,o.ready_loose),
       shipment_progress:`${o.shipped_item_count} / ${o.item_count}`,creator_name:esc(o.creator_name),
       updated_at:time(o.updated_at,progress?'Asia/Tokyo':undefined)
     };

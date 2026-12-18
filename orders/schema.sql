@@ -592,7 +592,9 @@ returns jsonb language sql stable set search_path=pg_catalog as $progress_bucket
       else bucket.cases*line.effective_pack_size+bucket.loose end,'FM999,999,999,999,999,990.999'),'.'),'未設定'))
     ||jsonb_build_object(
       'unprepared_cases',max(bucket.cases) filter(where bucket.key='unprepared_quantity'),
-      'unprepared_loose',max(bucket.loose) filter(where bucket.key='unprepared_quantity'))
+      'unprepared_loose',max(bucket.loose) filter(where bucket.key='unprepared_quantity'),
+      'ready_cases',max(bucket.cases) filter(where bucket.key='ready_quantity'),
+      'ready_loose',max(bucket.loose) filter(where bucket.key='ready_quantity'))
   from orders_private.item_summary line
   cross join lateral (
     select greatest(line.quantity-line.shipped_quantity,0) cases,
