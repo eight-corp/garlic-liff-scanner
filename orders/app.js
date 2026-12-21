@@ -95,6 +95,31 @@ async function bootstrap(){state.boot=await rpc('orders_bootstrap');state.versio
 function canEditProgressCategories(){return capabilities().canMaster&&Array.isArray(state.boot.progress_tabs);}
 const columnText=(value,text)=>String(value).normalize('NFKC').toLowerCase().includes(text.normalize('NFKC').trim().toLowerCase());
 const selectedColumnValue=(filter,value)=>filter.include?filter.include.includes(value):!filter.exclude?.includes(value);
+const progressPreferencesKey=()=>`orders.progress.preferences.v1.${state.session.workerId}`;
+function saveProgressPreferences(){
+  try{
+    localStorage.setItem(progressPreferencesKey(),JSON.stringify({tab:state.progressTab,columns:state.filters.progress.columns}));
+  }catch{}
+}
+function restoreProgressPreferences(){
+  try{
+    const saved=JSON.parse(localStorage.getItem(progressPreferencesKey())||'null');
+    if(!saved)return;
+    const columns={};
+    for(const [key] of progressColumns){
+      const stored=saved.columns?.[key];
+      if(!stored||typeof stored!=='object')continue;
+      const filter={};
+      if(typeof stored.text==='string'&&stored.text.trim())filter.text=stored.text;
+      for(const mode of ['include','exclude']){
+        if(Array.isArray(stored[mode])&&stored[mode].every(value=>typeof value==='string')&&(mode==='include'||stored[mode].length))filter[mode]=stored[mode];
+      }
+      if(Object.keys(filter).length)columns[key]=filter;
+    }
+    state.progressTab=typeof saved.tab==='string'?saved.tab:'';
+    state.filters.progress={columns,offset:0};
+  }catch{}
+}
 function listFilters(){
   const filters={...state.filters[state.view]};
   if(state.view==='progress'){
@@ -167,7 +192,8 @@ function renderProgressTabs(){
 
 function setProgressTab(id){
   state.progressTab=id;
-  state.filters.progress={columns:{},offset:0};
+  state.filters.progress.offset=0;
+  saveProgressPreferences();
   clearTimeout(columnRefresh);
   $('progress-column-menu').hidePopover();
 }
@@ -327,7 +353,7 @@ function changeColumnFilter(menu,filter,typing=false){
     if(menu.loadedTerm!==(filter.text||''))void loadColumnChoices(menu);else refreshColumnChecks(menu);
     return;
   }
-  f.offset=0;state.load++;updateColumnIndicators();refreshColumnChecks(menu);
+  f.offset=0;saveProgressPreferences();state.load++;updateColumnIndicators();refreshColumnChecks(menu);
   clearTimeout(columnRefresh);
   if(typing){
     menu.request++;
@@ -2327,6 +2353,7 @@ document.addEventListener('click',async event=>{
   if(action==='clear-filters'){
     if(state.view==='progress'){
       $('progress-column-menu').hidePopover();clearTimeout(columnRefresh);state.filters.progress={columns:{},offset:0};
+      saveProgressPreferences();
       updateColumnIndicators();
     }else state.filters.search={q:'',department:'',status:'',start:'',end:'',mine:false,open:false,offset:0};
     void loadList();return;
@@ -2717,6 +2744,13 @@ document.addEventListener('submit',async event=>{
   if(form.id==='void-form'){await busy($('action-dialog'),async()=>{const data=await rpc('orders_void_shipment',{p_order_id:state.detail.header.id,p_revision:state.detail.header.revision,p_shipment_id:form.dataset.shipment,p_reason:form.elements.reason.value});state.actionDirty=false;$('action-dialog').close();await applyDetail(data,'出荷記録を取消しました。');},'action-error');}
 });
 $('order-dialog').addEventListener('cancel',event=>{event.preventDefault();closeOrder();});
+$('progress-column-menu').addEventListener('keydown',event=>{
+  if(event.key!=='Escape'||event.isComposing)return;
+  event.preventDefault();
+  const trigger=columnMenu?.trigger;
+  $('progress-column-menu').hidePopover();
+  trigger?.focus({preventScroll:true});
+});
 $('progress-column-menu').addEventListener('toggle',()=>{if(!$('progress-column-menu').matches(':popover-open'))columnMenu=null;updateColumnIndicators();});
 document.addEventListener('pointerdown',event=>{
   if(openDraftPicker&&event.target!==openDraftPicker.input&&!openDraftPicker.menu.contains(event.target))closeDraftChoices();
@@ -2788,7 +2822,7 @@ function scheduleProgressDayRefresh(){
     scheduleProgressDayRefresh();
   },nextMidnight-Date.now()+100);
 }
-async function start(){try{state.session=await auth.session();if(!state.session){if(!auth.getToken()){location.replace('../menu.html');return;}throw new Error('ログインを確認できません。接続を確認してください。');}if(!auth.allows(state.session,'black_garlic_shipping')){location.replace('../menu.html');return;}$('businessLogout').hidden=false;$('worker').textContent=state.session.workerName+' / '+({admin:'管理者',operator:'作業者',viewer:'閲覧者'}[state.session.permissions.black_garlic_shipping]||'');await bootstrap();await activateView('progress');syncLabel();}catch(error){$('view').removeAttribute('aria-busy');$('view').innerHTML=`<div class="connection-error"><p>${esc(error.message)}</p><button type="button" class="secondary" data-action="retry">${icon('refresh')}再試行</button></div>`;syncLabel(true);}}
+async function start(){try{state.session=await auth.session();if(!state.session){if(!auth.getToken()){location.replace('../menu.html');return;}throw new Error('ログインを確認できません。接続を確認してください。');}if(!auth.allows(state.session,'black_garlic_shipping')){location.replace('../menu.html');return;}$('businessLogout').hidden=false;$('worker').textContent=state.session.workerName+' / '+({admin:'管理者',operator:'作業者',viewer:'閲覧者'}[state.session.permissions.black_garlic_shipping]||'');await bootstrap();restoreProgressPreferences();await activateView('progress');syncLabel();}catch(error){$('view').removeAttribute('aria-busy');$('view').innerHTML=`<div class="connection-error"><p>${esc(error.message)}</p><button type="button" class="secondary" data-action="retry">${icon('refresh')}再試行</button></div>`;syncLabel(true);}}
 document.addEventListener('click',event=>{if(event.target.closest('[data-action="retry"]'))void start();});
 window.addEventListener('online',()=>void synchronize({reconnected:true}));
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){updateHeaderClock();void synchronize();}});

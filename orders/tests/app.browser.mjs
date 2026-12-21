@@ -1434,6 +1434,10 @@ try {
       assert.ok(rect.x>=0&&rect.x+rect.width<=width&&rect.y>=0&&rect.y+rect.height<=900);
       if(artifacts)await office.screenshot({path:path.join(artifacts,`orders-progress-column-${width}.png`)});
       await menu.getByRole('searchbox').press('Escape');
+      await office.reload();
+      await office.locator('#progress-filter-summary').waitFor();
+      assert.deepEqual(await office.locator('#progress-filter-summary > span').allTextContents(),['状態　事務確認待ち','納品先　「本店」を含む']);
+      assert.deepEqual(await badges.allTextContents(),['事務確認待ち','事務確認待ち']);
       await office.getByRole('button',{name:'絞り込み解除',exact:true}).click();
       await office.waitForFunction(()=>document.querySelectorAll('.list-table tbody tr[data-order]').length===4);
       assert.equal(await office.locator('#progress-filter-summary').innerText(),'絞り込みなし');
@@ -1640,8 +1644,11 @@ try {
         assert.equal(rolloverCalls.includes('orders_list'),false);
         await sales.clock.fastForward(16_000);
         await shippedRow.waitFor({state:'hidden'});
-        assert.deepEqual(await sameOrderRows.locator('td:first-child .badge').allTextContents(),['出荷準備完了']);
+        assert.equal(await sameOrderRows.count(),0);
+        assert.equal(await sales.locator('#progress-filter-summary').innerText(),'状態　出荷済み');
         assert.deepEqual(rolloverCalls.filter(name=>name==='orders_list'),['orders_list']);
+        await sales.getByRole('button',{name:'絞り込み解除',exact:true}).click();
+        await sameOrderRows.getByText('出荷準備完了',{exact:true}).waitFor();
         await sales.getByRole('button',{name:'注文検索',exact:true}).click();
         await sales.locator(`#order-list-rows tr[data-order="${detail.header.id}"]`).waitFor();
         await db.query('update public.orders_shipments set created_at=now() where id=$1',[shipped.shipments[0].id]);
@@ -1727,7 +1734,14 @@ try {
         await sameOrderRows.first().waitFor();
         assert.equal(await sameOrderRows.count(),1);
         assert.match(await sameOrderRows.first().innerText(),new RegExp(testProduct));
+        await sales.getByRole('button',{name:'商品名を絞り込む',exact:true}).click();
+        await sales.locator('#progress-column-menu').getByRole('searchbox').fill(testProduct);
+        await sales.locator('#progress-column-menu').getByRole('searchbox').press('Escape');
         await tabs.getByRole('button',{name:'共用作業場',exact:true}).click();
+        await sameOrderRows.first().waitFor();
+        assert.equal(await sameOrderRows.count(),1);
+        assert.deepEqual(await sales.locator('#progress-filter-summary > span').allTextContents(),['表示タブ　共用作業場',`商品名　「${testProduct}」を含む`]);
+        await sales.getByRole('button',{name:'絞り込み解除',exact:true}).click();
         await sameOrderRows.nth(1).waitFor();
         await settings.getByRole('button',{name:'タブ 2を削除'}).click();
         admin.once('dialog',dialog=>dialog.dismiss());
