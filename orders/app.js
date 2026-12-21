@@ -74,7 +74,7 @@ function syncHeaderClock(serverTime,startedAt){
   updateHeaderClock();
 }
 
-const state={progressTab:'',progressDay:null,lastVersionCheck:null,session:null,boot:null,view:'progress',master:'products',masterQuery:'',list:{rows:[],total:0},version:0,load:0,detail:null,draft:null,entryDraft:null,entryDirty:false,entrySaving:false,progressCategoryDirty:false,progressCategorySaving:false,dirty:false,actionDirty:false,progressDrafts:new Map(),detailNotice:'',syncing:false,filters:{
+const state={progressTab:'',progressDay:null,lastVersionCheck:null,session:null,boot:null,view:'progress',settingsView:'master',master:'products',masterQuery:'',list:{rows:[],total:0},version:0,load:0,detail:null,draft:null,entryDraft:null,entryDirty:false,entrySaving:false,progressCategoryDirty:false,progressCategorySaving:false,dirty:false,actionDirty:false,progressDrafts:new Map(),detailNotice:'',syncing:false,filters:{
   progress:{columns:{},offset:0},
   products:{columns:{}},
   clients:{columns:{}},
@@ -398,6 +398,10 @@ async function loadList(){
 }
 function activateView(view,kind){
   if(!state.boot||state.entrySaving||state.progressCategorySaving)return;
+  if(view==='settings'){
+    view=state.settingsView==='progress-categories'&&canEditProgressCategories()?'progress-categories':'master';
+    kind=state.master;
+  }
   if(view==='progress-categories'&&!canEditProgressCategories())return;
   if(state.view==='progress-categories'&&view!=='progress-categories'&&state.progressCategoryDirty){
     if(!confirm('未保存の進捗カテゴリ設定を破棄しますか？'))return;
@@ -406,9 +410,12 @@ function activateView(view,kind){
   if($('progress-column-menu').matches(':popover-open'))$('progress-column-menu').hidePopover();
   clearTimeout(columnRefresh);
   state.view=view;
+  const settings=view==='master'||view==='progress-categories';
+  if(settings)state.settingsView=view;
+  $('settings-nav').hidden=!settings;
   if(view==='master'&&kind!==state.master){state.master=kind;state.masterQuery='';}
   document.querySelectorAll('[data-view]').forEach(el=>{
-    const active=el.dataset.view===view&&(view!=='master'||el.dataset.kind===state.master);
+    const active=el.dataset.view==='settings'?settings:el.dataset.view===view&&(view!=='master'||el.dataset.kind===state.master);
     el.classList.toggle('active',active);
     if(active){el.setAttribute('aria-current','page');el.scrollIntoView({block:'nearest',inline:'nearest'});}else el.removeAttribute('aria-current');
   });

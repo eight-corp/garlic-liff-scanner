@@ -5,6 +5,11 @@ import {chromium} from 'playwright';
 import {database,seed} from './database.mjs';
 
 const root=path.resolve('..');
+async function openSettings(page,name){
+  const nav=page.locator('#settings-nav');
+  if(!await nav.isVisible())await page.getByRole('button',{name:'設定',exact:true}).click();
+  await nav.getByRole('button',{name,exact:true}).click();
+}
 const artifacts=process.env.QA_ARTIFACTS||process.argv[2];
 async function draftOptions(input){
   return input.page().locator('#'+await input.getAttribute('aria-controls'));
@@ -77,8 +82,7 @@ try {
         return adjacent&&(innerWidth<=1100?clockBox.bottom<=actions.top+1:clockBox.right<=actions.left+1);
       }),true);
       assert.equal(await page.locator('.main-nav [aria-current=page]').innerText(),'進捗一覧');
-      const mainTabs=['注文入力','進捗一覧','出荷集計','注文検索','商品一覧','取引先一覧','配送業者一覧'];
-      if(role==='admin')mainTabs.push('進捗カテゴリ');
+      const mainTabs=['注文入力','進捗一覧','出荷集計','注文検索','設定'];
       assert.deepEqual(await page.locator('.main-nav button:visible').allTextContents(),mainTabs);
       assert.equal(await page.locator('#view').evaluate(view=>{
         const flow=view.querySelector('.progress-flow'),tabs=view.querySelector('#progress-tabs'),table=view.querySelector('#progress-column-table').parentElement;
@@ -120,9 +124,9 @@ try {
         assert.equal(await date.getAttribute('data-opens'),'3');
         await date.evaluate(input=>{delete input.showPicker;});
       }
-      await sales.getByRole('button',{name:'配送業者一覧',exact:true}).click();
+      await openSettings(sales,'配送業者一覧');
       await sales.getByRole('heading',{name:'配送業者一覧',exact:true}).waitFor();
-      assert.deepEqual(await sales.locator('.main-nav [aria-current=page]').allTextContents(),['配送業者一覧']);
+      assert.deepEqual(await sales.locator('.main-nav [aria-current=page]').allTextContents(),['設定']);
       await sales.getByRole('button',{name:'注文入力',exact:true}).click();
       assert.equal(await entry.locator('[name=ordered_on], [name=carrier_id]').count(),0);
       assert.ok(await entry.locator('.draft-table th').evaluateAll(headers=>headers.every(th=>getComputedStyle(th).textAlign==='center')));
@@ -383,7 +387,7 @@ try {
       assert.equal(await entry.getByLabel('取引先',{exact:true}).inputValue(),'');
       await sales.getByRole('button',{name:'注文検索',exact:true}).click();
       const office=await pageFor('office');
-      assert.deepEqual(await office.locator('.main-nav button:visible').allTextContents(),['注文入力','進捗一覧','出荷集計','注文検索','商品一覧','取引先一覧','配送業者一覧']);
+      assert.deepEqual(await office.locator('.main-nav button:visible').allTextContents(),['注文入力','進捗一覧','出荷集計','注文検索','設定']);
       await office.getByRole('button',{name:'進捗一覧',exact:true}).click();
       await office.getByRole('heading',{name:'進捗一覧',exact:true}).waitFor();
       await assertCenteredFilterHeadings(office.locator('#progress-column-table'));
@@ -683,12 +687,12 @@ try {
       await viewer.locator('#order-dialog').waitFor();
       assert.equal(await viewer.locator('#order-dialog').getByRole('button',{name:'出荷を登録',exact:true}).count(),0);
       const admin=await pageFor('admin');
-      await admin.getByRole('button',{name:'配送業者一覧',exact:true}).click();
+      await openSettings(admin,'配送業者一覧');
       const carrierRow=admin.locator('.master-table tbody tr').filter({hasText:s.carrier.name});
       await carrierRow.getByRole('cell',{name:'有効',exact:true}).click();
       assert.equal(await admin.locator('#master-form').getByLabel('名称',{exact:true}).inputValue(),s.carrier.name);
       await admin.locator('#action-dialog').getByRole('button',{name:'取消',exact:true}).click();
-      await admin.getByRole('button',{name:'商品一覧',exact:true}).click();
+      await openSettings(admin,'商品一覧');
       const productTable=admin.locator('#product-column-table');
       await assertCenteredFilterHeadings(productTable);
       const visibleProducts=productTable.locator('tbody tr:visible');
@@ -868,7 +872,7 @@ try {
       await registerProduct(6,'band',{name:'にんにく2Lサイズ(1玉入)',case_format:'',pack_size:null,photo_data:'/9j/AA=='});
       await registerProduct(6,'band',{name:'にんにく2Lサイズ(1玉入)',case_format:'12P×10ネット',pack_size:10});
       await admin.reload();
-      await admin.getByRole('button',{name:'商品一覧',exact:true}).click();
+      await openSettings(admin,'商品一覧');
       const repeated=admin.locator('.master-table tbody tr').filter({hasText:/試験用】?(?:ニンニク|にんにく)/});
       assert.equal(await repeated.count(),5);
       assert.equal(await admin.locator('.master-table tbody tr').filter({hasText:'異なる写真の試験商品'}).count(),3);
@@ -990,7 +994,7 @@ try {
       await listThumbnails.last().click();
       await admin.locator('#image-dialog').getByRole('heading',{name:'乾燥にんにく・写真2',exact:true}).waitFor();
       await admin.locator('#image-dialog [data-action="close-image"]').first().click();
-      await admin.getByRole('button',{name:'取引先一覧',exact:true}).click();
+      await openSettings(admin,'取引先一覧');
       await admin.locator('.master-table').getByRole('cell',{name:'0001',exact:true}).click();
       assert.equal(await master.getByLabel('コード',{exact:true}).innerText(),'0001');
       assert.equal(await master.getByLabel('店舗名',{exact:true}).count(),0);
@@ -1084,7 +1088,7 @@ try {
       await rpc('admin','orders_save_master',{p_kind:'clients',p_id:emptyClient.id,p_revision:emptyClient.revision,
         p_data:{...emptyClient,product_ids:[s.product.id],product_packing:{[s.product.id]:{delivery_slip:'別の取引先専用'}}}});
       const otherAdmin=width===1440?await pageFor('admin'):null;
-      if(otherAdmin)await otherAdmin.getByRole('button',{name:'取引先一覧',exact:true}).click();
+      if(otherAdmin)await openSettings(otherAdmin,'取引先一覧');
       const linkedStatus=packingChoice.getByLabel('取扱状態',{exact:true});
       await linkedStatus.selectOption('false');
       const editLinkedProduct=packingChoice.getByRole('button',{name:'乾燥にんにくの商品を編集',exact:true});
@@ -1473,14 +1477,14 @@ try {
       await menu.getByRole('searchbox').press('Escape');
       assert.equal((await rpc('admin','orders_bootstrap')).canApprove,false,'Master admin does not inherit approval');
       await viewer.getByRole('button',{name:'注文を閉じる',exact:true}).click();
-      await viewer.getByRole('button',{name:'商品一覧',exact:true}).click();
+      await openSettings(viewer,'商品一覧');
       assert.equal(await viewer.locator('#product-column-table').getByRole('button',{name:'商品名を絞り込む',exact:true}).isEnabled(),true);
       const bulkButton={name:'未使用商品を一括削除',exact:true};
       assert.equal(await viewer.getByRole('button',bulkButton).count(),0);
       assert.equal(await viewer.getByRole('button',{name:'カテゴリ管理',exact:true}).count(),0);
       await viewer.locator('.master-table tbody tr').first().locator('td').first().click();
       assert.equal(await viewer.locator('#action-dialog').isVisible(),false);
-      await admin.getByRole('button',{name:'商品一覧',exact:true}).click();
+      await openSettings(admin,'商品一覧');
       await admin.locator('#master-filter').getByRole('searchbox').fill('乾燥にんにく');
       await admin.locator('#master-filter').getByRole('button',{name:'検索',exact:true}).click();
       const beforeDelete=await rpc('admin','orders_bootstrap');
@@ -1499,7 +1503,7 @@ try {
       const remaining=await rpc('admin','orders_bootstrap');
       assert.deepEqual(remaining.products.map(p=>p.id),beforeDelete.products.filter(p=>!p.can_delete).map(p=>p.id));
       assert.equal(await admin.getByRole('button',bulkButton).isDisabled(),true);
-      await admin.getByRole('button',{name:'取引先一覧',exact:true}).click();
+      await openSettings(admin,'取引先一覧');
       await admin.getByRole('button',{name:'テスト取引先 本店を編集',exact:true}).click();
       await master.getByText('注文で使用されている取引先は削除できません。',{exact:true}).waitFor();
       await master.getByRole('button',{name:'取消',exact:true}).click();
@@ -1708,10 +1712,10 @@ try {
         assert.equal(restored.shipments.find(record=>record.id===activeShipment.id).void_reason,'');
         await assertDeviceLayouts(sales,admin,testClient,testProduct);
 
-        await admin.getByRole('button',{name:'進捗カテゴリ',exact:true}).click();
+        await openSettings(admin,'進捗カテゴリ');
         const settings=admin.locator('#view');
         await settings.getByRole('heading',{name:'進捗カテゴリ',exact:true}).waitFor();
-        assert.equal(await admin.locator('.main-nav [aria-current=page]').innerText(),'進捗カテゴリ');
+        assert.equal(await admin.locator('.main-nav [aria-current=page]').innerText(),'設定');
         const addTab=settings.getByRole('button',{name:'タブを追加',exact:true});
         await addTab.click();
         const rows=settings.locator('[data-progress-tab-id]');
@@ -1909,7 +1913,7 @@ async function assertDeviceLayouts(sales,admin,clientName,productName){
       await admin.getByRole('region',{name:name+'の表'}).waitFor();
       await checkPage(admin);
     }
-    await admin.getByRole('button',{name:'商品一覧',exact:true}).click();
+    await openSettings(admin,'商品一覧');
     await admin.getByRole('button',{name:'カテゴリ管理',exact:true}).click();
     const categories=admin.locator('#action-dialog');
     await categories.getByRole('region',{name:'カテゴリの表'}).waitFor();

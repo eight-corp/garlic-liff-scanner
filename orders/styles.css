@@ -191,6 +191,10 @@ img[data-rotation="270"] { rotate: 270deg; }
 
 
 .main-nav.business-tab-bar { grid-auto-columns: minmax(44px, 1fr); overflow-x: auto; scrollbar-width: none; overscroll-behavior-inline: contain; }
+.settings-nav { display: flex; flex-wrap: wrap; gap: 6px; max-width: 1560px; margin: auto; padding: 12px 24px 0; }
+.settings-nav > button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 7px 14px; border: 1px solid #d8e0da; border-radius: 6px; background: #fff; color: #385246; font-weight: 600; }
+.settings-nav > button.active { border-color: var(--green); background: var(--green); color: #fff; }
+@media (max-width: 760px) { .settings-nav { padding-inline: 12px; } .settings-nav > button { flex: 1 1 140px; padding-inline: 8px; } }
 .app-header { display: grid; grid-template-columns: minmax(0,1fr) auto; grid-template-areas: "brand actions" "worker actions"; row-gap: 2px; }
 .app-header .brand { grid-area: brand; max-width: 100%; }
 .app-header .brand h1 { flex: none; white-space: nowrap; }
