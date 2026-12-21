@@ -106,13 +106,24 @@ $('startMigrationFromGuide').addEventListener('click',()=>{
  $('loginMigrationGuide').close();
  window.BusinessLoginMfa.open('パスワードを設定済みの方は、登録したメールアドレスとパスワードを入力してください。初回は招待メールの「Accept invitation」から始めてください。');
 });
-if(new URLSearchParams(location.search).get('guide')==='login'){
+const guide=new URLSearchParams(location.search).get('guide');
+if(guide==='login'){
  $('loginPanel').hidden=true;
  $('loginGuidePage').append($('loginSetupGuide'));
  $('loginGuidePage').hidden=false;
  $('openSetupGuide').hidden=true;
  $('loginInstructions').open=true;
  document.title='初回登録の手順 | 業務管理メニュー';
+}else if(guide==='authenticator'){
+ $('loginPanel').hidden=true;
+ const instructions=$('authenticatorInstructions');
+ const page=$('loginGuidePage');
+ page.classList.add('login-setup-guide');
+ page.append(instructions);
+ instructions.hidden=false;
+ instructions.open=true;
+ page.hidden=false;
+ document.title='認証アプリ方式の手順 | 業務管理メニュー';
 }else{
  void window.BusinessLoginMfa.start(showMenu);
  refresh().catch(error=>setStatus(error.message));

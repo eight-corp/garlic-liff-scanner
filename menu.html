@@ -86,11 +86,11 @@
       <button id="modernLogin" type="button">新しい方法でログイン</button>
       <section id="loginSetupGuide" class="login-setup-guide" aria-labelledby="loginGuideHeading">
         <h2 id="loginGuideHeading">新しいログインの準備</h2>
-        <p>業務メニューのログインには、ご自身のメールアドレス、パスワードと、メールによる二次認証を使います。既に認証アプリ方式で設定されている方は、引き続き認証アプリを使用できます。</p>
+        <p>業務メニューのログインには、ご自身のメールアドレス、パスワードと、メールによる二次認証を使います。</p>
         <p><strong>事前に登録するため、普段確認できるご自身のメールアドレスを、案内をお送りした私宛てに、個別のLINEまたはSMSでお知らせください。</strong> お知らせいただくのはメールアドレスだけです。登録した宛先に招待メールをお送りします。</p>
         <p>パスワード入力後に届く認証コードを入力してください。</p>
         <p id="openSetupGuide"><a href="./menu.html?guide=login" target="_blank" rel="noopener noreferrer">初回登録の手順を別タブで開く</a></p>
-        <details id="loginInstructions">
+        <details id="loginInstructions" open>
           <summary>招待メールが届いたら（メール認証の初回登録）</summary>
           <ol>
             <li>招待メールを開き、「Accept invitation」をタップします。従来のPINを使っている方は、先に同じブラウザーでPINログインしてください。</li>
@@ -99,7 +99,8 @@
             <li>次回ログイン時はメールアドレスとパスワードを入力し、その都度届く認証コードでログインします。</li>
           </ol>
         </details>
-        <details id="authenticatorInstructions">
+        <p><a href="./menu.html?guide=authenticator" target="_blank" rel="noopener noreferrer">認証アプリ方式の方はこちら</a></p>
+        <details id="authenticatorInstructions" hidden>
           <summary>認証アプリ方式を設定済みの方の手順</summary>
         <p>認証アプリ方式の方は、お使いのスマホに認証アプリを1つ用意してください。</p>
         <ul class="guide-links">
@@ -135,9 +136,10 @@
       <div class="session"><strong id="signedIn"></strong><button id="openLoginMigrationGuide" type="button">ログイン切り替えの案内</button><button id="logout" class="business-header-action" type="button" title="ログアウト" aria-label="ログアウト"><svg aria-hidden="true"><use href="./orders/icons.svg#logout"></use></svg><span>ログアウト</span></button></div>
       <p id="menuStatus" role="status" aria-live="polite"></p>
       <section id="modernSetupGuide" hidden>
-        <p>招待メールからパスワードを設定し、メールで届く認証コードでログインします。認証アプリ方式を設定済みの方は認証アプリを使用してください。</p>
+        <p>招待メールからパスワードを設定し、メールで届く認証コードでログインします。</p>
         <p id="modernInvitationPending" hidden>全体管理者に、登録済みメールアドレスへの招待を依頼してください。</p>
         <p><a href="./menu.html?guide=login" target="_blank" rel="noopener noreferrer">初回登録の手順を別タブで開く</a></p>
+        <p><a href="./menu.html?guide=authenticator" target="_blank" rel="noopener noreferrer">認証アプリ方式の方はこちら</a></p>
         <button id="startModernSetup" type="button">新しいログインへ切り替え</button>
       </section>
       <nav aria-label="管理システム一覧">
@@ -203,8 +205,9 @@
   <dialog id="loginMigrationGuide" aria-labelledby="loginMigrationTitle">
     <h2 id="loginMigrationTitle">新しいログインへの切り替え案内</h2>
     <p>新しいログインには、普段確認できるメールアドレスをご用意ください。</p>
-    <p>パスワードを入力した後、メールで届く認証コードを入力します。認証アプリ方式を設定済みの方は認証アプリのコードを入力してください。</p>
+    <p>パスワードを入力した後、メールで届く認証コードを入力します。</p>
     <p><a href="./menu.html?guide=login" target="_blank" rel="noopener noreferrer">初回登録の手順を別タブで開く</a></p>
+    <p><a href="./menu.html?guide=authenticator" target="_blank" rel="noopener noreferrer">認証アプリ方式の方はこちら</a></p>
     <p id="migrationInvitationPending" hidden>全体管理者に登録済みメールアドレスへの招待を依頼してください。</p>
     <button id="startMigrationFromGuide" type="button" hidden>新しいログインへ切り替え</button>
     <form method="dialog"><button autofocus>スキップして業務メニューへ</button></form>
@@ -212,7 +215,7 @@
   <dialog id="modernDialog" aria-labelledby="modernTitle">
     <div class="session"><h2 id="modernTitle">新しいログイン</h2><button id="closeModern" type="button">閉じる</button></div>
     <p id="modernStatus" role="status" aria-live="polite"></p>
-    <p class="guide-help"><a href="./menu.html?guide=login" target="_blank" rel="noopener noreferrer">初回登録の手順を別タブで開く</a></p>
+    <p class="guide-help"><a href="./menu.html?guide=login" target="_blank" rel="noopener noreferrer">初回登録の手順を別タブで開く</a>　<a href="./menu.html?guide=authenticator" target="_blank" rel="noopener noreferrer">認証アプリ方式の方はこちら</a></p>
     <form id="modernCredentials">
       <label>メールアドレス<input id="modernEmail" type="email" autocomplete="username" required></label>
       <label>パスワード<input id="modernPassword" type="password" autocomplete="current-password" required></label>
@@ -250,6 +253,6 @@
   <script src="./shared/business-auth.js?v=email-plain-text"></script>
   <script src="./shared/business-config.js"></script>
   <script src="./shared/business-login-mfa.js?v=email-plain-text"></script>
-  <script src="./menu.js?v=login-setup-guide"></script>
+  <script src="./menu.js?v=email-login-guide"></script>
 </body>
 </html>
