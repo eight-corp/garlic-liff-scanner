@@ -104,6 +104,15 @@ test('progress shipping includes every date and uses order progress and saved pa
     assert.equal(report.lines.length,5);
     assert.equal(report.lines.filter(line=>line.category==='unclassified').length,2);
     assert.deepEqual(report.lines.filter(line=>line.category==='black').map(line=>line.loose).sort((a,b)=>a-b),[5,99]);
+    const progressToday=await rpc('viewer','orders_progress_shipping',{p_day:day});
+    assert.equal(progressToday.day,day);
+    assert.deepEqual(progressToday.status_counts,daily.status_counts);
+    assert.equal(progressToday.lines.length,4);
+    assert.equal(progressToday.lines.filter(line=>line.category==='unclassified').length,2);
+    const progressTomorrow=await rpc('viewer','orders_progress_shipping',{p_day:next_day});
+    assert.deepEqual(progressTomorrow.status_counts,tomorrow.status_counts);
+    assert.equal(progressTomorrow.lines[0].loose,99);
+    await assert.rejects(rpc('outsider','orders_progress_shipping',{p_day:day}),/権限/);
     const dry=daily.lines.find(line=>line.category==='dry');
     assert.equal(dry.status,'pending');
     assert.equal(dry.pack_size,10);

@@ -76,7 +76,7 @@ function syncHeaderClock(serverTime,startedAt){
   updateHeaderClock();
 }
 
-const state={progressTab:'',progressDay:null,lastVersionCheck:null,session:null,boot:null,view:'progress',settingsView:'master',master:'products',masterQuery:'',list:{rows:[],total:0},version:0,load:0,detail:null,draft:null,entryDraft:null,entryDirty:false,entrySaving:false,progressCategoryDirty:false,progressCategorySaving:false,dirty:false,actionDirty:false,progressDrafts:new Map(),detailNotice:'',syncing:false,filters:{
+const state={progressTab:'',shippingPeriod:'all',progressDay:null,lastVersionCheck:null,session:null,boot:null,view:'progress',settingsView:'master',master:'products',masterQuery:'',list:{rows:[],total:0},version:0,load:0,detail:null,draft:null,entryDraft:null,entryDirty:false,entrySaving:false,progressCategoryDirty:false,progressCategorySaving:false,dirty:false,actionDirty:false,progressDrafts:new Map(),detailNotice:'',syncing:false,filters:{
   progress:{columns:{},shipDatePresets:[],offset:0},
   products:{columns:{}},
   clients:{columns:{}},
@@ -425,6 +425,7 @@ function activateView(view,kind){
   const settings=view==='master'||view==='progress-categories';
   if(settings)state.settingsView=view;
   $('settings-nav').hidden=!settings;
+  $('shipping-nav').hidden=view!=='shipping';
   if(view==='master'&&kind!==state.master){state.master=kind;state.masterQuery='';}
   document.querySelectorAll('[data-view]').forEach(el=>{
     const active=el.dataset.view==='settings'?settings:el.dataset.view===view&&(view!=='master'||el.dataset.kind===state.master);
@@ -2067,12 +2068,23 @@ async function loadProgressShipping(){
   if(!$('daily-shipping-content')){
     unobserveProductPhotos(view);
     view.innerHTML=`<div class="page-heading"><h2>出荷集計</h2></div>
-      <p>「全体」タブの全件を集計しています。</p>
+      <p id="shipping-period-label"></p>
       <div id="daily-shipping-content"><div class="empty">読み込み中...</div></div>`;
   }
+  const period=state.shippingPeriod;
+  const selectedDate=period==='all'?null:todayInTokyo(period==='tomorrow'?1:0);
+  const label=period==='all'?'進捗一覧の全件':`${period==='today'?'当日分':'明日分'}（${date(selectedDate)}）`;
+  if($('shipping-period-label').textContent!==label){
+    $('shipping-period-label').textContent=label;
+    $('daily-shipping-content').innerHTML='<div class="empty">読み込み中...</div>';
+  }
+  $('shipping-nav').querySelectorAll('[data-period]').forEach(control=>{
+    const active=control.dataset.period===period;
+    control.classList.toggle('active',active);control.setAttribute('aria-pressed',String(active));
+  });
   view.setAttribute('aria-busy','true');
   try{
-    const data=await rpc('orders_progress_shipping');
+    const data=await rpc('orders_progress_shipping',selectedDate?{p_day:selectedDate}:{});
     if(token!==state.load||state.view!=='shipping')return;
     $('daily-shipping-content').innerHTML=dailyShippingReport(data);
     state.progressDay=day;
@@ -2142,6 +2154,10 @@ document.addEventListener('click',async event=>{
     return;
   }
   const control=event.target.closest('[data-action]');const action=control?.dataset.action;
+  if(action==='shipping-period'&&state.view==='shipping'){
+    if(state.shippingPeriod!==control.dataset.period){state.shippingPeriod=control.dataset.period;void loadProgressShipping();}
+    return;
+  }
   if(!action){
     const detailRow=event.target.closest('tr[data-progress-line]');
     if(detailRow&&!event.target.closest('input,select,textarea,button,a')){openLineProgress(detailRow.dataset.progressLine);return;}

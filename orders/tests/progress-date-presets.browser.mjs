@@ -81,6 +81,25 @@ try {
       await page.reload();await waitRows(1);
       assert.equal(await tomorrowButton.getAttribute('aria-pressed'),'true');
       assert.equal(await todayButton.getAttribute('aria-pressed'),'false');
+      await page.getByRole('button',{name:'出荷集計',exact:true}).click();
+      const shippingNav=page.locator('#shipping-nav');
+      const report=page.getByRole('region',{name:'ステータス別の出荷集計'});
+      const total=()=>report.locator('tbody td').last();
+      await report.waitFor();
+      assert.equal(await shippingNav.getByRole('button',{name:'全部',exact:true}).getAttribute('aria-pressed'),'true');
+      assert.equal(await total().innerText(),'3');
+      await shippingNav.getByRole('button',{name:'当日分',exact:true}).click();
+      await page.waitForFunction(()=>document.querySelector('.daily-status-counts tbody td:last-child')?.textContent==='2');
+      assert.match(await page.locator('#shipping-period-label').innerText(),new RegExp(dateLabel(today)));
+      await shippingNav.getByRole('button',{name:'明日分',exact:true}).click();
+      await page.waitForFunction(()=>document.querySelector('.daily-status-counts tbody td:last-child')?.textContent==='1');
+      assert.match(await page.locator('#shipping-period-label').innerText(),new RegExp(dateLabel(tomorrow)));
+      assert.equal(await shippingNav.getByRole('button',{name:'明日分',exact:true}).getAttribute('aria-pressed'),'true');
+      assert.equal(await page.locator('#shipping-nav').evaluate(nav=>Math.abs(nav.getBoundingClientRect().bottom-document.querySelector('.main-nav').getBoundingClientRect().top)<1),true);
+      await shippingNav.getByRole('button',{name:'全部',exact:true}).click();
+      await page.waitForFunction(()=>document.querySelector('.daily-status-counts tbody td:last-child')?.textContent==='3');
+      await page.getByRole('button',{name:'進捗一覧',exact:true}).click();
+      assert.equal(await shippingNav.isVisible(),false);
       console.log(`PASS progress date filters at ${width}px`);
     }finally{await context.close();}
   }

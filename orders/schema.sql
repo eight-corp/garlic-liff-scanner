@@ -2043,7 +2043,7 @@ end; $$;
 revoke all on function public.orders_product_photo_two(text,uuid) from public,anon,authenticated;
 grant execute on function public.orders_product_photo_two(text,uuid) to anon,authenticated;
 
-create or replace function orders_private.shipping_summary(p_worker_id text,p_day date)
+create or replace function orders_private.shipping_summary(p_worker_id text,p_day date,p_progress_only boolean)
 returns jsonb language plpgsql set search_path=pg_catalog,public as $shipping_summary$
 declare v_report jsonb; v_day_start timestamptz:=date_trunc('day',now(),'Asia/Tokyo');
 begin
@@ -2058,14 +2058,14 @@ begin
     from scheduled o join public.orders_items i on i.order_id=o.id
     join public.orders_products p on p.id=i.product_id
     left join public.orders_product_units u on u.id=p.measure_unit_id
-    left join orders_private.item_summary line on p_day is null and line.id=i.id
-    where p_day is not null or orders_private.progress_line_visible(line,v_day_start)
+    left join orders_private.item_summary line on p_progress_only and line.id=i.id
+    where not p_progress_only or orders_private.progress_line_visible(line,v_day_start)
   ), counts as (
     select o.progress,count(*) order_count,(
       select count(*) from lines l where l.progress=o.progress and l.department='unclassified'
     ) unclassified
     from scheduled o
-    where p_day is not null or exists(select 1 from lines l where l.order_id=o.id)
+    where not p_progress_only or exists(select 1 from lines l where l.order_id=o.id)
     group by o.progress
   )
   select jsonb_build_object('day',p_day,
@@ -2078,11 +2078,17 @@ begin
         'measure_unit_id',measure_unit_id,'measure_unit',measure_unit,
         'cases',quantity,'loose',loose_quantity,'pack_size',pack_size,
         'grams_per_unit',dispatch_grams_per_unit,'bulbs_per_unit',dispatch_bulbs_per_unit))
-      from lines where p_day is null or department in ('black','dry')
+      from lines where p_progress_only or department in ('black','dry')
     ),'[]'::jsonb)
   ) into v_report;
   return v_report;
 end; $shipping_summary$;
+revoke all on function orders_private.shipping_summary(text,date,boolean) from public,anon,authenticated;
+
+create or replace function orders_private.shipping_summary(p_worker_id text,p_day date)
+returns jsonb language sql set search_path=pg_catalog,public as $shipping_summary_legacy$
+  select orders_private.shipping_summary(p_worker_id,p_day,p_day is null);
+$shipping_summary_legacy$;
 revoke all on function orders_private.shipping_summary(text,date) from public,anon,authenticated;
 
 create or replace function public.orders_progress_shipping(p_worker_id text)
@@ -2091,6 +2097,13 @@ returns jsonb language sql security definer set search_path=pg_catalog,public as
 $progress_shipping$;
 revoke all on function public.orders_progress_shipping(text) from public,anon,authenticated;
 grant execute on function public.orders_progress_shipping(text) to anon,authenticated;
+
+create or replace function public.orders_progress_shipping(p_worker_id text,p_day date)
+returns jsonb language sql security definer set search_path=pg_catalog,public as $progress_shipping_date$
+  select orders_private.shipping_summary(p_worker_id,p_day,true);
+$progress_shipping_date$;
+revoke all on function public.orders_progress_shipping(text,date) from public,anon,authenticated;
+grant execute on function public.orders_progress_shipping(text,date) to anon,authenticated;
 
 create or replace function public.orders_daily_shipping(p_worker_id text,p_day date)
 returns jsonb language sql security definer set search_path=pg_catalog,public as $daily_shipping$
