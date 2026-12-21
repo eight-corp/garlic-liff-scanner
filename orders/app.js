@@ -177,7 +177,7 @@ function renderList(){
   if(!progress||!$('progress-column-table')){
     unobserveProductPhotos($('view'));
     $('view').innerHTML=`<div class="page-heading${progress?' progress-heading':''}"><div><h2>${progress?'進捗一覧':'過去注文検索'}</h2><div id="order-list-count" class="muted"></div></div>
-      ${progress?`<div class="row">${button('clear-filters','絞り込み解除','reset')}</div>`:''}</div>
+      ${progress?`<div id="progress-filter-summary" class="progress-filter-summary" aria-label="現在の絞り込み条件"></div><div class="row">${button('clear-filters','絞り込み解除','reset')}</div>`:''}</div>
     ${progress?`${progressFlow()}<div id="progress-tabs" class="progress-tabs" role="group" aria-label="進捗一覧のタブ"></div>`:filterForm()}${tableRegion(progress?'進捗一覧の表':'注文検索結果の表')}<table class="list-table" ${progress?'id="progress-column-table"':''}><thead><tr>
       ${columns.map(([key,label])=>progress?columnHeading(key,label):`<th>${label}</th>`).join('')}
     </tr></thead><tbody id="order-list-rows"></tbody></table><div id="order-list-empty" class="empty" hidden>該当する注文はありません</div></div>
@@ -212,6 +212,25 @@ function columnHeading(key,label){
     data-action="column-filter" data-column="${key}" aria-expanded="false" aria-controls="progress-column-menu"
     title="${label}を絞り込む" aria-label="${label}を絞り込む">${icon('filter')}</button></div></th>`;
 }
+function updateProgressFilterSummary(){
+  const summary=$('progress-filter-summary');
+  if(!summary)return;
+  const conditions=[];
+  const tab=state.boot.progress_tabs?.find(item=>item.id===state.progressTab);
+  if(tab)conditions.push(['表示タブ',tab.name]);
+  for(const [key,label,choices] of progressColumns){
+    const filter=state.filters.progress.columns[key];
+    if(!filter)continue;
+    const describe=values=>values.map(value=>choices?.[value]??(value||'空欄')).join('、');
+    const parts=[];
+    if(filter.text?.trim())parts.push(`「${filter.text.trim()}」を含む`);
+    if(filter.include)parts.push(filter.include.length?describe(filter.include):'選択なし');
+    if(filter.exclude?.length)parts.push(`${describe(filter.exclude)}を除外`);
+    conditions.push([label,parts.join(' ／ ')]);
+  }
+  const html=conditions.length?conditions.map(([label,value])=>`<span><strong>${esc(label)}</strong>　${esc(value)}</span>`).join(''):'<strong>絞り込みなし</strong>';
+  if(summary.innerHTML!==html)summary.innerHTML=html;
+}
 function updateColumnIndicators(){
   const table=$('view').querySelector('table[data-filter-scope]')||$('progress-column-table');
   if(!table)return;
@@ -221,6 +240,7 @@ function updateColumnIndicators(){
     el.setAttribute('aria-expanded',String(columnMenu?.key===el.dataset.column&&$('progress-column-menu').matches(':popover-open')));
   });
   $('view').querySelector('[data-action="clear-filters"],[data-action="clear-master-filters"]').disabled=!Object.keys(filters).length;
+  if(table.id==='progress-column-table')updateProgressFilterSummary();
 }
 function placeColumnMenu(){
   if(!columnMenu)return;
@@ -2307,6 +2327,7 @@ document.addEventListener('click',async event=>{
   if(action==='clear-filters'){
     if(state.view==='progress'){
       $('progress-column-menu').hidePopover();clearTimeout(columnRefresh);state.filters.progress={columns:{},offset:0};
+      updateColumnIndicators();
     }else state.filters.search={q:'',department:'',status:'',start:'',end:'',mine:false,open:false,offset:0};
     void loadList();return;
   }

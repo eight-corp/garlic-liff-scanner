@@ -71,11 +71,10 @@ try {
       assert.ok(Date.parse(await clock.getAttribute('datetime'))>firstClockTime);
       assert.equal(await clock.evaluate(el=>{
         const header=el.closest('header'),clockBox=el.getBoundingClientRect();
-        const brand=header.querySelector('.brand').getBoundingClientRect(),actions=header.querySelector('.header-actions').getBoundingClientRect();
-        const gap=parseFloat(getComputedStyle(header).columnGap);
-        return innerWidth<=1100
-          ?Math.abs(clockBox.left-brand.left)<1&&clockBox.top>=Math.max(brand.bottom,actions.bottom)-1
-          :Math.abs(clockBox.left-brand.right-gap)<1&&clockBox.right<=actions.left-gap+1;
+        const brand=header.querySelector('.brand'),title=brand.querySelector('h1').getBoundingClientRect(),actions=header.querySelector('.header-actions').getBoundingClientRect();
+        const gap=parseFloat(getComputedStyle(brand).columnGap);
+        const adjacent=Math.abs(clockBox.left-title.right-gap)<1&&Math.abs(clockBox.top+clockBox.bottom-title.top-title.bottom)<2;
+        return adjacent&&(innerWidth<=1100?clockBox.bottom<=actions.top+1:clockBox.right<=actions.left+1);
       }),true);
       assert.equal(await page.locator('.main-nav [aria-current=page]').innerText(),'進捗一覧');
       const mainTabs=['注文入力','進捗一覧','出荷集計','注文検索','商品一覧','取引先一覧','配送業者一覧'];
@@ -1419,6 +1418,7 @@ try {
       await menu.getByRole('checkbox',{name:'事務確認待ち',exact:true}).check();
       await office.waitForFunction(()=>document.querySelectorAll('.list-table tbody tr[data-order]').length===2);
       assert.deepEqual(await badges.allTextContents(),['事務確認待ち','事務確認待ち']);
+      assert.equal(await office.locator('#progress-filter-summary').innerText(),'状態　事務確認待ち');
       await menu.getByRole('searchbox').press('Escape');
       await menu.waitFor({state:'hidden'});
       await office.getByRole('button',{name:'納品先を絞り込む',exact:true}).click();
@@ -1428,6 +1428,7 @@ try {
       await menu.getByRole('searchbox').fill('本店');
       await office.waitForFunction(()=>document.querySelectorAll('.list-table tbody tr[data-order]').length===2);
       assert.deepEqual(await badges.allTextContents(),['事務確認待ち','事務確認待ち']);
+      assert.deepEqual(await office.locator('#progress-filter-summary > span').allTextContents(),['状態　事務確認待ち','納品先　「本店」を含む']);
       assert.equal(await menu.getByRole('searchbox').evaluate(input=>document.activeElement===input),true);
       const rect=await menu.boundingBox();
       assert.ok(rect.x>=0&&rect.x+rect.width<=width&&rect.y>=0&&rect.y+rect.height<=900);
@@ -1435,6 +1436,7 @@ try {
       await menu.getByRole('searchbox').press('Escape');
       await office.getByRole('button',{name:'絞り込み解除',exact:true}).click();
       await office.waitForFunction(()=>document.querySelectorAll('.list-table tbody tr[data-order]').length===4);
+      assert.equal(await office.locator('#progress-filter-summary').innerText(),'絞り込みなし');
       assert.deepEqual(await badges.allTextContents(),['事務確認待ち','事務確認待ち','出荷済み','注文入力']);
       assert.equal(await office.locator('.list-table tbody tr').first().getByRole('button',{name:'テスト取引先 本店の注文を開く',exact:true}).count(),1);
       await office.getByRole('button',{name:'商品名を絞り込む',exact:true}).click();
