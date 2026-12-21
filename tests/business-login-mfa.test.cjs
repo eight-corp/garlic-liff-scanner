@@ -8,6 +8,32 @@ const requireOrders = createRequire(path.join(__dirname, '../orders/package.json
 const { PGlite } = requireOrders('@electric-sql/pglite');
 const { pgcrypto } = requireOrders('@electric-sql/pglite/contrib/pgcrypto');
 
+test('standard authentication emails use text and retain invitation and recovery links', async () => {
+  const {authMessages}=await import('../supabase/functions/business-auth-mail/messages.mjs');
+  const project='https://project.example.test';
+  const event=(type,extra={})=>({user:{email:'current@example.test',new_email:'new@example.test'},email_data:{email_action_type:type,token:'12345678',token_hash:'new-hash',token_hash_new:'old-hash',redirect_to:'https://eight-corp.github.io/garlic-liff-scanner/menu.html',...extra}});
+  for(const type of ['magiclink','email','reauthentication']) {
+    const [message]=authMessages(event(type),project);
+    assert.match(message.text,/12345678/);
+    assert.doesNotMatch(message.text,/<|https?:/);
+    assert.equal(message.html,undefined);
+    assert.equal(message.attachments,undefined);
+  }
+  for(const type of ['invite','signup','recovery']) {
+    const [message]=authMessages(event(type),project);
+    const link=new URL(message.text.match(/https:\S+/)[0]);
+    assert.equal(link.pathname,'/auth/v1/verify');
+    assert.equal(link.searchParams.get('token'),'new-hash');
+    assert.equal(link.searchParams.get('type'),type);
+  }
+  const change=authMessages(event('email_change'),project);
+  assert.deepEqual(change.map(message=>message.to),['current@example.test','new@example.test']);
+  assert.match(change[0].text,/old-hash/);
+  assert.match(change[1].text,/new-hash/);
+  assert.equal(authMessages(event('email_change',{token_hash_new:''}),project).length,1);
+  assert.throws(()=>authMessages(event('magiclink',{token:'invalid'}),project));
+});
+
 test('approved users switch individually, and only an administrator can enroll or reset another user', async () => {
   const db = new PGlite({ extensions: { pgcrypto } });
   try {
