@@ -37,6 +37,7 @@ test('approved users switch individually, and only an administrator can enroll o
     await db.exec(sql('migrations/20261217052821_business_session_rolling_expiry.sql'));
     await db.exec(sql('migrations/20261217054814_business_mfa_account_recovery.sql'));
     await db.exec(sql('migrations/20261221022644_business_email_mfa.sql'));
+    await db.exec(sql('migrations/20261221032000_business_email_mfa_plain_text.sql'));
     const call = (functionName, args = [], token = '', claims = {}, role = '') => db.transaction(async tx => {
       await tx.query("select set_config('request.headers',$1,true),set_config('request.jwt.claims',$2,true)", [
         JSON.stringify({ 'x-business-session': token }), JSON.stringify(claims),
@@ -178,6 +179,12 @@ test('approved users switch individually, and only an administrator can enroll o
     const challenge=await call('business_email_mfa_begin',[],'',password,'authenticated');
     assert.equal(challenge.email,'replacement@example.test');
     assert.match(challenge.challenge,/^[0-9a-f]{64}$/);
+    const sendTarget=(session,role='service_role')=>call('business_email_mfa_send_target',[challenge.challenge,session.sub,session.session_id],'',{},role);
+    await assert.rejects(sendTarget(password,'authenticated'),/permission denied/);
+    await assert.rejects(sendTarget(oldEmail),/やり直し/);
+    assert.equal((await sendTarget(password)).email,'replacement@example.test');
+    await assert.rejects(sendTarget(password),/1分後/);
+    assert.equal((await db.query('select attempts from business_private.email_mfa_challenges')).rows[0].attempts,0);
     await assert.rejects(call('business_email_mfa_target',[challenge.challenge],'',password,'authenticated'),/permission denied/);
     await assert.rejects(call('business_email_mfa_exchange',[challenge.challenge,replacement,password.session_id,'menu'],'',password,'authenticated'),/permission denied/);
     assert.equal((await call('business_email_mfa_target',[challenge.challenge],'',{},'service_role')).email,'replacement@example.test');

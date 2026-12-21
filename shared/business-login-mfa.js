@@ -81,8 +81,9 @@
   async function sendEmailCode(supabase) {
     if (!emailChallenge) throw new Error('ログインし直してください。');
     if (Date.parse(emailChallenge.expiresAt) <= Date.now()) throw new Error('認証の有効期限が切れました。ログインし直してください。');
-    const result = await supabase.auth.signInWithOtp({ email: emailChallenge.email, options: { shouldCreateUser: false } });
-    if (result.error) throw new Error('認証メールを送信できませんでした。1分ほどおいて再送してください。');
+    const current = await supabase.auth.getSession();
+    if (current.error || !current.data.session) throw new Error('ログインし直してください。');
+    await window.BusinessAuth.sendEmailLoginCode(emailChallenge.challenge, current.data.session.access_token);
     byId('modernStatus').textContent = '登録済みのメールアドレスへ認証コードを送信しました。5分以内に入力してください。';
   }
 

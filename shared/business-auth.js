@@ -45,6 +45,13 @@
     users:app=>rpc('business_login_users',{p_app_id:app}),
     async login(workerId,pin,app){const data=await rpc('business_login',{p_worker_id:workerId,p_pin:pin,p_app_id:app});setToken(data.token);return rpc('business_session');},
     async exchangeLogin(accessToken,app){const data=await rpc('business_mfa_exchange',{p_app_id:app},accessToken);setToken(data.token);return rpc('business_session');},
+    async sendEmailLoginCode(challenge,accessToken){
+      const response=await authorizedFetch(baseUrl+'/functions/v1/business-email-mfa',{
+        method:'POST',headers:{apikey:apiKey,Authorization:'Bearer '+accessToken,'Content-Type':'application/json'},body:JSON.stringify({action:'send',challenge}),
+      });
+      const data=await response.json();
+      if(!response.ok||!data.ok)throw new Error(data.error||'認証メールを送信できませんでした。');
+    },
     async exchangeEmailLogin(challenge,code,app){
       const response=await authorizedFetch(baseUrl+'/functions/v1/business-email-mfa',{
         method:'POST',headers:{apikey:apiKey,'Content-Type':'application/json'},body:JSON.stringify({challenge,code,app}),
