@@ -191,10 +191,12 @@ img[data-rotation="270"] { rotate: 270deg; }
 
 
 .main-nav.business-tab-bar { grid-auto-columns: minmax(44px, 1fr); overflow-x: auto; scrollbar-width: none; overscroll-behavior-inline: contain; }
-.settings-nav { display: flex; flex-wrap: wrap; gap: 6px; max-width: 1560px; margin: auto; padding: 12px 24px 0; }
-.settings-nav > button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 7px 14px; border: 1px solid #d8e0da; border-radius: 6px; background: #fff; color: #385246; font-weight: 600; }
+.settings-nav { position: fixed; inset: auto 0 var(--business-tab-height); z-index: 29; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; height: 56px; padding: 6px max(8px, env(safe-area-inset-right)) 6px max(8px, env(safe-area-inset-left)); border-top: 1px solid #d8e0da; background: #eef2f0; }
+body:has(.settings-nav:not([hidden])) { padding-bottom: calc(var(--business-tab-height) + 56px); }
+.settings-nav > button { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; padding: 4px 8px; border: 1px solid #d8e0da; border-radius: 6px; background: #fff; color: #385246; font-weight: 600; text-align: center; }
 .settings-nav > button.active { border-color: var(--green); background: var(--green); color: #fff; }
-@media (max-width: 760px) { .settings-nav { padding-inline: 12px; } .settings-nav > button { flex: 1 1 140px; padding-inline: 8px; } }
+@media (max-width: 600px) { .settings-nav > button { flex-direction: column; gap: 2px; padding: 2px; font-size: 11px; line-height: 1.15; } .settings-nav > button > svg { width: 16px; height: 16px; } }
+@media print { .settings-nav { display: none !important; } body:has(.settings-nav:not([hidden])) { padding-bottom: 0; } }
 .app-header { display: grid; grid-template-columns: minmax(0,1fr) auto; grid-template-areas: "brand actions" "worker actions"; row-gap: 2px; }
 .app-header .brand { grid-area: brand; max-width: 100%; }
 .app-header .brand h1 { flex: none; white-space: nowrap; }
