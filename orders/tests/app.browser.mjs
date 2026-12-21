@@ -70,8 +70,12 @@ try {
       await page.clock.fastForward(1250);
       assert.ok(Date.parse(await clock.getAttribute('datetime'))>firstClockTime);
       assert.equal(await clock.evaluate(el=>{
-        const clockBox=el.getBoundingClientRect(),header=el.closest('header').getBoundingClientRect();
-        return Math.abs(clockBox.left+clockBox.right-header.left-header.right)<3&&clockBox.width<=header.width;
+        const header=el.closest('header'),clockBox=el.getBoundingClientRect();
+        const brand=header.querySelector('.brand').getBoundingClientRect(),actions=header.querySelector('.header-actions').getBoundingClientRect();
+        const gap=parseFloat(getComputedStyle(header).columnGap);
+        return innerWidth<=1100
+          ?Math.abs(clockBox.left-brand.left)<1&&clockBox.top>=Math.max(brand.bottom,actions.bottom)-1
+          :Math.abs(clockBox.left-brand.right-gap)<1&&clockBox.right<=actions.left-gap+1;
       }),true);
       assert.equal(await page.locator('.main-nav [aria-current=page]').innerText(),'進捗一覧');
       const mainTabs=['注文入力','進捗一覧','出荷集計','注文検索','商品一覧','取引先一覧','配送業者一覧'];
