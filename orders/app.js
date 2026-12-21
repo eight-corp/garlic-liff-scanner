@@ -2019,7 +2019,7 @@ function progressFlow(){
   return `<div class="progress-flow" role="region" aria-label="ステータス遷移図">
     <button type="button" class="progress-flow-trigger" data-action="progress-flow-detail" aria-label="状態遷移図の詳細を開く">
       <span class="progress-flow-stages" aria-hidden="true">${Object.keys(progressSteps).filter(status=>status!=='returned').map(status=>`<span class="progress-flow-stage"><span class="badge ${status}">${statuses[status]}</span>
-        ${status==='pending'?'<small>↓ 差戻し → 再確認を依頼 ↑</small>':''}</span>`).join('')}</span>
+        ${status==='pending'?'<small>↓ <span class="flow-returned returned">差戻し</span> → 再確認を依頼 ↑</small>':''}</span>`).join('')}</span>
     </button>
   </div>`;
 }
@@ -2046,8 +2046,8 @@ function dailyShippingReport(data){
   const countRow=(label,key)=>`<tr><th scope="row">${label}</th>
     ${columns.map(status=>`<td class="numeric">${number(counts[status]?.[key]??0)}</td>`).join('')}
     <td class="numeric">${number(columns.reduce((sum,status)=>sum+Number(counts[status]?.[key]??0),0))}</td></tr>`;
-  const heading=label=>`<th scope="col"><span class="shipping-column-title">${label}</span></th>`;
-  const headings=columns.map(status=>heading(statuses[status])).join('')+heading('合計');
+  const heading=(label,status='')=>`<th scope="col"${status?` class="order-status ${status}"`:''}><span class="shipping-column-title">${label}</span></th>`;
+  const headings=columns.map(status=>heading(statuses[status],status)).join('')+heading('合計');
   const positions=new Map(categoryOptions().map(({id},index)=>[id,index]));
   const groups=Object.entries(report.categories).filter(([category])=>category!=='unclassified').sort(([left],[right])=>
     (positions.get(left)??positions.size)-(positions.get(right)??positions.size)).map(([category,group])=>{
