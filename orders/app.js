@@ -77,7 +77,7 @@ function syncHeaderClock(serverTime,startedAt){
 }
 
 const state={progressTab:'',progressDay:null,lastVersionCheck:null,session:null,boot:null,view:'progress',settingsView:'master',master:'products',masterQuery:'',list:{rows:[],total:0},version:0,load:0,detail:null,draft:null,entryDraft:null,entryDirty:false,entrySaving:false,progressCategoryDirty:false,progressCategorySaving:false,dirty:false,actionDirty:false,progressDrafts:new Map(),detailNotice:'',syncing:false,filters:{
-  progress:{columns:{},shipDatePreset:'',offset:0},
+  progress:{columns:{},shipDatePresets:[],offset:0},
   products:{columns:{}},
   clients:{columns:{}},
   search:{q:'',department:'',status:'',start:'',end:'',mine:false,open:false,offset:0}
@@ -100,7 +100,7 @@ const selectedColumnValue=(filter,value)=>filter.include?filter.include.includes
 const progressPreferencesKey=()=>`orders.progress.preferences.v1.${state.session.workerId}`;
 function saveProgressPreferences(){
   try{
-    localStorage.setItem(progressPreferencesKey(),JSON.stringify({tab:state.progressTab,columns:state.filters.progress.columns,shipDatePreset:state.filters.progress.shipDatePreset}));
+    localStorage.setItem(progressPreferencesKey(),JSON.stringify({tab:state.progressTab,columns:state.filters.progress.columns,shipDatePresets:state.filters.progress.shipDatePresets}));
   }catch{}
 }
 function restoreProgressPreferences(){
@@ -119,12 +119,13 @@ function restoreProgressPreferences(){
       if(Object.keys(filter).length)columns[key]=filter;
     }
     state.progressTab=typeof saved.tab==='string'?saved.tab:'';
-    const shipDatePreset=Object.hasOwn(shipmentDatePresets,saved.shipDatePreset)?saved.shipDatePreset:'';
-    state.filters.progress={columns,shipDatePreset,offset:0};
+    const storedPresets=Array.isArray(saved.shipDatePresets)?saved.shipDatePresets:[saved.shipDatePreset];
+    const shipDatePresets=Object.keys(shipmentDatePresets).filter(preset=>storedPresets.includes(preset));
+    state.filters.progress={columns,shipDatePresets,offset:0};
   }catch{}
 }
 function listFilters(){
-  const {shipDatePreset,...filters}=state.filters[state.view];
+  const {shipDatePresets,...filters}=state.filters[state.view];
   if(state.view==='progress'){
     filters.sort='shipping_priority';
     filters.detail_rows=true;
@@ -137,10 +138,10 @@ function listFilters(){
       if(choices&&filter.text)return [[key,{include:Object.entries(choices).filter(([id,label])=>selectedColumnValue(filter,id)&&columnText(label,filter.text)).map(([id])=>id)}]];
       return [[key,filter]];
     }));
-    if(shipDatePreset){
-      const selectedDate=presetDate(shipDatePreset);
+    if(shipDatePresets.length){
+      const selectedDates=shipDatePresets.map(presetDate);
       const dateFilter=filters.columns.requested_ship_date||{};
-      filters.columns.requested_ship_date={...dateFilter,include:dateFilter.include?dateFilter.include.filter(value=>value===selectedDate):[selectedDate]};
+      filters.columns.requested_ship_date={...dateFilter,include:dateFilter.include?dateFilter.include.filter(value=>selectedDates.includes(value)):selectedDates};
     }
   }
   return filters;
@@ -262,9 +263,9 @@ function updateProgressFilterSummary(){
     if(filter.exclude?.length)parts.push(`${describe(filter.exclude)}を除外`);
     conditions.push([label,parts.join(' ／ ')]);
   }
-  const preset=state.filters.progress.shipDatePreset;
-  if(preset)conditions.push(['出荷日',`${shipmentDatePresets[preset]}（${presetDate(preset)}）`]);
-  document.querySelectorAll('[data-action="ship-date-preset"]').forEach(control=>control.setAttribute('aria-pressed',String(control.dataset.preset===preset)));
+  const presets=state.filters.progress.shipDatePresets;
+  for(const preset of presets)conditions.push(['出荷日',`${shipmentDatePresets[preset]}（${presetDate(preset)}）`]);
+  document.querySelectorAll('[data-action="ship-date-preset"]').forEach(control=>control.setAttribute('aria-pressed',String(presets.includes(control.dataset.preset))));
   const html=conditions.length?conditions.map(([label,value])=>`<span><strong>${esc(label)}</strong>　${esc(value)}</span>`).join(''):'<strong>絞り込みなし</strong>';
   if(summary.innerHTML!==html)summary.innerHTML=html;
 }
@@ -276,7 +277,7 @@ function updateColumnIndicators(){
     el.classList.toggle('filtered',!!filters[el.dataset.column]);
     el.setAttribute('aria-expanded',String(columnMenu?.key===el.dataset.column&&$('progress-column-menu').matches(':popover-open')));
   });
-  $('view').querySelector('[data-action="clear-filters"],[data-action="clear-master-filters"]').disabled=!Object.keys(filters).length&&!(table.id==='progress-column-table'&&state.filters.progress.shipDatePreset);
+  $('view').querySelector('[data-action="clear-filters"],[data-action="clear-master-filters"]').disabled=!Object.keys(filters).length&&!(table.id==='progress-column-table'&&state.filters.progress.shipDatePresets.length);
   if(table.id==='progress-column-table')updateProgressFilterSummary();
 }
 function placeColumnMenu(){
@@ -2361,7 +2362,7 @@ document.addEventListener('click',async event=>{
   if(action==='column-filter'){openColumnMenu(control);return;}
   if(action==='ship-date-preset'&&state.view==='progress'){
     const f=state.filters.progress,preset=control.dataset.preset;
-    f.shipDatePreset=f.shipDatePreset===preset?'':preset;
+    f.shipDatePresets=Object.keys(shipmentDatePresets).filter(id=>id===preset?!f.shipDatePresets.includes(id):f.shipDatePresets.includes(id));
     f.offset=0;
     $('progress-column-menu').hidePopover();clearTimeout(columnRefresh);
     saveProgressPreferences();updateColumnIndicators();void loadList();return;
@@ -2377,7 +2378,7 @@ document.addEventListener('click',async event=>{
   }
   if(action==='clear-filters'){
     if(state.view==='progress'){
-      $('progress-column-menu').hidePopover();clearTimeout(columnRefresh);state.filters.progress={columns:{},shipDatePreset:'',offset:0};
+      $('progress-column-menu').hidePopover();clearTimeout(columnRefresh);state.filters.progress={columns:{},shipDatePresets:[],offset:0};
       saveProgressPreferences();
       updateColumnIndicators();
     }else state.filters.search={q:'',department:'',status:'',start:'',end:'',mine:false,open:false,offset:0};

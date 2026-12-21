@@ -54,13 +54,19 @@ try {
       assert.equal(await todayButton.getAttribute('aria-pressed'),'true');
       assert.deepEqual(await rows.locator('td:nth-child(3)').allTextContents(),[dateLabel(today)]);
       assert.deepEqual(await summary.locator('span').allTextContents(),['状態　事務確認待ち',`出荷日　今日出荷分（${dateLabel(today)}）`]);
-      await tomorrowButton.click();
-      await rows.locator('td:nth-child(3)').getByText(dateLabel(tomorrow),{exact:true}).waitFor();
-      assert.equal(await todayButton.getAttribute('aria-pressed'),'false');
+      await tomorrowButton.click();await waitRows(2);
+      assert.deepEqual(await rows.locator('td:nth-child(3)').allTextContents(),[dateLabel(today),dateLabel(tomorrow)]);
+      assert.equal(await todayButton.getAttribute('aria-pressed'),'true');
       assert.equal(await tomorrowButton.getAttribute('aria-pressed'),'true');
-      await page.reload();await waitRows(1);
+      assert.deepEqual(await summary.locator('span').allTextContents(),['状態　事務確認待ち',`出荷日　今日出荷分（${dateLabel(today)}）`,`出荷日　明日出荷分（${dateLabel(tomorrow)}）`]);
+      await page.reload();await waitRows(2);
+      assert.equal(await todayButton.getAttribute('aria-pressed'),'true');
       assert.equal(await tomorrowButton.getAttribute('aria-pressed'),'true');
       assert.match(await summary.innerText(),/事務確認待ち/);
+      await todayButton.click();await waitRows(1);
+      assert.equal(await todayButton.getAttribute('aria-pressed'),'false');
+      assert.equal(await tomorrowButton.getAttribute('aria-pressed'),'true');
+      assert.deepEqual(await rows.locator('td:nth-child(3)').allTextContents(),[dateLabel(tomorrow)]);
       await page.getByRole('button',{name:'出荷日を絞り込む',exact:true}).click();
       await menu.getByRole('checkbox',{name:'すべて',exact:true}).uncheck();
       await menu.getByRole('checkbox',{name:dateLabel(today),exact:true}).check();
@@ -71,6 +77,10 @@ try {
       await page.getByRole('button',{name:'絞り込み解除',exact:true}).click();await waitRows(3);
       assert.equal(await summary.innerText(),'絞り込みなし');
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+      await page.evaluate(()=>localStorage.setItem('orders.progress.preferences.v1.sales',JSON.stringify({tab:'',columns:{},shipDatePreset:'tomorrow'})));
+      await page.reload();await waitRows(1);
+      assert.equal(await tomorrowButton.getAttribute('aria-pressed'),'true');
+      assert.equal(await todayButton.getAttribute('aria-pressed'),'false');
       console.log(`PASS progress date filters at ${width}px`);
     }finally{await context.close();}
   }
