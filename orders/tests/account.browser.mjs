@@ -48,6 +48,8 @@ try{
   await row.getByRole('button',{name:'保存済み ✓',exact:true}).waitFor();
   assert.deepEqual(saves[1].p_permissions,{...permissions,order_approval:''});
   assert.equal(await page.locator('#newUser').getByLabel('注文承認の権限',{exact:true}).isChecked(),false);
+  assert.equal(await page.locator('#newUser').getByLabel('二次認証方式',{exact:true}).inputValue(),'email');
+  assert.equal(await row.getByLabel('二次認証方式',{exact:true}).inputValue(),'totp');
   await row.getByLabel('二次認証方式',{exact:true}).selectOption('email');
   await row.getByRole('button',{name:'変更を保存',exact:true}).click();
   await row.getByRole('button',{name:'保存済み ✓',exact:true}).waitFor();

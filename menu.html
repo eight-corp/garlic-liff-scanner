@@ -86,16 +86,26 @@
       <button id="modernLogin" type="button">新しい方法でログイン</button>
       <section id="loginSetupGuide" class="login-setup-guide" aria-labelledby="loginGuideHeading">
         <h2 id="loginGuideHeading">新しいログインの準備</h2>
-        <p>業務メニューのログインには、ご自身のメールアドレス、パスワードと、管理者が設定した認証アプリまたはメールによる二次認証を使います。</p>
+        <p>業務メニューのログインには、ご自身のメールアドレス、パスワードと、メールによる二次認証を使います。既に認証アプリ方式で設定されている方は、引き続き認証アプリを使用できます。</p>
         <p><strong>事前に登録するため、普段確認できるご自身のメールアドレスを、案内をお送りした私宛てに、個別のLINEまたはSMSでお知らせください。</strong> お知らせいただくのはメールアドレスだけです。登録した宛先に招待メールをお送りします。</p>
-        <p>認証アプリ方式の方は、お使いのスマホに認証アプリを1つ用意してください。メール方式の方は、パスワード入力後に届く認証コードを入力してください。</p>
+        <p>パスワード入力後に届く認証コードを入力してください。</p>
+        <p id="openSetupGuide"><a href="./menu.html?guide=login" target="_blank" rel="noopener noreferrer">初回登録の手順を別タブで開く</a></p>
+        <details id="loginInstructions">
+          <summary>招待メールが届いたら（メール認証の初回登録）</summary>
+          <ol>
+            <li>招待メールを開き、「Accept invitation」をタップします。従来のPINを使っている方は、先に同じブラウザーでPINログインしてください。</li>
+            <li>業務メニューで使う12文字以上のパスワードを2回入力し、「パスワードを設定」を押します。</li>
+            <li>「業務メニューの認証コード」という件名のメールに届いたコードを、ログイン画面に入力して認証します。メールが見つからないときは迷惑メールフォルダも確認してください。</li>
+            <li>次回ログイン時はメールアドレスとパスワードを入力し、その都度届く認証コードでログインします。</li>
+          </ol>
+        </details>
+        <details id="authenticatorInstructions">
+          <summary>認証アプリ方式を設定済みの方の手順</summary>
+        <p>認証アプリ方式の方は、お使いのスマホに認証アプリを1つ用意してください。</p>
         <ul class="guide-links">
           <li><a href="https://support.google.com/accounts/answer/1066447?hl=ja" target="_blank" rel="noopener noreferrer">Google認証システムの入れ方・使い方（日本語）</a></li>
           <li><a href="https://support.microsoft.com/ja-jp/authenticator/how-to-add-your-accounts-to-microsoft-authenticator" target="_blank" rel="noopener noreferrer">Microsoft Authenticatorのアカウント追加方法（日本語）</a></li>
         </ul>
-        <p id="openSetupGuide"><a href="./menu.html?guide=login" target="_blank" rel="noopener noreferrer">初回登録の手順を別タブで開く</a>。スマホで認証アプリと行き来するときに、この手順を見直せます。</p>
-        <details id="loginInstructions">
-          <summary>招待メールが届いたら（初回登録の8ステップ）</summary>
           <ol>
             <li><strong>招待メールを開きます。</strong> 差出人の表示は「Supabase Auth」、件名は「You've been invited」が目印です。従来のPINを使っている方は、先に同じブラウザーで業務メニューにPINでログインしておいてください。見つからないときは迷惑メールフォルダも確認してください。</li>
             <li><strong>パスワードを設定し、設定キーをコピーします。</strong> メールの「Accept invitation」をタップします。登録済みのメールアドレスを確認し、業務メニューで使う12文字以上の新しいパスワードを2回入力して「パスワードを設定」を押します。QRコードが表示されたら、スマホ1台で設定する方はその下の「設定キーを手入力する」を開き、「設定キーをコピー」を押します。
@@ -125,7 +135,7 @@
       <div class="session"><strong id="signedIn"></strong><button id="openLoginMigrationGuide" type="button">ログイン切り替えの案内</button><button id="logout" class="business-header-action" type="button" title="ログアウト" aria-label="ログアウト"><svg aria-hidden="true"><use href="./orders/icons.svg#logout"></use></svg><span>ログアウト</span></button></div>
       <p id="menuStatus" role="status" aria-live="polite"></p>
       <section id="modernSetupGuide" hidden>
-        <p>AndroidまたはiPhoneの認証アプリを使って、新しいログインを設定します。</p>
+        <p>招待メールからパスワードを設定し、メールで届く認証コードでログインします。認証アプリ方式を設定済みの方は認証アプリを使用してください。</p>
         <p id="modernInvitationPending" hidden>全体管理者に、登録済みメールアドレスへの招待を依頼してください。</p>
         <p><a href="./menu.html?guide=login" target="_blank" rel="noopener noreferrer">初回登録の手順を別タブで開く</a></p>
         <button id="startModernSetup" type="button">新しいログインへ切り替え</button>
@@ -192,12 +202,8 @@
   </main>
   <dialog id="loginMigrationGuide" aria-labelledby="loginMigrationTitle">
     <h2 id="loginMigrationTitle">新しいログインへの切り替え案内</h2>
-    <p>新しいログインの準備として、AndroidまたはiPhoneに認証アプリを用意してください。</p>
-    <p>パソコンでログインするときも、同じスマホの認証アプリに表示された6桁のコードを入力します。</p>
-    <ul class="guide-links">
-      <li><a href="https://support.google.com/accounts/answer/1066447?hl=ja" target="_blank" rel="noopener noreferrer">Google認証システムの使い方</a></li>
-      <li><a href="https://support.microsoft.com/ja-jp/authenticator/how-to-add-your-accounts-to-microsoft-authenticator" target="_blank" rel="noopener noreferrer">Microsoft Authenticatorの使い方</a></li>
-    </ul>
+    <p>新しいログインには、普段確認できるメールアドレスをご用意ください。</p>
+    <p>パスワードを入力した後、メールで届く認証コードを入力します。認証アプリ方式を設定済みの方は認証アプリのコードを入力してください。</p>
     <p><a href="./menu.html?guide=login" target="_blank" rel="noopener noreferrer">初回登録の手順を別タブで開く</a></p>
     <p id="migrationInvitationPending" hidden>全体管理者に登録済みメールアドレスへの招待を依頼してください。</p>
     <button id="startMigrationFromGuide" type="button" hidden>新しいログインへ切り替え</button>

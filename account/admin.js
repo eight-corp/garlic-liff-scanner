@@ -115,7 +115,7 @@ function render(){
  $('inactiveCount').textContent=`${inactive.length}名`;
  $('inactiveSection').hidden=!inactive.length;
  if(filter&&inactive.length)$('inactiveSection').open=true;
- $('newUser').innerHTML=userTable([{workerId:'',workerName:'',enabled:true,permissions:{},pinSet:false}],'new',true);
+ $('newUser').innerHTML=userTable([{workerId:'',workerName:'',enabled:true,permissions:{},pinSet:false,mfaMethod:'email'}],'new',true);
  $('saveActiveOrder').disabled=!activeOrderDirty||Boolean(filter);
  if($('userSettingsDialog').open&&!renderUserSettings())$('userSettingsDialog').close();
 }
@@ -177,7 +177,7 @@ $('managementPanel').addEventListener('submit',async event=>{
  const email=String(values.get('loginEmail')||'').trim();
  const user=!isNew&&data.users.find(item=>item.workerId===workerId);
  const previousEmail=user?.pendingLoginEmail||loginEmails.get(workerId)||null;
- const method=String(values.get('mfaMethod')||'totp'),previousMethod=user?.mfaMethod||'totp';
+ const method=String(values.get('mfaMethod')||(isNew?'email':'totp')),previousMethod=user?.mfaMethod||'totp';
  const changesMethod=!isNew&&method!==previousMethod;
  const cancelsInvite=user?.authLinked&&!user.migrated&&email.toLowerCase()!==(previousEmail||'').toLowerCase();
  const stagesChange=user?.migrated&&email.toLowerCase()!==(previousEmail||'').toLowerCase();
