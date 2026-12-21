@@ -28,7 +28,7 @@ Deno.serve(async request => {
       global: { headers: { 'x-business-session': request.headers.get('x-business-session') ?? '' } },
     })
     if (action === 'send') {
-      const user = Deno.env.get('BUSINESS_OTP_SMTP_USER')
+      const user = Deno.env.get('BUSINESS_OTP_SMTP_USER') || Deno.env.get('BUSINESS_OTP_USER')
       const pass = Deno.env.get('BUSINESS_OTP_SMTP_PASSWORD')
       const from = Deno.env.get('BUSINESS_OTP_SMTP_FROM')
       if (!user || !pass || !from) return respond({ error: '認証メールの送信設定を確認してください。' }, 503)
