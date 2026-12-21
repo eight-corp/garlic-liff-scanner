@@ -81,14 +81,14 @@
     <section id="loginPanel" class="panel">
       <p class="eyebrow">業務管理メニュー</p>
       <h1>ログイン</h1>
-      <p>切り替え済みの方は、ご自身のメールアドレス、パスワード、スマホの認証アプリに表示される6桁のコードでログインしてください。</p>
+      <p>切り替え済みの方は、ご自身のメールアドレスとパスワードを入力し、設定されている二次認証方式でログインしてください。</p>
       <p id="status" role="status" aria-live="polite"></p>
       <button id="modernLogin" type="button">新しい方法でログイン</button>
       <section id="loginSetupGuide" class="login-setup-guide" aria-labelledby="loginGuideHeading">
         <h2 id="loginGuideHeading">新しいログインの準備</h2>
-        <p>業務メニューのログインを、スマホの認証アプリを使う方法に切り替えます。今後は、ご自身のメールアドレス・パスワード・認証アプリの6桁コードを使います。</p>
+        <p>業務メニューのログインには、ご自身のメールアドレス、パスワードと、管理者が設定した認証アプリまたはメールによる二次認証を使います。</p>
         <p><strong>事前に登録するため、普段確認できるご自身のメールアドレスを、案内をお送りした私宛てに、個別のLINEまたはSMSでお知らせください。</strong> お知らせいただくのはメールアドレスだけです。登録した宛先に招待メールをお送りします。</p>
-        <p>お使いのスマホに認証アプリを1つ用意してください。すでにどちらかをお使いの方は、そのアプリを使えます。</p>
+        <p>認証アプリ方式の方は、お使いのスマホに認証アプリを1つ用意してください。メール方式の方は、パスワード入力後に届く認証コードを入力してください。</p>
         <ul class="guide-links">
           <li><a href="https://support.google.com/accounts/answer/1066447?hl=ja" target="_blank" rel="noopener noreferrer">Google認証システムの入れ方・使い方（日本語）</a></li>
           <li><a href="https://support.microsoft.com/ja-jp/authenticator/how-to-add-your-accounts-to-microsoft-authenticator" target="_blank" rel="noopener noreferrer">Microsoft Authenticatorのアカウント追加方法（日本語）</a></li>
@@ -235,10 +235,15 @@
       <label>認証アプリの6桁コード<input id="totpCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
       <button>認証する</button>
     </form>
+    <form id="modernEmailFactor" hidden>
+      <label>メールの認証コード<input id="emailFactorCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,8}" maxlength="8" required></label>
+      <button>認証する</button>
+      <button id="resendEmailCode" type="button">認証メールを再送</button>
+    </form>
   </dialog>
-  <script src="./shared/business-auth.js?v=business-mfa"></script>
+  <script src="./shared/business-auth.js?v=business-email-mfa"></script>
   <script src="./shared/business-config.js"></script>
-  <script src="./shared/business-login-mfa.js?v=login-setup-guide"></script>
+  <script src="./shared/business-login-mfa.js?v=business-email-mfa"></script>
   <script src="./menu.js?v=login-setup-guide"></script>
 </body>
 </html>

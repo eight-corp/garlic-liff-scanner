@@ -1,0 +1,44 @@
+import { createClient } from 'npm:@supabase/supabase-js@2.112.4'
+
+const siteOrigin = 'https://eight-corp.github.io'
+
+Deno.serve(async request => {
+  const headers = {
+    'Access-Control-Allow-Origin': siteOrigin,
+    'Access-Control-Allow-Headers': 'apikey, authorization, content-type, x-business-session',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Cache-Control': 'no-store',
+  }
+  const respond = (body: object, status = 200) => Response.json(body, { status, headers })
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers })
+  if (request.method !== 'POST' || request.headers.get('origin') !== siteOrigin) return respond({ error: '業務メニューから認証してください。' }, 403)
+  const url = Deno.env.get('SUPABASE_URL')
+  const publicKey = Deno.env.get('SUPABASE_ANON_KEY')
+  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
+  if (!url || !publicKey || !serviceKey) return respond({ error: '認証サービスの設定を確認してください。' }, 503)
+  try {
+    const { challenge, code, app } = await request.json()
+    if (typeof challenge !== 'string' || !/^[a-f0-9]{64}$/.test(challenge) || typeof code !== 'string' || !/^\d{6,8}$/.test(code) || (app !== 'menu' && app !== 'management')) {
+      return respond({ error: '認証コードを確認してください。' }, 400)
+    }
+    const authClient = createClient(url, publicKey, { auth: { persistSession: false, autoRefreshToken: false } })
+    const admin = createClient(url, serviceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { headers: { 'x-business-session': request.headers.get('x-business-session') ?? '' } },
+    })
+    const target = await admin.rpc('business_email_mfa_target', { p_challenge: challenge })
+    if (target.error) return respond({ error: target.error.message }, 403)
+    const result = await authClient.auth.verifyOtp({ email: target.data.email, token: code, type: 'email' })
+    if (result.error || !result.data.session || result.data.user?.id !== target.data.authUserId) return respond({ error: 'メールの認証コードを確認してください。' }, 400)
+    const claims = await authClient.auth.getClaims(result.data.session.access_token)
+    const sessionId = claims.data?.claims.session_id
+    if (claims.error || typeof sessionId !== 'string' || claims.data?.claims.sub !== target.data.authUserId) return respond({ error: 'メール認証を確認できませんでした。' }, 403)
+    const exchange = await admin.rpc('business_email_mfa_exchange', {
+      p_challenge: challenge, p_auth_user: target.data.authUserId, p_email_session: sessionId, p_app_id: app,
+    })
+    if (exchange.error) return respond({ error: exchange.error.message }, 403)
+    return respond(exchange.data)
+  } catch {
+    return respond({ error: 'メール認証を完了できませんでした。' }, 500)
+  }
+})

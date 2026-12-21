@@ -8,7 +8,7 @@ const artifacts=process.env.QA_ARTIFACTS||process.argv[2];
 const browser=await chromium.launch({channel:'chrome',headless:true});
 const context=await browser.newContext({viewport:{width:1440,height:950},serviceWorkers:'block'});
 const permissions={rice_shipping:'admin',black_garlic_shipping:'operator',garlic_fridge:'viewer'};
-const user={workerId:'sales',workerName:'テスト担当',enabled:true,pinSet:true,systemAdmin:false,permissions};
+const user={workerId:'sales',workerName:'テスト担当',enabled:true,pinSet:true,systemAdmin:false,permissions,loginEmail:'sales@example.test',mfaMethod:'totp'};
 const apps=[{app_id:'rice_shipping',app_name:'米穀出荷管理',migrated:true},{app_id:'black_garlic_shipping',app_name:'黒にんにく出荷管理',migrated:true},{app_id:'garlic_fridge',app_name:'にんにく冷蔵庫管理',migrated:true},{app_id:'order_approval',app_name:'注文承認',migrated:true}];
 const sessionPermissions={black_garlic_shipping:'admin'};
 const saves=[],errors=[];
@@ -27,7 +27,9 @@ try{
     let body;
     if(name==='business_session')body={ok:true,workerId:'admin',workerName:'テスト管理者',systemAdmin:true,permissions:sessionPermissions};
     else if(name==='business_admin_data')body={apps,users:[user]};
-    else if(name==='business_admin_save'){const data=route.request().postDataJSON();saves.push(data);user.permissions=data.p_permissions;body={ok:true};}
+    else if(name==='business_admin_login_emails')body={sales:user.loginEmail};
+    else if(name==='business_admin_save_profile_mfa'){const data=route.request().postDataJSON();saves.push(data);user.permissions=data.p_permissions;user.mfaMethod=data.p_mfa_method;body={ok:true};}
+    else if(name==='business_mfa_status')body={ready:false,modern:false};
     else throw new Error('Unexpected request: '+name);
     return route.fulfill({contentType:'application/json',body:JSON.stringify(body)});
   });
@@ -46,6 +48,15 @@ try{
   await row.getByRole('button',{name:'保存済み ✓',exact:true}).waitFor();
   assert.deepEqual(saves[1].p_permissions,{...permissions,order_approval:''});
   assert.equal(await page.locator('#newUser').getByLabel('注文承認の権限',{exact:true}).isChecked(),false);
+  await row.getByLabel('二次認証方式',{exact:true}).selectOption('email');
+  await row.getByRole('button',{name:'変更を保存',exact:true}).click();
+  await row.getByRole('button',{name:'保存済み ✓',exact:true}).waitFor();
+  assert.equal(saves.at(-1).p_mfa_method,'email');
+  assert.equal(await row.getByLabel('二次認証方式',{exact:true}).inputValue(),'email');
+  await row.getByLabel('二次認証方式',{exact:true}).selectOption('totp');
+  await row.getByRole('button',{name:'変更を保存',exact:true}).click();
+  await row.getByRole('button',{name:'保存済み ✓',exact:true}).waitFor();
+  assert.equal(saves.at(-1).p_mfa_method,'totp');
   for(const width of [1440,390]){
     await page.setViewportSize({width,height:950});
     await page.goto('https://orders.test/account/');
@@ -74,7 +85,7 @@ try{
   const entry=page.locator('a[data-app="black_garlic_shipping"]');
   await entry.waitFor({state:'visible'});
   assert.equal(await entry.locator('h2').innerText(),'注文管理');
-  assert.equal(await entry.getAttribute('href'),'./orders/?openExternalBrowser=1');
+  assert.equal(await entry.getAttribute('href'),'./orders/');
   assert.equal(await page.locator('.card[data-app="order_approval"]').count(),0);
   for(const role of ['viewer','operator','']){
     sessionPermissions.black_garlic_shipping=role;

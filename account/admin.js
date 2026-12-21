@@ -51,7 +51,7 @@ function mfaActions(user){
  const mailLabel=user.pendingLoginEmail?(user.pendingAuthLinked?'変更先へメールを再送':'変更先へ招待メールを送る')
   :user.migrated?'ログイン再設定メールを送る':user.authLinked?'招待メールを再送':'招待メールを送る';
  const invite=user.enabled&&user.loginEmail?`<button class="secondary" type="button" data-mfa="${action}" data-user-id="${esc(user.workerId)}">${mailLabel}</button>`:'';
- const reset=user.enabled&&user.migrated&&user.workerId!==current?.workerId?`<button class="secondary" type="button" data-mfa="reset" data-user-id="${esc(user.workerId)}">認証アプリをリセット</button>`:'';
+ const reset=user.enabled&&user.migrated&&user.mfaMethod!=='email'&&user.workerId!==current?.workerId?`<button class="secondary" type="button" data-mfa="reset" data-user-id="${esc(user.workerId)}">認証アプリをリセット</button>`:'';
  const label=user.resetPending?'リセット保留':user.pendingLoginEmail?'メール変更待ち':user.migrated?'切り替え済み':user.authLinked?'招待済み':user.loginEmail?'招待前':'メール未登録';
  return `<span class="pin-state">新ログイン：${label}</span>${invite}${reset}`;
 }
@@ -64,11 +64,14 @@ function loginEmailCell(user,isNew,formId){
  const label=user.workerName?user.workerName+'のログイン用メールアドレス':'ログイン用メールアドレス';
  return `<td class="login-email-cell"><input type="email" aria-label="${esc(label)}" form="${formId}" name="loginEmail" class="cell-input" maxlength="254" value="${esc(value)}" ${isNew?'required':''}>${isNew?'':mfaActions(user)}</td>`;
 }
+function mfaMethodControl(user,formId){
+ return `<select class="cell-input" form="${formId}" name="mfaMethod" aria-label="二次認証方式"><option value="totp" ${user.mfaMethod!=='email'?'selected':''}>認証アプリ</option><option value="email" ${user.mfaMethod==='email'?'selected':''}>メール</option></select>`;
+}
 function userRow(user,key,isNew=false,reorderable=false,index=0,total=0){
  const formId=`user-form-${key}`;
  const idCell=isNew?`<input class="cell-input" form="${formId}" name="workerId" aria-label="ユーザーID" required>`:`<button type="button" class="secondary user-id-button" data-user-settings="${esc(user.workerId)}" title="${esc(user.workerId)}">${esc(user.workerId)}</button><input form="${formId}" name="workerId" type="hidden" value="${esc(user.workerId)}">`;
  const orderCell=reorderable?`<button type="button" class="secondary order-button" data-move-user="${esc(user.workerId)}" data-direction="up" aria-label="${esc(user.workerName)}を上へ" ${index===0?'disabled':''}>↑</button><button type="button" class="secondary order-button" data-move-user="${esc(user.workerId)}" data-direction="down" aria-label="${esc(user.workerName)}を下へ" ${index===total-1?'disabled':''}>↓</button>`:'―';
- return `<tr><td class="order-cell">${orderCell}</td><td class="id-cell">${idCell}</td><td class="name-cell" data-worker-name="${esc(user.workerName)}"><input class="cell-input" form="${formId}" name="workerName" value="${esc(user.workerName)}" aria-label="氏名" required></td>${loginEmailCell(user,isNew,formId)}<td><input class="compact-check" form="${formId}" name="enabled" type="checkbox" aria-label="共通管理で有効" ${user.enabled?'checked':''}></td>${data.apps.map(app=>permissionCell(user,app,formId)).join('')}<td class="pin-cell"><button type="button" class="secondary" data-pin-form="${formId}">${user.pinSet?'変更':'設定'}</button><span class="pin-state">${user.pinSet?'設定済':'未設定'}</span></td><td class="system-cell">${isNew?'―':`<button type="button" class="secondary" data-system="${user.systemAdmin?'false':'true'}" data-form-id="${formId}">${user.systemAdmin?'解除':'設定'}</button>${user.systemAdmin?'<span class="admin-mark"> 管理者</span>':''}`}</td><td class="action-cell"><form id="${formId}" data-user="${esc(user.workerId)}" data-new="${isNew}" data-pin-set="${user.pinSet}"><input name="pin" type="hidden"><input name="pinConfirm" type="hidden"><button class="save-button">${isNew?'追加':'保存'}</button></form></td></tr>`;
+ return `<tr><td class="order-cell">${orderCell}</td><td class="id-cell">${idCell}</td><td class="name-cell" data-worker-name="${esc(user.workerName)}"><input class="cell-input" form="${formId}" name="workerName" value="${esc(user.workerName)}" aria-label="氏名" required></td>${loginEmailCell(user,isNew,formId)}<td>${mfaMethodControl(user,formId)}</td><td><input class="compact-check" form="${formId}" name="enabled" type="checkbox" aria-label="共通管理で有効" ${user.enabled?'checked':''}></td>${data.apps.map(app=>permissionCell(user,app,formId)).join('')}<td class="pin-cell"><button type="button" class="secondary" data-pin-form="${formId}">${user.pinSet?'変更':'設定'}</button><span class="pin-state">${user.pinSet?'設定済':'未設定'}</span></td><td class="system-cell">${isNew?'―':`<button type="button" class="secondary" data-system="${user.systemAdmin?'false':'true'}" data-form-id="${formId}">${user.systemAdmin?'解除':'設定'}</button>${user.systemAdmin?'<span class="admin-mark"> 管理者</span>':''}`}</td><td class="action-cell"><form id="${formId}" data-user="${esc(user.workerId)}" data-new="${isNew}" data-pin-set="${user.pinSet}"><input name="pin" type="hidden"><input name="pinConfirm" type="hidden"><button class="save-button">${isNew?'追加':'保存'}</button></form></td></tr>`;
 }
 function renderUserSettings(){
  const user=data.users.find(item=>item.workerId===detailWorkerId);
@@ -82,6 +85,7 @@ function renderUserSettings(){
    <div class="grid">
      <label>氏名<input name="workerName" value="${esc(user.workerName)}" required></label>
      <label>ログイン用メールアドレス<input type="email" name="loginEmail" value="${esc(user.pendingLoginEmail||loginEmails.get(user.workerId)||'')}" maxlength="254"></label>
+     <label>二次認証方式${mfaMethodControl(user,formId)}</label>
      <label><input type="checkbox" name="enabled" ${user.enabled?'checked':''}> 共通管理で有効</label>
    </div>
    ${user.migrated?'<p class="muted">メールアドレスを変更したら、保存して「変更先へ招待メールを送る」を押してください。本人が新しい宛先で設定を完了するまで、現在のメールアドレスでログインできます。'+(user.pendingLoginEmail?' 現在の宛先：'+esc(user.loginEmail):'')+'</p>':''}
@@ -99,7 +103,7 @@ function renderUserSettings(){
 }
 function userTable(users,prefix,isNew=false,reorderable=false){
  if(!users.length)return '<p class="empty">該当するユーザーはいません。</p>';
- return `<div class="table-wrap"><table><thead><tr><th>表示順</th><th>ID</th><th>氏名</th><th>ログイン用メールアドレス</th><th>有効</th>${appHeaders()}<th>共通PIN</th><th>全体管理</th><th>保存</th></tr></thead><tbody>${users.map((user,index)=>userRow(user,`${prefix}-${index}`,isNew,reorderable,index,users.length)).join('')}</tbody></table></div>`;
+ return `<div class="table-wrap"><table><thead><tr><th>表示順</th><th>ID</th><th>氏名</th><th>ログイン用メールアドレス</th><th>二次認証方式</th><th>有効</th>${appHeaders()}<th>共通PIN</th><th>全体管理</th><th>保存</th></tr></thead><tbody>${users.map((user,index)=>userRow(user,`${prefix}-${index}`,isNew,reorderable,index,users.length)).join('')}</tbody></table></div>`;
 }
 function render(){
  const filter=$('filter').value.trim();
@@ -173,9 +177,12 @@ $('managementPanel').addEventListener('submit',async event=>{
  const email=String(values.get('loginEmail')||'').trim();
  const user=!isNew&&data.users.find(item=>item.workerId===workerId);
  const previousEmail=user?.pendingLoginEmail||loginEmails.get(workerId)||null;
+ const method=String(values.get('mfaMethod')||'totp'),previousMethod=user?.mfaMethod||'totp';
+ const changesMethod=!isNew&&method!==previousMethod;
  const cancelsInvite=user?.authLinked&&!user.migrated&&email.toLowerCase()!==(previousEmail||'').toLowerCase();
  const stagesChange=user?.migrated&&email.toLowerCase()!==(previousEmail||'').toLowerCase();
  if(cancelsInvite&&!confirm('メールアドレスを変更すると、送信済みの招待は業務メニューで使えなくなります。変更を保存しますか？'))return;
+ if(changesMethod&&user?.migrated&&!confirm('二次認証方式を変更すると対象ユーザーは再ログインが必要になります。保存しますか？'))return;
  const saveButton=form.querySelector('.save-button');
  saveButton.textContent=isNew?'追加中…':'保存中…';
  const succeeded=await busy(form,async()=>{
@@ -183,13 +190,10 @@ $('managementPanel').addEventListener('submit',async event=>{
  if(isNew&&!email)throw new Error('ログイン用メールアドレスを入力してください。');
  const permissions=Object.fromEntries([...form.elements].filter(element=>element.dataset?.app).map(control=>[control.dataset.app,control.type==='checkbox'?(control.checked?'operator':''):control.value]));
  const args={p_worker_id:workerId,p_worker_name:String(values.get('workerName')).trim(),p_enabled:values.get('enabled')==='on',p_permissions:permissions,p_new_pin:values.get('pin')||null};
- if(isNew){
-  await auth.rpc('business_admin_save',{...args,p_login_email:email});
- }else{
-  await auth.rpc('business_admin_save_user_profile',{
-   ...args,p_login_email:email,p_expected_login_email:previousEmail,p_is_new:false,
-  });
- }
+ await auth.rpc('business_admin_save_profile_mfa',{
+  ...args,p_login_email:email,p_expected_login_email:previousEmail,p_is_new:isNew,p_mfa_method:method,p_expected_mfa_method:previousMethod,
+ });
+ if(changesMethod&&user?.migrated&&workerId===current?.workerId){auth.setToken('');location.replace('../menu.html?login=modern&target=management');return;}
  await refresh();markSaved(workerId);
  if(cancelsInvite)status(email?'メールアドレスを変更しました。新しい宛先に招待メールを送ってください。':'メールアドレスを削除し、招待を解除しました。',true);
  else if(stagesChange)status(email.toLowerCase()===user.loginEmail?'メールアドレスの変更を取り消しました。':'変更先を保存しました。変更先へ招待メールを送ってください。',true);

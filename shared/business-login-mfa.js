@@ -2,11 +2,12 @@
   'use strict';
   const byId = id => document.getElementById(id);
   const dialog = byId('modernDialog');
-  const forms = ['modernCredentials', 'modernPasswordSetup', 'modernFactor'];
+  const forms = ['modernCredentials', 'modernPasswordSetup', 'modernFactor', 'modernEmailFactor'];
   const returnUrl = new URL('menu.html', location.href);
   const target = new URLSearchParams(location.search).get('target') === 'management' ? 'management' : 'menu';
   let clientPromise;
   let factorId = '';
+  let emailChallenge = null;
   let onLogin;
 
   function client() {
@@ -45,6 +46,16 @@
 
   async function beginFactor(supabase) {
     clearSetup();
+    const current = await supabase.auth.getSession();
+    if (current.error || !current.data.session) throw new Error('ログイン情報を確認できませんでした。');
+    const accessToken = current.data.session.access_token;
+    const factor = await window.BusinessAuth.rpc('business_login_factor', {}, accessToken);
+    if (factor.method === 'email') {
+      emailChallenge = await window.BusinessAuth.rpc('business_email_mfa_begin', {}, accessToken);
+      show('modernEmailFactor');
+      await sendEmailCode(supabase);
+      return;
+    }
     const factors = await supabase.auth.mfa.listFactors();
     if (factors.error) throw new Error('認証アプリの状態を取得できませんでした。');
     const verified = factors.data.totp[0];
@@ -67,6 +78,20 @@
     show('modernFactor', '認証アプリに登録し、表示されたコードを入力してください。');
   }
 
+  async function sendEmailCode(supabase) {
+    if (!emailChallenge) throw new Error('ログインし直してください。');
+    if (Date.parse(emailChallenge.expiresAt) <= Date.now()) throw new Error('認証の有効期限が切れました。ログインし直してください。');
+    const result = await supabase.auth.signInWithOtp({ email: emailChallenge.email, options: { shouldCreateUser: false } });
+    if (result.error) throw new Error('認証メールを送信できませんでした。1分ほどおいて再送してください。');
+    byId('modernStatus').textContent = '登録済みのメールアドレスへ認証コードを送信しました。5分以内に入力してください。';
+  }
+
+  async function finishLogin(session) {
+    dialog.close();
+    if (target === 'management') location.replace('./account/');
+    else await onLogin(session);
+  }
+
   byId('copyTotpSecret').addEventListener('click', async () => {
     const key = byId('totpSecret').textContent;
     if (!key) return;
@@ -82,6 +107,7 @@
   byId('closeModern').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => {
     factorId = '';
+    emailChallenge = null;
     byId('setupEmail').textContent = '';
     byId('setupEmail').hidden = true;
     clearSetup();
@@ -128,6 +154,8 @@
     void busy(async supabase => {
       const update = await supabase.auth.updateUser({ password });
       if (update.error) throw new Error('パスワードを設定できませんでした。リンクの有効期限とパスワードを確認してください。');
+      const login = await supabase.auth.signInWithPassword({ email: update.data.user.email, password });
+      if (login.error) throw new Error('パスワードを設定しました。ログイン画面からログインしてください。');
       await beginFactor(supabase);
     });
   });
@@ -140,9 +168,18 @@
       const verification = await supabase.auth.mfa.challengeAndVerify({ factorId, code });
       if (verification.error) throw new Error('認証コードを確認してください。');
       const session = await window.BusinessAuth.exchangeLogin(verification.data.access_token, target);
-      dialog.close();
-      if (target === 'management') location.replace('./account/');
-      else await onLogin(session);
+      await finishLogin(session);
+    });
+  });
+
+  byId('resendEmailCode').addEventListener('click', () => { void busy(sendEmailCode); });
+  byId('modernEmailFactor').addEventListener('submit', event => {
+    event.preventDefault();
+    const code = byId('emailFactorCode').value;
+    byId('emailFactorCode').value = '';
+    void busy(async () => {
+      if (!emailChallenge) throw new Error('ログインし直してください。');
+      await finishLogin(await window.BusinessAuth.exchangeEmailLogin(emailChallenge.challenge, code, target));
     });
   });
 

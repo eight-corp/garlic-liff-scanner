@@ -17,6 +17,7 @@ test('approved users switch individually, and only an administrator can enroll o
       create schema auth;
       create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,encrypted_password text);
       create table auth.sessions(id uuid primary key,user_id uuid,aal text,factor_id uuid,created_at timestamptz default now(),not_after timestamptz);
+      create table auth.mfa_amr_claims(session_id uuid,authentication_method text);
       create table auth.mfa_factors(id uuid primary key,user_id uuid,factor_type text,status text,created_at timestamptz default now());
       create function auth.jwt() returns jsonb language sql stable as $$ select current_setting('request.jwt.claims',true)::jsonb $$;
       create function auth.uid() returns uuid language sql stable as $$ select (auth.jwt()->>'sub')::uuid $$;
@@ -35,6 +36,7 @@ test('approved users switch individually, and only an administrator can enroll o
     await db.exec(sql('migrations/20261217051040_business_login_pending_email_correction.sql'));
     await db.exec(sql('migrations/20261217052821_business_session_rolling_expiry.sql'));
     await db.exec(sql('migrations/20261217054814_business_mfa_account_recovery.sql'));
+    await db.exec(sql('migrations/20261221022644_business_email_mfa.sql'));
     const call = (functionName, args = [], token = '', claims = {}, role = '') => db.transaction(async tx => {
       await tx.query("select set_config('request.headers',$1,true),set_config('request.jwt.claims',$2,true)", [
         JSON.stringify({ 'x-business-session': token }), JSON.stringify(claims),
@@ -155,6 +157,41 @@ test('approved users switch individually, and only an administrator can enroll o
     assert.equal((await login('worker')).ok,false);
     assert.equal((await target('invite','worker',admin,'service_role')).email,'replacement@example.test');
     assert.equal((await call('business_admin_data',[],admin)).users.find(user=>user.workerId==='worker').pendingLoginEmail,null);
+
+    const selectMethod=(method,previous,token=admin)=>call('business_admin_save_profile_mfa',
+      ['worker','登録名',true,'{"garlic_fridge":"operator"}',null,'replacement@example.test','replacement@example.test',false,method,previous],token,{},'anon');
+    const authSession=async(method,user=replacement)=>{
+      const id=randomUUID();
+      await db.query("insert into auth.sessions(id,user_id,aal) values($1,$2,'aal1')",[id,user]);
+      await db.query('insert into auth.mfa_amr_claims values($1,$2)',[id,method]);
+      return {sub:user,session_id:id,aal:'aal1'};
+    };
+    assert.equal((await call('business_admin_data',[],admin)).users.find(user=>user.workerId==='worker').mfaMethod,'totp');
+    await assert.rejects(selectMethod('email','totp',replacementToken),/管理者/);
+    await selectMethod('email','totp');
+    assert.equal((await call('business_session',[],replacementToken)).ok,false);
+    assert.equal((await call('business_login_factor',[],'',newClaims,'authenticated')).method,'email');
+    await assert.rejects(exchange(newClaims),/認証状態/);
+    const oldEmail=await authSession('otp');
+    await assert.rejects(call('business_email_mfa_begin',[],'',oldEmail,'authenticated'),/パスワード/);
+    const password=await authSession('password');
+    const challenge=await call('business_email_mfa_begin',[],'',password,'authenticated');
+    assert.equal(challenge.email,'replacement@example.test');
+    assert.match(challenge.challenge,/^[0-9a-f]{64}$/);
+    await assert.rejects(call('business_email_mfa_target',[challenge.challenge],'',password,'authenticated'),/permission denied/);
+    await assert.rejects(call('business_email_mfa_exchange',[challenge.challenge,replacement,password.session_id,'menu'],'',password,'authenticated'),/permission denied/);
+    assert.equal((await call('business_email_mfa_target',[challenge.challenge],'',{},'service_role')).email,'replacement@example.test');
+    await assert.rejects(call('business_email_mfa_exchange',[challenge.challenge,replacement,oldEmail.session_id,'menu'],'',{},'service_role'),/やり直し/);
+    const emailSession=await authSession('otp');
+    const emailToken=(await call('business_email_mfa_exchange',[challenge.challenge,replacement,emailSession.session_id,'menu'],'',{},'service_role')).token;
+    assert.equal((await call('business_session',[],emailToken)).workerName,'登録名');
+    await assert.rejects(call('business_email_mfa_exchange',[challenge.challenge,replacement,emailSession.session_id,'menu'],'',{},'service_role'),/やり直し/);
+    await selectMethod('totp','email');
+    assert.equal((await call('business_session',[],emailToken)).ok,false);
+    await assert.rejects(exchange(newClaims),/認証状態/);
+    const freshSession=randomUUID();
+    await db.query("insert into auth.sessions(id,user_id,aal,factor_id) values($1,$2,'aal2',$3)",[freshSession,replacement,newFactor]);
+    assert.equal((await call('business_session',[],(await exchange({...newClaims,session_id:freshSession})).token)).ok,true);
   } finally {
     await db.close();
   }
