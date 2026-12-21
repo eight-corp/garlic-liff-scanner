@@ -227,11 +227,16 @@ body:has(.settings-nav:not([hidden])) { padding-bottom: calc(var(--business-tab-
 
 .page-heading.progress-heading { margin-bottom: 6px; }
 .progress-heading > :first-child, .progress-heading > .row { flex: none; }
+.progress-filter-area { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }
+.progress-date-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.progress-date-presets > button { font-size: 15px; }
+.progress-date-presets > button[aria-pressed="true"] { background: var(--green); color: #fff; border-color: var(--green); }
 .progress-filter-summary { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
 .progress-filter-summary > span { min-width: 0; max-width: 100%; padding: 4px 8px; border: 1px solid #d4e1d9; border-radius: 4px; background: #e8f1eb; color: #26342d; font-size: 16px; overflow-wrap: anywhere; }
 .progress-filter-summary > strong { font-size: 14px; color: var(--muted); }
 @media (max-width: 600px) {
-  .progress-heading .progress-filter-summary { flex-basis: 100%; order: 1; }
+  .progress-heading .progress-filter-area { flex-basis: 100%; order: 1; }
+  .progress-filter-area .progress-filter-summary { flex-basis: 100%; }
   .page-heading.progress-heading > .row { width: auto; }
 }
 .progress-tabs { display: flex; align-items: stretch; gap: 3px; overflow-x: auto; scrollbar-width: none; margin: 0; padding: 0; }

@@ -55,7 +55,9 @@ function synchronizedTime(){
     ?headerClockAnchor.epoch+performance.now()-headerClockAnchor.measuredAt
     :Date.now();
 }
-const todayInTokyo=()=>new Date(synchronizedTime()+tokyoOffsetMillis).toISOString().slice(0,10);
+const todayInTokyo=(offset=0)=>new Date(synchronizedTime()+tokyoOffsetMillis+offset*dayMillis).toISOString().slice(0,10);
+const shipmentDatePresets={today:'今日出荷分',tomorrow:'明日出荷分'};
+const presetDate=preset=>date(todayInTokyo(preset==='tomorrow'?1:0));
 function updateHeaderClock(){
   const now=new Date(synchronizedTime());
   const clock=$('header-clock');
@@ -75,7 +77,7 @@ function syncHeaderClock(serverTime,startedAt){
 }
 
 const state={progressTab:'',progressDay:null,lastVersionCheck:null,session:null,boot:null,view:'progress',settingsView:'master',master:'products',masterQuery:'',list:{rows:[],total:0},version:0,load:0,detail:null,draft:null,entryDraft:null,entryDirty:false,entrySaving:false,progressCategoryDirty:false,progressCategorySaving:false,dirty:false,actionDirty:false,progressDrafts:new Map(),detailNotice:'',syncing:false,filters:{
-  progress:{columns:{},offset:0},
+  progress:{columns:{},shipDatePreset:'',offset:0},
   products:{columns:{}},
   clients:{columns:{}},
   search:{q:'',department:'',status:'',start:'',end:'',mine:false,open:false,offset:0}
@@ -98,7 +100,7 @@ const selectedColumnValue=(filter,value)=>filter.include?filter.include.includes
 const progressPreferencesKey=()=>`orders.progress.preferences.v1.${state.session.workerId}`;
 function saveProgressPreferences(){
   try{
-    localStorage.setItem(progressPreferencesKey(),JSON.stringify({tab:state.progressTab,columns:state.filters.progress.columns}));
+    localStorage.setItem(progressPreferencesKey(),JSON.stringify({tab:state.progressTab,columns:state.filters.progress.columns,shipDatePreset:state.filters.progress.shipDatePreset}));
   }catch{}
 }
 function restoreProgressPreferences(){
@@ -117,11 +119,12 @@ function restoreProgressPreferences(){
       if(Object.keys(filter).length)columns[key]=filter;
     }
     state.progressTab=typeof saved.tab==='string'?saved.tab:'';
-    state.filters.progress={columns,offset:0};
+    const shipDatePreset=Object.hasOwn(shipmentDatePresets,saved.shipDatePreset)?saved.shipDatePreset:'';
+    state.filters.progress={columns,shipDatePreset,offset:0};
   }catch{}
 }
 function listFilters(){
-  const filters={...state.filters[state.view]};
+  const {shipDatePreset,...filters}=state.filters[state.view];
   if(state.view==='progress'){
     filters.sort='shipping_priority';
     filters.detail_rows=true;
@@ -134,6 +137,11 @@ function listFilters(){
       if(choices&&filter.text)return [[key,{include:Object.entries(choices).filter(([id,label])=>selectedColumnValue(filter,id)&&columnText(label,filter.text)).map(([id])=>id)}]];
       return [[key,filter]];
     }));
+    if(shipDatePreset){
+      const selectedDate=presetDate(shipDatePreset);
+      const dateFilter=filters.columns.requested_ship_date||{};
+      filters.columns.requested_ship_date={...dateFilter,include:dateFilter.include?dateFilter.include.filter(value=>value===selectedDate):[selectedDate]};
+    }
   }
   return filters;
 }
@@ -203,7 +211,7 @@ function renderList(){
   if(!progress||!$('progress-column-table')){
     unobserveProductPhotos($('view'));
     $('view').innerHTML=`<div class="page-heading${progress?' progress-heading':''}"><div><h2>${progress?'進捗一覧':'過去注文検索'}</h2><div id="order-list-count" class="muted"></div></div>
-      ${progress?`<div id="progress-filter-summary" class="progress-filter-summary" aria-label="現在の絞り込み条件"></div><div class="row">${button('clear-filters','絞り込み解除','reset')}</div>`:''}</div>
+      ${progress?`<div class="progress-filter-area"><div class="progress-date-presets" role="group" aria-label="出荷日の絞り込み">${Object.entries(shipmentDatePresets).map(([id,label])=>`<button type="button" class="secondary" data-action="ship-date-preset" data-preset="${id}" aria-pressed="false">${label}</button>`).join('')}</div><div id="progress-filter-summary" class="progress-filter-summary" aria-label="現在の絞り込み条件"></div></div><div class="row">${button('clear-filters','絞り込み解除','reset')}</div>`:''}</div>
     ${progress?`${progressFlow()}<div id="progress-tabs" class="progress-tabs" role="group" aria-label="進捗一覧のタブ"></div>`:filterForm()}${tableRegion(progress?'進捗一覧の表':'注文検索結果の表')}<table class="list-table" ${progress?'id="progress-column-table"':''}><thead><tr>
       ${columns.map(([key,label])=>progress?columnHeading(key,label):`<th>${label}</th>`).join('')}
     </tr></thead><tbody id="order-list-rows"></tbody></table><div id="order-list-empty" class="empty" hidden>該当する注文はありません</div></div>
@@ -254,6 +262,9 @@ function updateProgressFilterSummary(){
     if(filter.exclude?.length)parts.push(`${describe(filter.exclude)}を除外`);
     conditions.push([label,parts.join(' ／ ')]);
   }
+  const preset=state.filters.progress.shipDatePreset;
+  if(preset)conditions.push(['出荷日',`${shipmentDatePresets[preset]}（${presetDate(preset)}）`]);
+  document.querySelectorAll('[data-action="ship-date-preset"]').forEach(control=>control.setAttribute('aria-pressed',String(control.dataset.preset===preset)));
   const html=conditions.length?conditions.map(([label,value])=>`<span><strong>${esc(label)}</strong>　${esc(value)}</span>`).join(''):'<strong>絞り込みなし</strong>';
   if(summary.innerHTML!==html)summary.innerHTML=html;
 }
@@ -265,7 +276,7 @@ function updateColumnIndicators(){
     el.classList.toggle('filtered',!!filters[el.dataset.column]);
     el.setAttribute('aria-expanded',String(columnMenu?.key===el.dataset.column&&$('progress-column-menu').matches(':popover-open')));
   });
-  $('view').querySelector('[data-action="clear-filters"],[data-action="clear-master-filters"]').disabled=!Object.keys(filters).length;
+  $('view').querySelector('[data-action="clear-filters"],[data-action="clear-master-filters"]').disabled=!Object.keys(filters).length&&!(table.id==='progress-column-table'&&state.filters.progress.shipDatePreset);
   if(table.id==='progress-column-table')updateProgressFilterSummary();
 }
 function placeColumnMenu(){
@@ -2348,6 +2359,13 @@ document.addEventListener('click',async event=>{
     return;
   }
   if(action==='column-filter'){openColumnMenu(control);return;}
+  if(action==='ship-date-preset'&&state.view==='progress'){
+    const f=state.filters.progress,preset=control.dataset.preset;
+    f.shipDatePreset=f.shipDatePreset===preset?'':preset;
+    f.offset=0;
+    $('progress-column-menu').hidePopover();clearTimeout(columnRefresh);
+    saveProgressPreferences();updateColumnIndicators();void loadList();return;
+  }
   if(action==='clear-column-filter'&&columnMenu){
     $('progress-column-text').value='';changeColumnFilter(columnMenu,{});return;
   }
@@ -2359,7 +2377,7 @@ document.addEventListener('click',async event=>{
   }
   if(action==='clear-filters'){
     if(state.view==='progress'){
-      $('progress-column-menu').hidePopover();clearTimeout(columnRefresh);state.filters.progress={columns:{},offset:0};
+      $('progress-column-menu').hidePopover();clearTimeout(columnRefresh);state.filters.progress={columns:{},shipDatePreset:'',offset:0};
       saveProgressPreferences();
       updateColumnIndicators();
     }else state.filters.search={q:'',department:'',status:'',start:'',end:'',mine:false,open:false,offset:0};
