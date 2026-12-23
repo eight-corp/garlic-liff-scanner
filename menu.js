@@ -114,16 +114,6 @@ if(guide==='login'){
  $('openSetupGuide').hidden=true;
  $('loginInstructions').open=true;
  document.title='初回登録の手順 | 業務管理メニュー';
-}else if(guide==='authenticator'){
- $('loginPanel').hidden=true;
- const instructions=$('authenticatorInstructions');
- const page=$('loginGuidePage');
- page.classList.add('login-setup-guide');
- page.append(instructions);
- instructions.hidden=false;
- instructions.open=true;
- page.hidden=false;
- document.title='認証アプリ方式の手順 | 業務管理メニュー';
 }else{
  void window.BusinessLoginMfa.start(showMenu);
  refresh().catch(error=>setStatus(error.message));

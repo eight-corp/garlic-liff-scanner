@@ -86,13 +86,10 @@ try{
   await page.goto('https://orders.test/menu.html?guide=login');
   await page.locator('#loginInstructions').waitFor({state:'visible'});
   assert.equal(await page.locator('#loginInstructions').evaluate(el=>el.open),true);
-  assert.equal(await page.locator('#authenticatorInstructions').isVisible(),false);
-  const appGuide=page.locator('#loginGuidePage').getByRole('link',{name:'認証アプリ方式の方はこちら'});
-  assert.equal(await appGuide.getAttribute('href'),'./menu.html?guide=authenticator');
-  await page.goto('https://orders.test/menu.html?guide=authenticator');
-  await page.locator('#authenticatorInstructions').waitFor({state:'visible'});
-  assert.equal(await page.locator('#authenticatorInstructions').evaluate(el=>el.open),true);
-  assert.equal(await page.locator('#loginInstructions').isVisible(),false);
+  assert.equal(await page.locator('#authenticatorInstructions').count(),0);
+  assert.equal(await page.locator('a[href*="guide=authenticator"]').count(),0);
+  assert.equal(await page.locator('#modernFactor').count(),1);
+  assert.equal(await page.locator('#totpCode').count(),1);
   await page.goto('https://orders.test/menu.html');
   const entry=page.locator('a[data-app="black_garlic_shipping"]');
   await entry.waitFor({state:'visible'});
