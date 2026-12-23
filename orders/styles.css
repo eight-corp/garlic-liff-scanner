@@ -207,7 +207,9 @@ body:has(.order-subnav:not([hidden])) { padding-bottom: calc(var(--business-tab-
 .order-subnav > button.active { border-color: var(--green); background: var(--green); color: #fff; }
 @media (max-width: 600px) { .order-subnav > button { flex-direction: column; gap: 2px; padding: 2px; font-size: 11px; line-height: 1.15; } .order-subnav > button > svg { width: 16px; height: 16px; } }
 @media print { .order-subnav { display: none !important; } body:has(.order-subnav:not([hidden])) { padding-bottom: 0; } }
-.app-header { display: grid; grid-template-columns: minmax(0,1fr) auto; grid-template-areas: "brand actions" "worker actions"; row-gap: 2px; }
+.app-header { position: sticky; top: 0; z-index: 28; display: grid; grid-template-columns: minmax(0,1fr) auto; grid-template-areas: "brand actions" "worker actions"; row-gap: 2px; }
+:root { scroll-padding-top: var(--order-header-height, 80px); }
+@media print { :root { scroll-padding-top: 0; } }
 .app-header .brand { grid-area: brand; max-width: 100%; }
 .app-header .brand h1 { flex: none; white-space: nowrap; }
 .header-worker { grid-area: worker; min-width: 0; padding-inline-start: 44px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 14px; }

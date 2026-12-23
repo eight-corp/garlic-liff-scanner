@@ -2868,6 +2868,8 @@ async function start(){try{state.session=await auth.session();if(!state.session)
 document.addEventListener('click',event=>{if(event.target.closest('[data-action="retry"]'))void start();});
 window.addEventListener('online',()=>void synchronize({reconnected:true}));
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){updateHeaderClock();void synchronize();}});
+const appHeader=document.querySelector('.app-header');
+new ResizeObserver(()=>document.documentElement.style.setProperty('--order-header-height',`${appHeader.offsetHeight}px`)).observe(appHeader);
 updateHeaderClock();
 setInterval(()=>void synchronize(),syncInterval);
 scheduleProgressDayRefresh();
