@@ -101,10 +101,10 @@ $('logout').addEventListener('click',async()=>{
 });
 $('openLoginMigrationGuide').addEventListener('click',openLoginMigrationGuide);
 $('modernLogin').addEventListener('click',()=>window.BusinessLoginMfa.open());
-$('startModernSetup').addEventListener('click',()=>window.BusinessLoginMfa.open('パスワードを設定済みの方は、登録したメールアドレスとパスワードを入力してください。初回は招待メールの「Accept invitation」から始めてください。'));
+$('startModernSetup').addEventListener('click',()=>window.BusinessLoginMfa.open('パスワードを設定済みの方は、登録したメールアドレスとパスワードを入力してください。初回は招待メール本文のURLを開いてください。'));
 $('startMigrationFromGuide').addEventListener('click',()=>{
  $('loginMigrationGuide').close();
- window.BusinessLoginMfa.open('パスワードを設定済みの方は、登録したメールアドレスとパスワードを入力してください。初回は招待メールの「Accept invitation」から始めてください。');
+ window.BusinessLoginMfa.open('パスワードを設定済みの方は、登録したメールアドレスとパスワードを入力してください。初回は招待メール本文のURLを開いてください。');
 });
 const guide=new URLSearchParams(location.search).get('guide');
 if(guide==='login'){

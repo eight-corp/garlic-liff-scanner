@@ -93,11 +93,14 @@
         <details id="loginInstructions" open>
           <summary>招待メールが届いたら（メール認証の初回登録）</summary>
           <ol>
-            <li>招待メールを開き、「Accept invitation」をタップします。従来のPINを使っている方は、先に同じブラウザーでPINログインしてください。</li>
-            <li>業務メニューで使う12文字以上のパスワードを2回入力し、「パスワードを設定」を押します。</li>
-            <li>「業務メニューの認証コード」という件名のメールに届いたコードを、ログイン画面に入力して認証します。メールが見つからないときは迷惑メールフォルダも確認してください。</li>
-            <li>次回ログイン時はメールアドレスとパスワードを入力し、その都度届く認証コードでログインします。</li>
+            <li><strong>招待メールを確認します。</strong> 差出人は株式会社エイト、件名は「You've been invited」です。メールが見つからない場合は迷惑メールフォルダも確認してください。</li>
+            <li><strong>従来のPINを使っている方のみ、先にPINでログインします。</strong> 招待メールのURLを開くブラウザーと同じブラウザーで業務メニューにログインしてください。新規登録の方はこの手順を省略します。</li>
+            <li><strong>招待メール本文のURLを開きます。</strong> URLをクリックできない場合は、URL全体をコピーしてブラウザーのアドレス欄に貼り付けてください。</li>
+            <li><strong>パスワードを設定します。</strong> 登録済みメールアドレスを確認し、業務メニューで使用する12文字以上の新しいパスワードを2回入力して「パスワードを設定」を押します。</li>
+            <li><strong>メールで本人確認します。</strong> 「業務メニューの認証コード」という件名のメールが届きます。パスワード設定後に表示された認証画面に戻り、「メールの認証コード」に数字を入力して5分以内に「認証する」を押します。業務管理メニューが表示されたら初回登録完了です。</li>
+            <li><strong>次回ログイン時。</strong> 「新しい方法でログイン」を押し、登録したメールアドレスとパスワードを入力して「次へ」を押します。新しく届いた認証コードでログインします。</li>
           </ol>
+          <p>招待メールのURLが無効または期限切れの場合は、全体管理者に最新の招待メールまたはログイン再設定メールの送信を依頼してください。</p>
         </details>
         <p><a href="./menu.html?guide=authenticator" target="_blank" rel="noopener noreferrer">認証アプリ方式の方はこちら</a></p>
         <details id="authenticatorInstructions" hidden>
@@ -108,8 +111,8 @@
           <li><a href="https://support.microsoft.com/ja-jp/authenticator/how-to-add-your-accounts-to-microsoft-authenticator" target="_blank" rel="noopener noreferrer">Microsoft Authenticatorのアカウント追加方法（日本語）</a></li>
         </ul>
           <ol>
-            <li><strong>招待メールを開きます。</strong> 差出人の表示は「Supabase Auth」、件名は「You've been invited」が目印です。従来のPINを使っている方は、先に同じブラウザーで業務メニューにPINでログインしておいてください。見つからないときは迷惑メールフォルダも確認してください。</li>
-            <li><strong>パスワードを設定し、設定キーをコピーします。</strong> メールの「Accept invitation」をタップします。登録済みのメールアドレスを確認し、業務メニューで使う12文字以上の新しいパスワードを2回入力して「パスワードを設定」を押します。QRコードが表示されたら、スマホ1台で設定する方はその下の「設定キーを手入力する」を開き、「設定キーをコピー」を押します。
+            <li><strong>招待メールを確認します。</strong> 差出人の表示は「株式会社エイト」、件名は「You've been invited」が目印です。従来のPINを使っている方は、先に同じブラウザーで業務メニューにPINでログインしておいてください。見つからないときは迷惑メールフォルダも確認してください。</li>
+            <li><strong>パスワードを設定し、設定キーをコピーします。</strong> 招待メール本文のURLを開きます。登録済みのメールアドレスを確認し、業務メニューで使う12文字以上の新しいパスワードを2回入力して「パスワードを設定」を押します。QRコードが表示されたら、スマホ1台で設定する方はその下の「設定キーを手入力する」を開き、「設定キーをコピー」を押します。
               <p>パソコンなど別の画面にQRコードを表示している場合は、スマホの認証アプリでQRコードを読み取って登録できます。</p></li>
             <li><strong>認証アプリを開き、アカウントを追加します。</strong> QRコードの画面を閉じたり、再読み込みしたりせず、スマホのアプリ切り替えで認証アプリを開きます。</li>
             <li><strong>Microsoft Authenticatorでの追加方法。</strong> 画面上部の「＋」をタップし、「その他のアカウント」（「他のアカウント」と表示される場合があります）を選びます。カメラの画面が出たら、手動でコードを入力する項目を選びます。Google認証システムの場合は「＋」から「セットアップキーを入力」を選びます。</li>
@@ -253,6 +256,6 @@
   <script src="./shared/business-auth.js?v=email-plain-text"></script>
   <script src="./shared/business-config.js"></script>
   <script src="./shared/business-login-mfa.js?v=email-plain-text"></script>
-  <script src="./menu.js?v=email-login-guide"></script>
+  <script src="./menu.js?v=plain-text-invite-guide"></script>
 </body>
 </html>
