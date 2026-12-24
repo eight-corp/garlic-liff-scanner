@@ -636,6 +636,21 @@
       padding-right: 7px;
       padding-left: 7px;
     }
+    .register-top-row :is(input, select):is(:disabled, [readonly]) {
+      background: #e8edeb;
+      border-color: #c3cdc7;
+      color: #44534c;
+      -webkit-text-fill-color: #44534c;
+      opacity: 1;
+    }
+    .register-top-row :disabled { cursor: not-allowed; }
+    .register-field-state {
+      margin-inline-start: 4px;
+      font-size: 10px;
+      color: #44534c;
+      white-space: nowrap;
+    }
+    .register-top-row label:has(:enabled:not([readonly])) .register-field-state { display: none; }
     .memo-row {
       display: grid;
       grid-template-columns: minmax(160px, 1fr) auto;
@@ -1555,10 +1570,10 @@
           <label>年産
             <input id="regYear" inputmode="numeric" autocomplete="off">
           </label>
-          <label>パレット番号
+          <label><span>パレット番号<span class="register-field-state">固定</span></span>
             <input id="regPalletNo" placeholder="自動採番">
           </label>
-          <label>状態
+          <label><span>状態<span class="register-field-state">固定</span></span>
             <select id="regStatus" disabled>
               <option value="未配置">未配置</option>
               <option value="保管中">保管中</option>
@@ -1571,8 +1586,8 @@
           <label>重量
             <input id="regWeight" inputmode="decimal">
           </label>
-          <label>コンテナ数
-            <input id="regContainerCount" inputmode="numeric" readonly>
+          <label><span>コンテナ数<span class="register-field-state">自動集計</span></span>
+            <input id="regContainerCount" readonly>
           </label>
           <label>備考
             <input id="regMemo">
