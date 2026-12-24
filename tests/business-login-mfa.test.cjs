@@ -64,6 +64,7 @@ test('approved users switch individually, and only an administrator can enroll o
     await db.exec(sql('migrations/20261217054814_business_mfa_account_recovery.sql'));
     await db.exec(sql('migrations/20261221022644_business_email_mfa.sql'));
     await db.exec(sql('migrations/20261221032000_business_email_mfa_plain_text.sql'));
+    await db.exec(sql('migrations/20261224001322_business_session_migration_notice.sql'));
     const call = (functionName, args = [], token = '', claims = {}, role = '') => db.transaction(async tx => {
       await tx.query("select set_config('request.headers',$1,true),set_config('request.jwt.claims',$2,true)", [
         JSON.stringify({ 'x-business-session': token }), JSON.stringify(claims),
@@ -75,6 +76,8 @@ test('approved users switch individually, and only an administrator can enroll o
     const login = id => call('business_login',[id,'124578',id==='admin'?'management':'garlic_fridge']);
     const admin = (await login('admin')).token;
     const worker = (await login('worker')).token;
+    assert.equal((await call('business_session',[],worker)).loginMigrationRequired,true);
+    assert.equal((await call('business_session',[],worker)).loginInvitationReady,false);
     const secondPinSession = (await login('worker')).token;
     const expireIn = (token,seconds) => db.query(
       "update business_private.sessions set expires_at=now()+$2*interval '1 second' where token_hash=encode(extensions.digest($1,'sha256'),'hex')",
@@ -218,6 +221,8 @@ test('approved users switch individually, and only an administrator can enroll o
     const emailSession=await authSession('otp');
     const emailToken=(await call('business_email_mfa_exchange',[challenge.challenge,replacement,emailSession.session_id,'menu'],'',{},'service_role')).token;
     assert.equal((await call('business_session',[],emailToken)).workerName,'登録名');
+    assert.equal((await call('business_session',[],emailToken)).loginMigrationRequired,false);
+    assert.equal((await call('business_session',[],emailToken)).loginInvitationReady,true);
     await assert.rejects(call('business_email_mfa_exchange',[challenge.challenge,replacement,emailSession.session_id,'menu'],'',{},'service_role'),/やり直し/);
     await selectMethod('totp','email');
     assert.equal((await call('business_session',[],emailToken)).ok,false);

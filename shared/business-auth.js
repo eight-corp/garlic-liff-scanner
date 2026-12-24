@@ -1,6 +1,8 @@
 (function () {
   'use strict';
   const storageKey = 'business.session.v1';
+  const reminderUrl = typeof document !== 'undefined' && document.currentScript?.hasAttribute('data-migration-reminder')
+    ? new URL('business-migration-reminder.js?v=1', document.currentScript.src).href : '';
   let baseUrl = '', apiKey = '';
   const getToken = () => {
     try {
@@ -32,6 +34,12 @@
     }
     return data;
   }
+  function showMigrationReminder(session){
+    if(reminderUrl&&session?.loginMigrationRequired===true){
+      void import(reminderUrl).then(module=>module.showLoginMigrationReminder(session)).catch(()=>{});
+    }
+    return session;
+  }
   window.BusinessAuth={
     init(url,key){baseUrl=url;apiKey=key;},authorizedFetch,rpc,getToken,setToken,
     async mode(app){
@@ -43,7 +51,7 @@
       return data===true;
     },
     users:app=>rpc('business_login_users',{p_app_id:app}),
-    async login(workerId,pin,app){const data=await rpc('business_login',{p_worker_id:workerId,p_pin:pin,p_app_id:app});setToken(data.token);return rpc('business_session');},
+    async login(workerId,pin,app){const data=await rpc('business_login',{p_worker_id:workerId,p_pin:pin,p_app_id:app});setToken(data.token);return showMigrationReminder(await rpc('business_session'));},
     async exchangeLogin(accessToken,app){const data=await rpc('business_mfa_exchange',{p_app_id:app},accessToken);setToken(data.token);return rpc('business_session');},
     async sendEmailLoginCode(challenge,accessToken){
       const response=await authorizedFetch(baseUrl+'/functions/v1/business-email-mfa',{
@@ -68,7 +76,7 @@
       if(!response.ok || !data.ok)throw new Error(data.error||'認証設定を更新できませんでした。');
       return data;
     },
-    async session(){if(!getToken())return null;try{return await rpc('business_session');}catch(error){if(error.invalidSession)setToken('');return null;}},
+    async session(){if(!getToken())return null;try{return showMigrationReminder(await rpc('business_session'));}catch(error){if(error.invalidSession)setToken('');return null;}},
     async logout(){try{await rpc('business_logout');}finally{setToken('');}},
     allows(session,app,minimum='viewer'){const levels={admin:3,operator:2,viewer:1};return (levels[session?.permissions?.[app]]||0)>=(levels[minimum]||99);}
   };
