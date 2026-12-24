@@ -285,8 +285,25 @@ async function openStockDetail(number) {
   }
 }
 
-$('stock-detail').addEventListener('close', () => {
-  if (!$('stock-detail').open) stockDetailRequest?.abort();
+const stockDetailDialog = $('stock-detail');
+let stockDetailBackdropPress = false;
+function isStockDetailBackdrop(event) {
+  if (event.target !== stockDetailDialog) return false;
+  const bounds = stockDetailDialog.getBoundingClientRect();
+  return event.clientX < bounds.left || event.clientX > bounds.right
+    || event.clientY < bounds.top || event.clientY > bounds.bottom;
+}
+
+stockDetailDialog.addEventListener('pointerdown', event => {
+  stockDetailBackdropPress = event.button === 0 && isStockDetailBackdrop(event);
+});
+stockDetailDialog.addEventListener('click', event => {
+  if (stockDetailBackdropPress && isStockDetailBackdrop(event)) stockDetailDialog.close();
+  stockDetailBackdropPress = false;
+});
+stockDetailDialog.addEventListener('close', () => {
+  stockDetailBackdropPress = false;
+  if (!stockDetailDialog.open) stockDetailRequest?.abort();
 });
 
 function renderStockActions() {
