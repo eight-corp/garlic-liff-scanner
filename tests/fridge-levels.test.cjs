@@ -167,6 +167,17 @@ test('the migration preserves stock and supports levels four and five with the e
       { producer_no: '8278', standard: 'L', weight: '201.00', memo: '10' },
       { producer_no: '', standard: 'M', weight: '25.00', memo: 'スチール' }
     ]);
+    await db.exec(sql('register-pallet-auto-number.sql'));
+    const auto = async (actor, year, extra = {}) => (await as(actor, 'select public.register_pallet_auto_number($1) as result', [
+      JSON.stringify({workerId: actor, cropYear: year, details: [{standard: 'L', weight: 100}], ...extra})
+    ])).rows[0].result;
+    await assert.rejects(auto('unknown', '2026'), { code: '42501' });
+    await assert.rejects(auto('W002', '0000'), /年産/);
+    const allocated = await auto('W002', '2026', {palletNo: '2026-0100', serialNo: 100, status: '出庫済'});
+    assert.equal(allocated.palletNo, '2026-0101');
+    await as('W002', 'select public.delete_pallet_rpc($1,$2,$3)', ['W002', allocated.palletNo, '']);
+    assert.equal((await auto('W002', '2026')).palletNo, '2026-0102');
+    assert.equal((await auto('W002', '2027')).palletNo, '2027-0001');
   } finally {
     await db.close();
   }

@@ -1549,8 +1549,8 @@
           <label>年産
             <input id="regYear" inputmode="numeric" autocomplete="off">
           </label>
-          <label><span>パレット番号<span class="register-field-state">固定</span></span>
-            <input id="regPalletNo" placeholder="自動採番">
+          <label><span>パレット番号<span id="regPalletNoState" class="register-field-state">自動採番</span></span>
+            <input id="regPalletNo" placeholder="登録時に確定" disabled>
           </label>
           <label><span>状態<span class="register-field-state">固定</span></span>
             <select id="regStatus" disabled>
@@ -1690,6 +1690,15 @@
     <section id="qrPanel" class="panel hidden" data-panel="qr">
       <div class="panel-note muted">標準カメラ用QR / A4横 / 2列3行</div>
       <div class="qr-pick-grid">
+        <label style="grid-column: 1 / -1; max-width: 220px">候補の状態
+          <select id="qrStatusFilter">
+            <option value="">すべて</option>
+            <option>未配置</option>
+            <option>保管中</option>
+            <option>仮移動中</option>
+            <option>出庫済</option>
+          </select>
+        </label>
         <label class="pallet-pick-field">左列パレット番号
           <input id="qrLeftNo" autocomplete="off">
           <div class="pallet-suggestions hidden" data-pallet-suggestions></div>
@@ -2127,9 +2136,10 @@
         if (event.key === 'Escape' && !$('inventoryPalletModal').classList.contains('hidden')) closeInventoryPalletModal();
         if (event.key === 'Escape' && !$('inventory3dModal').classList.contains('hidden')) closeInventory3d();
       });
-      ['focus', 'click', 'pointerdown'].forEach(type => {
-        $('qrLeftNo').addEventListener(type, () => renderPalletSuggestions('qrLeftNo', 'left'));
-        $('qrRightNo').addEventListener(type, () => renderPalletSuggestions('qrRightNo', 'right'));
+      $('qrStatusFilter').addEventListener('change', () => closePalletSuggestions());
+      ['focus', 'click'].forEach(type => {
+        $('qrLeftNo').addEventListener(type, () => renderPalletSuggestions('qrLeftNo', 'left', true));
+        $('qrRightNo').addEventListener(type, () => renderPalletSuggestions('qrRightNo', 'right', true));
       });
       $('qrLeftNo').addEventListener('input', () => {
         state.qrPrint.left = $('qrLeftNo').value.trim();
@@ -3132,7 +3142,7 @@
       state.editPalletNo = '';
       $('registerTitle').textContent = 'パレット登録';
       $('savePalletBtn').textContent = '登録';
-      $('regPalletNo').disabled = false;
+      $('regPalletNoState').textContent = '自動採番';
       $('regPalletNo').value = '';
       $('regStatus').value = '未配置';
       $('regStatus').disabled = true;
@@ -3153,7 +3163,7 @@
       $('savePalletBtn').textContent = '変更保存';
       $('regYear').value = pallet.productionYear || String(new Date().getFullYear());
       $('regPalletNo').value = pallet.palletNo;
-      $('regPalletNo').disabled = true;
+      $('regPalletNoState').textContent = '固定';
       $('regStatus').value = pallet.status || '未配置';
       $('regStatus').disabled = false;
       $('regMemo').value = pallet.memo || '';
@@ -3171,13 +3181,10 @@
       try {
         updateRegisterWeight();
         const productionYear = cleanText($('regYear').value);
-        const palletNo = state.editPalletNo
-          ? state.editPalletNo
-          : (cleanText($('regPalletNo').value) || nextPalletNo(productionYear));
-        if (!state.editPalletNo && !cleanText($('regPalletNo').value)) $('regPalletNo').value = palletNo;
+        if (!/^[1-9][0-9]{3}$/.test(productionYear)) throw new Error('年産を4桁で入力してください。');
         const payload = {
           productionYear,
-          palletNo,
+          palletNo: state.editPalletNo,
           weight: $('regWeight').value,
           status: state.editPalletNo ? $('regStatus').value : '未配置',
           memo: $('regMemo').value,
@@ -3197,15 +3204,6 @@
       if (state.busy) return;
       $('palletConfirmModal').classList.add('hidden');
       clearRegisterForm();
-    }
-
-    function nextPalletNo(productionYear) {
-      const year = cleanText(productionYear);
-      if (!/^\d{4}$/.test(year)) throw new Error('年産を4桁で入力してください。');
-      const maxSerial = (state.data ? state.data.pallets : [])
-        .filter(p => String(p.productionYear) === year)
-        .reduce((max, p) => Math.max(max, Number(p.serialNo || palletSerialFromNo(p.palletNo) || 0)), 0);
-      return `${year}-${String(maxSerial + 1).padStart(4, '0')}`;
     }
 
     function collectDetails() {
@@ -3287,16 +3285,19 @@
       closePalletSuggestions();
     }
 
-    function renderPalletSuggestions(inputId, side) {
+    function renderPalletSuggestions(inputId, side, browse = false) {
       closePalletSuggestions(inputId);
       const input = $(inputId);
       const box = input.closest('.pallet-pick-field').querySelector('[data-pallet-suggestions]');
-      const query = cleanText(input.value).toLowerCase();
-      const pallets = sortedPallets()
+      const query = browse && findPallet(input.value) ? '' : cleanText(input.value).toLowerCase();
+      const status = $('qrStatusFilter').value;
+      const pallets = registeredPalletsNewestFirst()
         .filter(p => {
+          if (status && p.status !== status) return false;
           if (!query) return true;
-          return `${p.palletNo} ${p.status} ${p.currentLocationName || ''}`.toLowerCase().includes(query);
+          return `${p.palletNo} ${p.status} ${currentStorageLabel(p)}`.toLowerCase().includes(query);
         })
+        .sort((a, b) => (Date.parse(b.registeredAtRaw) || 0) - (Date.parse(a.registeredAtRaw) || 0))
         .slice(0, 80);
       if (!pallets.length) {
         box.innerHTML = '<div class="producer-no-match">該当なし</div>';
@@ -3304,16 +3305,12 @@
         box.innerHTML = pallets.map(p => `
           <button type="button" class="pallet-option" data-pallet-pick="${esc(p.palletNo)}">
             <span class="pallet-option-main">${esc(p.palletNo)}</span>
-            <span class="pallet-option-sub">${esc(p.status)} / ${num(p.weight)}kg${p.currentLocationName ? ` / ${esc(p.currentLocationName)}` : ''}</span>
+            <span class="pallet-option-sub">${esc(p.status)} / ${num(p.weight)}kg${p.status === '保管中' ? ` / ${esc(currentStorageLabel(p))}` : ''}</span>
           </button>
         `).join('');
       }
       box.classList.remove('hidden');
       box.querySelectorAll('[data-pallet-pick]').forEach(btn => {
-        btn.addEventListener('pointerdown', event => {
-          event.preventDefault();
-          selectQrPallet(inputId, side, btn.dataset.palletPick);
-        });
         btn.addEventListener('click', event => {
           event.preventDefault();
           selectQrPallet(inputId, side, btn.dataset.palletPick);
@@ -4532,7 +4529,21 @@
           return getSupabaseWorkersData();
         case 'getAppData':
           return getSupabaseAppData();
-        case 'registerPallet':
+        case 'registerPallet': {
+          const saved = await supabaseRpc('register_pallet_auto_number', {
+            p_payload: {
+              workerId: state.workerId, cropYear: payload.productionYear,
+              memo: payload.memo, details: payload.details || []
+            }
+          });
+          const message = `${saved.palletNo} を登録しました。`;
+          try {
+            return { ...(await getSupabaseAppData()), ...saved, message };
+          } catch (error) {
+            console.warn(error);
+            return { ...saved, message: message + ' 一覧を更新してください。' };
+          }
+        }
         case 'updatePallet':
           return writeAndRefresh('upsert_pallet', {
             p_payload: {
