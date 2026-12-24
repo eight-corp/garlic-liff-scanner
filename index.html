@@ -7,8 +7,8 @@
   <title>にんにく冷蔵庫管理(旧)</title>
   <link rel="stylesheet" href="./shared/pallet-register-filters.css?v=1">
   <script src="./shared/pallet-register-filters.js?v=1"></script>
-  <link rel="stylesheet" href="./shared/fridge-pallet-workspace.css?v=fit-screen">
-  <script src="./shared/fridge-pallet-workspace.js?v=fit-screen"></script>
+  <link rel="stylesheet" href="./shared/fridge-pallet-workspace.css?v=drag-only">
+  <script src="./shared/fridge-pallet-workspace.js?v=drag-only"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
@@ -2021,6 +2021,7 @@
     function applyCommonRole() {
       if (!commonMode || !commonSession) return;
       const canWrite = commonAllows('operator'), canAdmin = commonAllows('admin');
+      document.body.classList.toggle('batch-print-viewer', batchTab === 'register-print' && !canWrite);
       document.querySelectorAll('[data-tab]').forEach(button => {
         const tab = button.dataset.tab;
         button.hidden = ['inbound','outbound','move','register'].includes(tab) && !canWrite;
@@ -2086,6 +2087,7 @@
         document.body.classList.add('batch-embedded');
         if (batchTab === 'register-print') {
           document.body.classList.add('batch-combined');
+          $('clearQrBtn').textContent = '印刷枠をクリア';
           bindFridgePalletWorkspace((side, number) => {
             if (findPallet(number)) selectQrPallet(side === 'left' ? 'qrLeftNo' : 'qrRightNo', side, number);
           });
@@ -2558,7 +2560,7 @@
       document.querySelectorAll('[data-panel]').forEach(panel => {
         const key = panel.dataset.panel;
         const visible = tab === 'register-print'
-          ? key === 'qr' || (key === 'register' && (!commonMode || commonAllows('operator')))
+          ? key === 'qr' || key === 'register'
           : key === tab;
         panel.classList.toggle('hidden', !visible);
       });
@@ -3130,7 +3132,7 @@
       }));
       $('registeredPalletRows').innerHTML = registrationFilters.rows(entries).map(({ pallet: p, standard, containers, location }) => `
         <tr class="selectable-row ${p.palletNo === state.editPalletNo ? 'selected' : ''}" data-edit-pallet="${esc(p.palletNo)}"${batchTab === 'register-print' ? ' draggable="true"' : ''}>
-          <td>${esc(p.palletNo)}</td>
+          <td>${batchTab === 'register-print' ? '<span class="pallet-drag-grip" aria-hidden="true">⠿</span>' : ''}${esc(p.palletNo)}</td>
           <td>${esc(p.status)}</td>
           <td class="register-standard-cell">${esc(standard)}</td>
           <td>${num(p.weight)}</td>
@@ -3142,7 +3144,8 @@
         </tr>
       `).join('') || '<tr><td colspan="7">該当するパレットはありません。</td></tr>';
       document.querySelectorAll('#registeredPalletRows [data-edit-pallet]').forEach(row => row.addEventListener('click', event => {
-        if (event.target.closest('[data-delete-pallet]')) return;
+        if (event.target.closest('[data-delete-pallet], .pallet-drag-grip') ||
+            (batchTab === 'register-print' && commonMode && !commonAllows('operator'))) return;
         editPallet(row.dataset.editPallet);
       }));
       document.querySelectorAll('#registeredPalletRows [data-delete-pallet]').forEach(btn => btn.addEventListener('click', event => {
@@ -3395,7 +3398,7 @@
     }
 
     function qrLabelHtml(pallet, side) {
-      if (!pallet) return `<div class="qr-label blank" data-pallet-drop="${side}"></div>`;
+      if (!pallet) return `<div class="qr-label blank" data-pallet-drop="${side}" data-drop-label="${side === 'left' ? '左列' : '右列'}"></div>`;
       const details = detailsFor(pallet.palletNo);
       return `
         <div class="qr-label" data-pallet-drop="${side}">

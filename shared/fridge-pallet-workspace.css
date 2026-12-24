@@ -1,8 +1,13 @@
 #batch-pallet-divider { display: none; }
 
 @media screen {
-  body.batch-combined #registerPanel { height: min(46dvh, 390px); }
+  body.batch-embedded.batch-combined #registerPanel:not(.hidden) { height: min(40dvh, 320px); }
   body.batch-combined #qrPanel { min-width: 0; }
+  body.batch-combined #qrPanel .qr-pick-grid,
+  body.batch-print-viewer #openRegisterModalBtn,
+  body.batch-print-viewer #registerPanel [data-delete-pallet],
+  body.batch-print-viewer #registerPanel .register-list-table th:last-child,
+  body.batch-print-viewer #registerPanel .register-list-table tr[data-edit-pallet] td:last-child { display: none; }
   body.batch-combined #batch-print-preview {
     display: grid;
     place-items: center;
@@ -22,6 +27,30 @@
     outline-offset: -1px;
   }
   body.batch-combined [draggable="true"] { cursor: grab; }
+  body.batch-combined .pallet-drag-grip {
+    display: inline-grid;
+    place-items: center;
+    width: 28px;
+    min-height: 34px;
+    margin-right: 3px;
+    color: #176750;
+    font-size: 20px;
+    touch-action: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    vertical-align: middle;
+  }
+  body.batch-combined .qr-label.blank { position: relative; }
+  body.batch-combined .qr-label.blank::after {
+    content: attr(data-drop-label);
+    position: absolute;
+    inset: 8px;
+    display: grid;
+    place-items: center;
+    color: #52675d;
+    border: 1px dashed #9dafaa;
+    pointer-events: none;
+  }
 }
 
 @media screen and (min-width: 960px) {
@@ -34,7 +63,7 @@
   body.batch-combined:not(.login-locked):has(#registerPanel:not(.hidden)) main {
     grid-template-columns: minmax(0, var(--batch-list-width, 42%)) 14px minmax(0, 1fr);
   }
-  body.batch-combined #registerPanel:not(.hidden), body.batch-combined #qrPanel {
+  body.batch-embedded.batch-combined #registerPanel:not(.hidden), body.batch-combined #qrPanel {
     height: 100%;
     margin: 0;
   }
