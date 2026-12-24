@@ -316,7 +316,7 @@ function renderStockActions() {
 
 function render() {
   for (const button of document.querySelectorAll('[data-mode]')) {
-    button.hidden = !canWrite && !['inventory', 'qr'].includes(button.dataset.mode);
+    button.hidden = !canWrite && !['inventory', 'register-print'].includes(button.dataset.mode);
     button.disabled = busy;
     button.setAttribute('aria-pressed', button.dataset.mode === mode);
   }
@@ -324,7 +324,7 @@ function render() {
   $('inventory').hidden = mode !== 'inventory';
   $('pallet-tools').hidden = !isPalletTool(mode);
   document.body.classList.toggle('pallet-tools-open', isPalletTool(mode));
-  $('workspace').closest('main').classList.toggle('wide-print', mode === 'qr');
+  $('workspace').closest('main').classList.toggle('wide-print', isPalletTool(mode));
   $('destination').hidden = mode !== 'inbound';
   for (const id of ['camera', 'number', 'cooler', 'reload']) $(id).disabled = busy;
   $('known-pallets').replaceChildren(...[...pallets.values()].filter(p => queues[mode] && !eligibility(p)).map(p => new Option(p.number)));
@@ -332,13 +332,13 @@ function render() {
   else renderQueue();
 }
 
-function isPalletTool(tab) { return tab === 'register' || tab === 'qr'; }
+function isPalletTool(tab) { return tab === 'register-print'; }
 
 function showPalletTool(refresh) {
   if (!isPalletTool(mode)) return;
   const frame = $('pallet-tools');
   if (!frame.hasAttribute('src')) {
-    frame.src = '../?batchTab=' + mode + '&v=batch-pallet-auto-number';
+    frame.src = '../?batchTab=' + mode + '&v=batch-pallet-workspace';
     return;
   }
   frame.contentWindow.postMessage({ type: 'garlic-batch-tab', tab: mode, refresh }, location.origin);

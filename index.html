@@ -7,6 +7,8 @@
   <title>にんにく冷蔵庫管理(旧)</title>
   <link rel="stylesheet" href="./shared/pallet-register-filters.css?v=1">
   <script src="./shared/pallet-register-filters.js?v=1"></script>
+  <link rel="stylesheet" href="./shared/fridge-pallet-workspace.css?v=1">
+  <script src="./shared/fridge-pallet-workspace.js?v=1"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
@@ -1708,6 +1710,8 @@
       </div>
     </section>
 
+    <div id="batch-pallet-divider" role="separator" aria-label="登録一覧と印刷の境界"
+      aria-controls="registerPanel qrPanel" aria-orientation="vertical" aria-valuemin="28" aria-valuemax="65" aria-valuenow="42" tabindex="0"></div>
     <section id="qrPanel" class="panel hidden" data-panel="qr">
       <div class="panel-note muted">標準カメラ用QR / A4横 / 2列3行</div>
       <div class="qr-pick-grid">
@@ -1720,11 +1724,11 @@
             <option>出庫済</option>
           </select>
         </label>
-        <label class="pallet-pick-field">左列パレット番号
+        <label class="pallet-pick-field" data-pallet-drop="left">左列パレット番号
           <input id="qrLeftNo" autocomplete="off">
           <div class="pallet-suggestions hidden" data-pallet-suggestions></div>
         </label>
-        <label class="pallet-pick-field">右列パレット番号
+        <label class="pallet-pick-field" data-pallet-drop="right">右列パレット番号
           <input id="qrRightNo" autocomplete="off">
           <div class="pallet-suggestions hidden" data-pallet-suggestions></div>
         </label>
@@ -1733,7 +1737,7 @@
         <button type="button" id="clearQrBtn" class="secondary">入力クリア</button>
         <button type="button" id="printBtn">印刷</button>
       </div>
-      <div id="printArea" class="label-sheet"></div>
+      <div id="batch-print-preview"><div id="printArea" class="label-sheet"></div></div>
     </section>
 
     <section id="inboundPanel" class="panel" data-panel="inbound">
@@ -2031,10 +2035,11 @@
         setLaunchActionPending(false);
         if (['inbound','outbound','move','register'].includes(state.tab)) setTab(batchEmbedded ? 'qr' : 'search');
       }
+      if (state.tab === 'register-print') setTab(state.tab);
     }
     const APP_HOME_URL = location.origin + location.pathname;
     const batchTab = window.parent !== window ? new URLSearchParams(location.search).get('batchTab') : null;
-    const batchEmbedded = ['register', 'qr'].includes(batchTab);
+    const batchEmbedded = ['register', 'qr', 'register-print'].includes(batchTab);
     const state = {
       data: null,
       workers: [],
@@ -2079,10 +2084,17 @@
       setDefaultYear();
       if (batchEmbedded) {
         document.body.classList.add('batch-embedded');
+        if (batchTab === 'register-print') {
+          document.body.classList.add('batch-combined');
+          bindFridgePalletWorkspace((side, number) => {
+            if (findPallet(number)) selectQrPallet(side === 'left' ? 'qrLeftNo' : 'qrRightNo', side, number);
+          });
+        }
         setTab(batchTab);
         window.addEventListener('message', event => {
           if (event.origin !== location.origin || event.source !== window.parent ||
-              event.data?.type !== 'garlic-batch-tab' || !['register', 'qr'].includes(event.data.tab)) return;
+              event.data?.type !== 'garlic-batch-tab' || !['register', 'qr', 'register-print'].includes(event.data.tab)) return;
+          if ((batchTab === 'register-print') !== (event.data.tab === 'register-print')) return;
           setTab(event.data.tab);
           if (event.data.refresh && state.loggedIn && state.data && !state.busy) refreshAll();
         });
@@ -2543,7 +2555,13 @@
         refreshProducerMaster().catch(error => showToast(error.message, true));
       }
       document.querySelectorAll('[data-tab]').forEach(btn => btn.classList.toggle('active', btn.dataset.tab === tab));
-      document.querySelectorAll('[data-panel]').forEach(panel => panel.classList.toggle('hidden', panel.dataset.panel !== tab));
+      document.querySelectorAll('[data-panel]').forEach(panel => {
+        const key = panel.dataset.panel;
+        const visible = tab === 'register-print'
+          ? key === 'qr' || (key === 'register' && (!commonMode || commonAllows('operator')))
+          : key === tab;
+        panel.classList.toggle('hidden', !visible);
+      });
     }
 
     function renderIcons() {
@@ -3111,7 +3129,7 @@
         location: currentStorageLabel(p)
       }));
       $('registeredPalletRows').innerHTML = registrationFilters.rows(entries).map(({ pallet: p, standard, containers, location }) => `
-        <tr class="selectable-row ${p.palletNo === state.editPalletNo ? 'selected' : ''}" data-edit-pallet="${esc(p.palletNo)}">
+        <tr class="selectable-row ${p.palletNo === state.editPalletNo ? 'selected' : ''}" data-edit-pallet="${esc(p.palletNo)}"${batchTab === 'register-print' ? ' draggable="true"' : ''}>
           <td>${esc(p.palletNo)}</td>
           <td>${esc(p.status)}</td>
           <td class="register-standard-cell">${esc(standard)}</td>
@@ -3370,16 +3388,17 @@
       const right = findPallet(state.qrPrint.right || $('qrRightNo').value);
       const labels = [];
       for (let row = 0; row < 3; row++) {
-        labels.push(left ? qrLabelHtml(left) : '<div class="qr-label blank"></div>');
-        labels.push(right ? qrLabelHtml(right) : '<div class="qr-label blank"></div>');
+        labels.push(qrLabelHtml(left, 'left'));
+        labels.push(qrLabelHtml(right, 'right'));
       }
       $('printArea').innerHTML = labels.join('');
     }
 
-    function qrLabelHtml(pallet) {
+    function qrLabelHtml(pallet, side) {
+      if (!pallet) return `<div class="qr-label blank" data-pallet-drop="${side}"></div>`;
       const details = detailsFor(pallet.palletNo);
       return `
-        <div class="qr-label">
+        <div class="qr-label" data-pallet-drop="${side}">
           <div class="qr-code">${qrSvg(qrLaunchUrl(pallet.palletNo))}</div>
           <div class="qr-meta">
             <div class="qr-date">${esc(formatReiwaDate(pallet.registeredAtRaw || pallet.registeredAt))}</div>

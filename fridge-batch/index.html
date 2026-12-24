@@ -9,7 +9,7 @@
   <script src="../shared/business-auth.js?v=migration-reminder" data-migration-reminder defer></script>
   <script src="../shared/business-config.js" defer></script>
   <script src="./stock-print.js?v=1" defer></script>
-  <script src="./app.js?v=pallet-auto-number" defer></script>
+  <script src="./app.js?v=pallet-workspace" defer></script>
   <link rel="stylesheet" href="../shared/business-tabs.css?v=1">
   <link rel="stylesheet" href="../shared/business-header.css?v=1">
   <script src="../shared/business-header.js?v=1" defer></script>
@@ -29,8 +29,7 @@
         <button type="button" data-mode="inbound"><svg aria-hidden="true"><use href="../orders/icons.svg#plus"></use></svg><span>入庫</span></button>
         <button type="button" data-mode="outbound"><svg aria-hidden="true"><use href="../orders/icons.svg#send"></use></svg><span>出庫</span></button>
         <button type="button" data-mode="inventory"><svg aria-hidden="true"><use href="../orders/icons.svg#package"></use></svg><span>在庫</span></button>
-        <button type="button" data-mode="register"><svg aria-hidden="true"><use href="../orders/icons.svg#edit"></use></svg><span>登録</span></button>
-        <button type="button" data-mode="qr"><svg aria-hidden="true"><use href="../orders/icons.svg?v=business-tabs#print"></use></svg><span>印刷</span></button>
+        <button type="button" data-mode="register-print"><svg aria-hidden="true"><use href="../orders/icons.svg?v=business-tabs#print"></use></svg><span>登録・印刷</span></button>
       </nav>
       <section id="operations" aria-label="一括入出庫">
         <label id="destination">入庫先<select id="cooler"></select></label>
