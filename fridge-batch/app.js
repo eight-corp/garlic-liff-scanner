@@ -321,7 +321,7 @@ function showPalletTool(refresh) {
   if (!isPalletTool(mode)) return;
   const frame = $('pallet-tools');
   if (!frame.hasAttribute('src')) {
-    frame.src = '../?batchTab=' + mode + '&v=batch-register-common-session';
+    frame.src = '../?batchTab=' + mode + '&v=batch-register-filters';
     return;
   }
   frame.contentWindow.postMessage({ type: 'garlic-batch-tab', tab: mode, refresh }, location.origin);

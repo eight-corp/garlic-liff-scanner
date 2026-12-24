@@ -5,6 +5,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>にんにく冷蔵庫管理(旧)</title>
+  <link rel="stylesheet" href="./shared/pallet-register-filters.css?v=1">
+  <script src="./shared/pallet-register-filters.js?v=1"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
@@ -1675,13 +1677,19 @@
     <section id="registerPanel" class="panel hidden" data-panel="register">
       <div class="action-row">
         <button type="button" id="openRegisterModalBtn">登録</button>
+        <button type="button" class="secondary" data-register-clear hidden>絞り込み解除</button>
       </div>
       <h3>登録済みパレット</h3>
       <div class="table-wrap">
         <table class="register-list-table">
-          <thead><tr><th>パレット</th><th>状態</th><th>規格</th><th>重量</th><th>コンテナ数</th><th>場所</th><th>操作</th></tr></thead>
+          <thead><tr><th data-register-column="number">パレット</th><th data-register-column="status">状態</th><th data-register-column="standard">規格</th><th data-register-column="weight">重量</th><th data-register-column="containers">コンテナ数</th><th data-register-column="location">場所</th><th>操作</th></tr></thead>
           <tbody id="registeredPalletRows"></tbody>
         </table>
+      </div>
+      <div id="register-column-filters" class="register-filter-popover" data-register-popover popover role="group" aria-labelledby="register-filter-title">
+        <strong id="register-filter-title"></strong>
+        <div data-filter-fields></div>
+        <button type="button" class="secondary" data-filter-clear>この列の絞り込みを解除</button>
       </div>
     </section>
 
@@ -2041,6 +2049,7 @@
     document.addEventListener('DOMContentLoaded', init);
 
     async function init() {
+      registrationFilters = bindPalletRegisterFilters($('registerPanel'), renderRegisterTable);
       bindEvents();
       renderIcons();
       setDefaultYear();
@@ -2501,6 +2510,7 @@
     }
 
     function setTab(tab) {
+      if (tab !== 'register') registrationFilters?.close();
       if (commonMode && commonSession && ['inbound','outbound','move','register'].includes(tab) &&
           !commonAllows('operator')) tab = batchEmbedded ? 'qr' : 'search';
       state.tab = tab;
@@ -3067,20 +3077,27 @@
       select.value = Number(previous) <= max ? previous : '1';
     }
 
+    let registrationFilters;
+
     function renderRegisterTable() {
-      $('registeredPalletRows').innerHTML = registeredPalletsNewestFirst().map(p => `
+      const entries = registeredPalletsNewestFirst().map(p => ({
+        pallet: p, number: p.palletNo, status: p.status, weight: p.weight,
+        standard: standardIdsForPallet(p.palletNo), containers: palletContainerCountText(p.palletNo),
+        location: currentStorageLabel(p)
+      }));
+      $('registeredPalletRows').innerHTML = registrationFilters.rows(entries).map(({ pallet: p, standard, containers, location }) => `
         <tr class="selectable-row ${p.palletNo === state.editPalletNo ? 'selected' : ''}" data-edit-pallet="${esc(p.palletNo)}">
           <td>${esc(p.palletNo)}</td>
           <td>${esc(p.status)}</td>
-          <td class="register-standard-cell">${esc(standardIdsForPallet(p.palletNo))}</td>
+          <td class="register-standard-cell">${esc(standard)}</td>
           <td>${num(p.weight)}</td>
-          <td>${esc(palletContainerCountText(p.palletNo))}</td>
-          <td class="register-location-cell">${esc(currentStorageLabel(p))}</td>
+          <td>${esc(containers)}</td>
+          <td class="register-location-cell">${esc(location)}</td>
           <td>
             <button type="button" class="danger small" data-delete-pallet="${esc(p.palletNo)}">削除</button>
           </td>
         </tr>
-      `).join('');
+      `).join('') || '<tr><td colspan="7">該当するパレットはありません。</td></tr>';
       document.querySelectorAll('#registeredPalletRows [data-edit-pallet]').forEach(row => row.addEventListener('click', event => {
         if (event.target.closest('[data-delete-pallet]')) return;
         editPallet(row.dataset.editPallet);
@@ -4762,6 +4779,7 @@
       const locationId = row.current_location_id || '';
       return {
         palletNo: row.pallet_no,
+        currentCoolerId: row.current_cooler_id || '',
         productionYear: String(row.crop_year || ''),
         serialNo: toNumber(row.serial_no),
         weight: toNumber(row.weight),
@@ -5057,6 +5075,9 @@
     function cleanText(value) { return String(value || '').trim(); }
     function selectedCooler(selectId) { const id = $(selectId).value; return activeCoolers().find(c => c.coolerId === id) || activeCoolers()[0] || null; }
     function currentStorageLabel(pallet) {
+      if (pallet?.status === '保管中' && pallet.currentCoolerId) {
+        return state.data.master.coolers.find(c => c.coolerId === pallet.currentCoolerId)?.coolerName || pallet.currentCoolerId;
+      }
       if (!pallet || !pallet.currentLocationId) return '未配置';
       const location = findLocation(pallet.currentLocationId) || parseLocationId(pallet.currentLocationId);
       if (!location) return pallet.currentLocationId;

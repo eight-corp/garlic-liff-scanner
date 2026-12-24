@@ -1,0 +1,30 @@
+.register-column-filter {
+  display: inline-grid;
+  place-items: center;
+  min-width: 30px;
+  min-height: 34px;
+  margin-left: 3px;
+  padding: 3px;
+  border: 0;
+  background: transparent;
+  color: #41534b;
+  vertical-align: middle;
+}
+.register-column-filter svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; }
+.register-column-filter.is-filtered, .register-column-filter[aria-expanded="true"] { background: #d8ede1; color: #14634d; }
+.register-filter-popover {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(270px, calc(100% - 16px));
+  max-height: min(320px, 80dvh);
+  overflow: auto;
+  border: 1px solid #bac8bf;
+  border-radius: 8px;
+  padding: 12px;
+  background: #fff;
+  box-shadow: 0 6px 20px #17271d26;
+}
+.register-filter-popover label { display: grid; gap: 4px; margin: 8px 0; }
+.register-filter-popover input, .register-filter-popover select { width: 100%; }
+.register-filter-popover button { width: 100%; }
