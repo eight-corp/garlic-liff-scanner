@@ -799,6 +799,7 @@ const cardPosition = index => 'left:' + cardColumns[index % cardColumns.length] 
 const cardBodyBottom = 158.06;
 const cardWidth = 180.74;
 const cardHeadingWidth = 56.46;
+const cardPriceMarkRight = cardWidth - 1.44;
 const cardSupplierRow = 1;
 const cardQrColumnLeft = 136;
 const cardFooterBaseline = 168.38;
@@ -888,6 +889,7 @@ function labelCard(r, index, priceReceipt = r) {
   const besideQrWidth = cardQrColumnLeft - cardHeadingWidth - 8;
   const selected = receiptMarks(r);
   const priceMarks = matchingPriceMarks(r);
+  const priceMarkBottom = (rowTop(3) - .6).toFixed(2);
   const markFontSize = (8.64 * rowScale).toFixed(2);
   const centers = [129.74, 148.87, 169.16];
   const radii = [8.5, 10.43, 9.85];
@@ -904,9 +906,10 @@ function labelCard(r, index, priceReceipt = r) {
     rowText(0, r.receipt_date ? dateLabel(r.receipt_date) : '', 118.86, 18.06, 15.48, {width: 120}) +
     cardText(managementNo(r), besideQrCenter, supplierCenterY, 20.64 * rowScale,
       {width: besideQrWidth, bold: true, centered: true}) +
-    rowText(2, r.grade, 119.04, priceMarks ? 13.6 : 19.64, priceMarks ? 15.48 : 20.64, {width: 118.08}) +
-    (priceMarks ? '<text class="card-price-mark card-mark-text" data-fit-width="118.08" text-anchor="end" x="176.8" y="' +
-      rowY(2, 24.5) + '" font-size="' + markFontSize + '">' + escapeHtml(priceMarks) + '</text>' : '') +
+    rowText(2, r.grade, 119.04, 19.64, 20.64, {width: 118.08}) +
+    (priceMarks ? '<text class="card-price-mark card-mark-text" data-fit-width="118.08" text-anchor="end" x="' +
+      cardPriceMarkRight + '" y="' + priceMarkBottom + '" data-bottom-y="' + priceMarkBottom + '" font-size="' +
+      markFontSize + '">' + escapeHtml(priceMarks) + '</text>' : '') +
     rowText(3, r.brix == null ? '' : number(r.brix), 89.52, 19.98, 20.64, {width: 61}) +
     '<text class="card-mark-text" x="125.42" y="' + rowY(3, 16.14) + '" font-size="' +
     markFontSize + '" letter-spacing=".12">白・黒・むき</text>' + circles +
@@ -920,15 +923,23 @@ const cardTextMetrics = document.createElement('canvas').getContext('2d');
 
 function fitCardText(container) {
   const oversized = [];
+  const priceMarks = [];
   for (const field of container.querySelectorAll('[data-fit-width]')) {
     const width = Number(field.dataset.fitWidth);
-    const measured = field.getComputedTextLength();
-    if (measured <= width) continue;
-    if (field.classList.contains('card-price-mark')) {
-      field.setAttribute('textLength', String(width));
-      field.setAttribute('lengthAdjust', 'spacingAndGlyphs');
+    if (field.hasAttribute('data-bottom-y')) {
+      const {fontSize, fontFamily} = getComputedStyle(field);
+      cardTextMetrics.font = fontSize + ' ' + fontFamily;
+      cardTextMetrics.textAlign = 'right';
+      const metrics = cardTextMetrics.measureText(field.textContent);
+      cardTextMetrics.textAlign = 'start';
+      const scale = Math.min(1, width / metrics.width);
+      const y = Number(field.dataset.bottomY) - (Number.isFinite(metrics.actualBoundingBoxDescent) ? metrics.actualBoundingBoxDescent : 0);
+      const x = cardPriceMarkRight - (Number.isFinite(metrics.actualBoundingBoxRight) ? metrics.actualBoundingBoxRight * scale : 0);
+      priceMarks.push({field, x, y, width, scale});
       continue;
     }
+    const measured = field.getComputedTextLength();
+    if (measured <= width) continue;
     const baseSize = Number(field.getAttribute('font-size'));
     const fitted = Math.floor(baseSize * width / measured * 100) / 100;
     const y = Number(field.getAttribute('y')) - (baseSize - fitted) * .24;
@@ -942,6 +953,14 @@ function fitCardText(container) {
   for (const {field, width} of stillWide) {
     field.setAttribute('textLength', String(width));
     field.setAttribute('lengthAdjust', 'spacingAndGlyphs');
+  }
+  for (const {field, x, y, width, scale} of priceMarks) {
+    field.setAttribute('x', x.toFixed(2));
+    field.setAttribute('y', y.toFixed(2));
+    if (scale < 1) {
+      field.setAttribute('textLength', String(width));
+      field.setAttribute('lengthAdjust', 'spacingAndGlyphs');
+    }
   }
   const centered = [...container.querySelectorAll('[data-center-y]')].map(field => {
     const {fontSize, fontFamily} = getComputedStyle(field);
