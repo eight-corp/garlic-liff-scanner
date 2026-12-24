@@ -890,6 +890,7 @@ function labelCard(r, index, priceReceipt = r) {
   const selected = receiptMarks(r);
   const priceMarks = matchingPriceMarks(r);
   const priceMarkBottom = (rowTop(3) - .6).toFixed(2);
+  const priceMarkFontSize = (9.2 * rowScale).toFixed(2);
   const markFontSize = (8.64 * rowScale).toFixed(2);
   const centers = [129.74, 148.87, 169.16];
   const radii = [8.5, 10.43, 9.85];
@@ -909,7 +910,7 @@ function labelCard(r, index, priceReceipt = r) {
     rowText(2, r.grade, 119.04, 19.64, 20.64, {width: 118.08}) +
     (priceMarks ? '<text class="card-price-mark card-mark-text" data-fit-width="118.08" text-anchor="end" x="' +
       cardPriceMarkRight + '" y="' + priceMarkBottom + '" data-bottom-y="' + priceMarkBottom + '" font-size="' +
-      markFontSize + '">' + escapeHtml(priceMarks) + '</text>' : '') +
+      priceMarkFontSize + '">' + escapeHtml(priceMarks) + '</text>' : '') +
     rowText(3, r.brix == null ? '' : number(r.brix), 89.52, 19.98, 20.64, {width: 61}) +
     '<text class="card-mark-text" x="125.42" y="' + rowY(3, 16.14) + '" font-size="' +
     markFontSize + '" letter-spacing=".12">白・黒・むき</text>' + circles +
