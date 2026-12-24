@@ -55,8 +55,16 @@ video { width: 100%; aspect-ratio: 4 / 3; margin-top: 8px; background: #202824; 
 .stock-list tbody tr.selected { background: #d9ede2; }
 .stock-list th { white-space: nowrap; }
 .stock-list th, .stock-list td { padding-inline: 6px; }
+.stock-list tbody { user-select: none; -webkit-touch-callout: none; }
 .stock-details span { display: inline-block; margin-right: 8px; white-space: nowrap; }
 .stock-number { white-space: nowrap; font-weight: 700; }
+.stock-detail-button { border: 0; padding: 0; background: transparent; color: inherit; font-weight: 700; }
+#stock-detail .section-row { justify-content: space-between; }
+#stock-detail-status:empty { display: none; }
+#stock-detail-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; }
+#stock-detail-fields dt { font-weight: 700; }
+#stock-detail-fields dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+#stock-detail th:not(:first-child), #stock-detail td:not(:first-child) { text-align: right; }
 .stock-selectable { cursor: pointer; }
 .stock-selectable td:first-child, #stock-pick-column { width: 44px; padding-inline: 5px; text-align: center; }
 .stock-selectable input { width: 20px; height: 20px; min-height: 0; margin: 0; vertical-align: middle; accent-color: #176750; cursor: pointer; }

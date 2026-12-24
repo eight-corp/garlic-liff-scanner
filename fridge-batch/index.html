@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex,nofollow">
   <title>にんにく冷蔵庫管理</title>
-  <link rel="stylesheet" href="./style.css?v=stock-transfer">
+  <link rel="stylesheet" href="./style.css?v=stock-detail">
   <script src="../shared/business-auth.js?v=migration-reminder" data-migration-reminder defer></script>
   <script src="../shared/business-config.js" defer></script>
   <script src="./stock-print.js?v=1" defer></script>
-  <script src="./app.js?v=stock-transfer" defer></script>
+  <script src="./app.js?v=stock-detail" defer></script>
   <link rel="stylesheet" href="../shared/business-tabs.css?v=1">
   <link rel="stylesheet" href="../shared/business-header.css?v=1">
   <script src="../shared/business-header.js?v=1" defer></script>
@@ -76,6 +76,20 @@
           <button id="stock-outbound" type="button" class="primary" disabled>出庫へ</button>
           <button id="stock-transfer" type="button" disabled>移動</button>
         </div>
+        <dialog id="stock-detail" aria-labelledby="stock-detail-title">
+          <div class="section-row">
+            <h2 id="stock-detail-title"></h2>
+            <form method="dialog"><button>閉じる</button></form>
+          </div>
+          <p id="stock-detail-status" role="status"></p>
+          <div id="stock-detail-content" hidden>
+            <dl id="stock-detail-fields"></dl>
+            <div class="scroll"><table aria-label="パレット明細">
+              <thead><tr><th scope="col">規格</th><th scope="col">重量（kg）</th><th scope="col">コンテナ数</th></tr></thead>
+              <tbody id="stock-detail-rows"></tbody>
+            </table></div>
+          </div>
+        </dialog>
         <dialog id="transfer-dialog" aria-labelledby="transfer-title">
           <h2 id="transfer-title">冷蔵庫間の移動</h2>
           <p id="transfer-summary"></p>

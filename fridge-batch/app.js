@@ -18,6 +18,7 @@ let pallets = new Map();
 let coolers = new Map();
 let scanRun = null;
 let decoder;
+let stockDetailRequest;
 
 function palletNumber(value) {
   const text = String(value || '').trim();
@@ -141,6 +142,19 @@ function renderStock() {
   $('stock').replaceChildren(...rows.map(p => {
     const row = tableRow([p.number, coolerName(p.cooler), '明細なし', `${kg.format(weight(p))} kg`]);
     row.cells[0].classList.add('stock-number');
+    const detailButton = document.createElement('button');
+    detailButton.type = 'button';
+    detailButton.className = 'stock-detail-button';
+    detailButton.textContent = p.number;
+    detailButton.setAttribute('aria-label', `${p.number} の詳細`);
+    detailButton.setAttribute('aria-haspopup', 'dialog');
+    detailButton.onclick = event => {
+      if (canWrite && event.detail !== 0) return;
+      event.stopPropagation();
+      openStockDetail(p.number);
+    };
+    bindStockDetailGesture(row, p.number);
+    row.cells[0].replaceChildren(detailButton);
     if (p.details.length) {
       const details = row.cells[2];
       details.classList.add('stock-details');
@@ -155,7 +169,7 @@ function renderStock() {
       checkbox.type = 'checkbox';
       checkbox.checked = stockSelection.has(p.number);
       checkbox.disabled = busy || !ready;
-      checkbox.setAttribute('aria-label', `${p.number} を出庫対象に選択`);
+      checkbox.setAttribute('aria-label', `${p.number} を出庫・移動対象に選択`);
       row.classList.add('stock-selectable');
       row.classList.toggle('selected', checkbox.checked);
       row.insertCell(0).append(checkbox);
@@ -165,7 +179,9 @@ function renderStock() {
         row.classList.toggle('selected', checkbox.checked);
         renderStockActions();
       };
-      row.onclick = event => { if (event.target !== checkbox && !checkbox.disabled) checkbox.click(); };
+      row.onclick = event => {
+        if (event.target !== checkbox && !checkbox.disabled) checkbox.click();
+      };
     }
     return row;
   }));
@@ -176,6 +192,102 @@ function renderStock() {
   }
   renderStockActions();
 }
+
+function bindStockDetailGesture(row, number) {
+  let timeout;
+  let start;
+  let longPress = false;
+  const cancel = () => {
+    clearTimeout(timeout);
+    start = null;
+  };
+  row.addEventListener('pointerdown', event => {
+    cancel();
+    longPress = false;
+    if (event.pointerType === 'mouse' || !event.isPrimary || event.target.closest('input')) return;
+    start = { x: event.clientX, y: event.clientY };
+    timeout = setTimeout(() => {
+      longPress = true;
+      openStockDetail(number);
+    }, 550);
+  });
+  row.addEventListener('pointermove', event => {
+    if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) cancel();
+  });
+  for (const type of ['pointerup', 'pointercancel', 'pointerleave']) row.addEventListener(type, cancel);
+  row.addEventListener('click', event => {
+    if (longPress && event.detail !== 0) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, true);
+  row.addEventListener('contextmenu', event => {
+    if (event.target.closest('input')) return;
+    event.preventDefault();
+    cancel();
+    if (!longPress) {
+      longPress = event.pointerType !== 'mouse';
+      openStockDetail(number);
+    }
+  });
+}
+
+async function fetchPalletRows(table, select, number, signal, order) {
+  const { url, key } = window.BusinessConfig;
+  const query = new URLSearchParams({ select, pallet_no: 'eq.' + number });
+  if (order) query.set('order', order);
+  const response = await auth.authorizedFetch(`${url}/rest/v1/${table}?${query}`, {
+    headers: { apikey: key, Authorization: 'Bearer ' + key }, signal
+  });
+  if (!response.ok) throw new Error('パレットの詳細を取得できませんでした。');
+  return response.json();
+}
+
+async function openStockDetail(number) {
+  const dialog = $('stock-detail');
+  stockDetailRequest?.abort();
+  const request = new AbortController();
+  stockDetailRequest = request;
+  $('stock-detail-title').textContent = number;
+  $('stock-detail-content').hidden = true;
+  notice('stock-detail-status', '明細を読み込み中です。');
+  if (!dialog.open) dialog.showModal();
+  try {
+    const [palletRows, details] = await Promise.all([
+      fetchPalletRows('pallets', 'registered_at,status,weight,memo,current_cooler_id,locations(cooler_id)', number, request.signal),
+      fetchPalletRows('pallet_details', 'standard,weight,memo', number, request.signal, 'detail_no')
+    ]);
+    if (request.signal.aborted || !dialog.open) return;
+    const pallet = palletRows[0];
+    if (!pallet) throw new Error('パレットが見つかりません。在庫を更新してください。');
+    const date = pallet.registered_at ? new Date(pallet.registered_at) : null;
+    const fields = [
+      ['登録日時', date ? date.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' }) : '―'],
+      ['状態', pallet.status],
+      ['冷蔵庫', coolerName(pallet.current_cooler_id || pallet.locations?.cooler_id)],
+      ['合計重量', `${kg.format(weight(pallet))} kg`],
+      ['備考', pallet.memo || '―']
+    ];
+    $('stock-detail-fields').replaceChildren(...fields.flatMap(([label, value]) => {
+      const term = document.createElement('dt');
+      const description = document.createElement('dd');
+      term.textContent = label;
+      description.textContent = value;
+      return [term, description];
+    }));
+    $('stock-detail-rows').replaceChildren(...details.map(detail => tableRow([
+      detail.standard || '―', kg.format(weight(detail)), detail.memo || '―'
+    ])));
+    $('stock-detail-content').hidden = false;
+    notice('stock-detail-status', details.length ? '' : '登録された明細はありません。');
+  } catch (error) {
+    if (!request.signal.aborted && dialog.open) notice('stock-detail-status', error.message, true);
+  }
+}
+
+$('stock-detail').addEventListener('close', () => {
+  if (!$('stock-detail').open) stockDetailRequest?.abort();
+});
 
 function renderStockActions() {
   const outboundCount = new Set([...queues.outbound, ...stockSelection]).size;
