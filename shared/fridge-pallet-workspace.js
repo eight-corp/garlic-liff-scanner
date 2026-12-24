@@ -12,8 +12,11 @@
     let highlighted;
 
     const resizePreview = entries => {
-      const width = entries[0].contentRect.width;
-      if (width > 2) preview.style.setProperty('--batch-preview-scale', (width - 2) / (297 * 96 / 25.4));
+      const { width, height } = entries[0].contentRect;
+      if (width <= 2 || height <= 2) return;
+      const pixelsPerMillimeter = 96 / 25.4;
+      const scale = Math.min((width - 2) / (297 * pixelsPerMillimeter), (height - 2) / (210 * pixelsPerMillimeter));
+      preview.style.setProperty('--batch-preview-scale', scale);
     };
     new ResizeObserver(resizePreview).observe(preview);
 
@@ -53,8 +56,14 @@
       event.dataTransfer.setData(mime, draggedNumber);
       event.dataTransfer.setData('text/plain', draggedNumber);
       event.dataTransfer.effectAllowed = 'copy';
+      picker.classList.add('is-pallet-dragging');
     });
-    document.addEventListener('dragend', () => { draggedNumber = ''; highlight(null); });
+    function stopDrag() {
+      draggedNumber = '';
+      highlight(null);
+      picker.classList.remove('is-pallet-dragging');
+    }
+    document.addEventListener('dragend', stopDrag);
     picker.addEventListener('dragover', event => {
       const target = event.target.closest('[data-pallet-drop]');
       if (!draggedNumber || !target) { highlight(null); return; }
@@ -70,8 +79,8 @@
       if (!draggedNumber || !target) return;
       event.preventDefault();
       const number = event.dataTransfer.getData(mime);
-      highlight(null);
       if (number !== draggedNumber) return;
+      stopDrag();
       selectPallet(target.dataset.palletDrop, number);
     });
   };

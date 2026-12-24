@@ -3,22 +3,52 @@
 @media screen {
   body.batch-combined #registerPanel { height: min(46dvh, 390px); }
   body.batch-combined #qrPanel { min-width: 0; }
-  body.batch-embedded.batch-combined #printArea { zoom: var(--batch-preview-scale, 1); }
+  body.batch-combined #batch-print-preview {
+    display: grid;
+    place-items: center;
+    min-width: 0;
+    min-height: 0;
+    aspect-ratio: 297 / 210;
+    max-height: 100dvh;
+    overflow: hidden;
+  }
+  body.batch-embedded.batch-combined #printArea {
+    margin: 0;
+    zoom: var(--batch-preview-scale, .25);
+  }
   body.batch-combined [data-pallet-drop].is-drag-over { outline: 2px solid #176750; outline-offset: -2px; background: #e5f4eb; }
+  body.batch-combined #qrPanel.is-pallet-dragging [data-pallet-drop]:not(.is-drag-over) {
+    outline: 1px dashed #176750;
+    outline-offset: -1px;
+  }
   body.batch-combined [draggable="true"] { cursor: grab; }
 }
 
 @media screen and (min-width: 960px) {
-  body.batch-combined:not(.login-locked):has(#registerPanel:not(.hidden)) main {
+  body.batch-combined:not(.login-locked) main {
     display: grid;
-    grid-template-columns: minmax(0, var(--batch-list-width, 42%)) 14px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
     height: 100dvh;
+  }
+  body.batch-combined:not(.login-locked):has(#registerPanel:not(.hidden)) main {
+    grid-template-columns: minmax(0, var(--batch-list-width, 42%)) 14px minmax(0, 1fr);
   }
   body.batch-combined #registerPanel:not(.hidden), body.batch-combined #qrPanel {
     height: 100%;
     margin: 0;
   }
-  body.batch-combined #qrPanel { overflow: auto; }
+  body.batch-combined #qrPanel:not(.hidden) {
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+  }
+  body.batch-combined #qrPanel > :not(#batch-print-preview) { flex-shrink: 0; }
+  body.batch-combined #batch-print-preview {
+    flex: 1 1 0;
+    aspect-ratio: auto;
+    margin-top: 8px;
+  }
   body.batch-combined:has(#registerPanel:not(.hidden)) #batch-pallet-divider {
     display: grid;
     place-items: center;
