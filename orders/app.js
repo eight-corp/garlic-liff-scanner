@@ -32,8 +32,8 @@ const searchColumns=[
   shipmentProgressColumn,['creator_name','登録担当者'],['updated_at','更新日時']
 ];
 const {cancelled:cancelledLabel,...progressStatuses}=statuses;
-const progressColumns=[['progress','状態',progressStatuses],['delivery_display','納品先'],['requested_ship_date','出荷日'],
-  ['product_name','商品名'],['packed_quantity','合計注文数'],['unprepared_quantity','残りの準備数'],['ready_quantity','出荷準備完了'],['shipped_quantity','出荷済み']];
+const progressColumns=[['progress','状態',progressStatuses],['requested_ship_date','出荷日'],['delivery_display','納品先'],
+  ['product_name','商品名・画像'],['unprepared_quantity','準備残数'],['ready_quantity','出荷可能数'],['shipped_quantity','出荷済数'],['packed_quantity','合計注文数']];
 const numericListColumns=new Set(['shipment_progress','packed_quantity','unprepared_quantity','ready_quantity','shipped_quantity']);
 const productColumns=[['category','カテゴリ'],['name','商品名'],['specification','規格'],['measure_unit','出荷集計の単位'],['pack_size','入数'],
   ['packing','1個口の荷姿'],['code','JANコード'],['notes','備考'],['clients','取扱取引先'],['conversion','集計数量'],['active','有効']];
@@ -154,17 +154,21 @@ function filterForm(){const f=state.filters.search;return `<form id="filter-form
   <label class="check"><input type="checkbox" name="open" ${f.open?'checked':''}>未完了のみ</label>
   <div class="row filter-actions"><button class="primary" type="submit">${icon('search')}検索</button><button type="button" class="icon-button" data-action="clear-filters" title="絞り込みをクリア" aria-label="絞り込みをクリア">${icon('reset')}</button></div>
   </form>`;}
-function progressQuantityDisplay(total,cases,loose){
+function progressQuantityDisplay(total,cases,loose,highlight=''){
   if(total==null)return '—';
   const amount=total==='未設定'?'個数未設定':esc(total)+' 個';
-  return `<strong class="progress-quantity-total">${amount}</strong>
-    ${cases==null?'':`<small class="progress-quantity-breakdown">${number(cases)} ケース / バラ ${number(loose)} 個</small>`}`;
+  const emphasis=highlight&&(Number(cases)>0||Number(loose)>0)?' '+highlight:'';
+  return `<strong class="progress-quantity-total${emphasis}">${amount}</strong>
+    ${cases==null?'':`<small class="progress-quantity-breakdown${emphasis}">${number(cases)} ケース / バラ ${number(loose)} 個</small>`}`;
 }
 function listRows(columns,progress){
   const products=progress?new Map(state.boot.products.map(product=>[product.id,product])):null;
   const currentDate=progress?todayInTokyo():null;
   return state.list.rows.map((o,index,rows)=>{
     const startsOrder=progress&&index>0&&rows[index-1].id!==o.id;
+    const lineProgress=o.line_progress??o.progress;
+    const shipDate=date(o.requested_ship_date);
+    const overdue=progress&&o.requested_ship_date&&o.requested_ship_date<currentDate&&lineProgress!=='shipped'&&lineProgress!=='cancelled';
     const deliveryLabel=o.client_name&&o.delivery_name&&o.client_name!==o.delivery_name
       ?o.client_name+' / '+o.delivery_name:o.delivery_name||o.client_name||'';
     const orderLink=name=>`<button type="button" class="order-link" data-action="open-order" data-id="${o.id}" aria-label="${esc(name)}の注文を開く">${esc(name)}</button>`;
@@ -172,17 +176,17 @@ function listRows(columns,progress){
       client_name:orderLink(o.client_name),
       delivery_display:orderLink(deliveryLabel),
       delivery_name:esc(o.delivery_name),
-      requested_ship_date:progress&&o.requested_ship_date===currentDate?`<strong>${date(o.requested_ship_date)}</strong>`:date(o.requested_ship_date),
-      progress:progress?progressBadges(o.line_statuses??[o.line_progress??o.progress]):badge(o.progress),
+      requested_ship_date:overdue?`<strong class="progress-overdue-date">${shipDate}</strong>`:progress&&o.requested_ship_date===currentDate?`<strong>${shipDate}</strong>`:shipDate,
+      progress:progress?progressBadges(o.line_statuses??[lineProgress]):badge(o.progress),
       product_name:progress?lineProductWithPhotos(products.get(o.product_id),esc(o.product_name??'—')):'',
       packed_quantity:progressQuantityDisplay(o.packed_quantity,o.ordered_cases,o.ordered_loose),
-      unprepared_quantity:progressQuantityDisplay(o.unprepared_quantity,o.unprepared_cases,o.unprepared_loose),
-      ready_quantity:progressQuantityDisplay(o.ready_quantity,o.ready_cases,o.ready_loose),
+      unprepared_quantity:progressQuantityDisplay(o.unprepared_quantity,o.unprepared_cases,o.unprepared_loose,'progress-preparation-remaining'),
+      ready_quantity:progressQuantityDisplay(o.ready_quantity,o.ready_cases,o.ready_loose,'progress-ready-to-ship'),
       shipped_quantity:progressQuantityDisplay(o.shipped_quantity,o.shipped_cases,o.shipped_loose),
       shipment_progress:`${o.shipped_item_count} / ${o.item_count}`,creator_name:esc(o.creator_name),
       updated_at:time(o.updated_at,progress?'Asia/Tokyo':undefined)
     };
-    return `<tr data-order="${o.id}"${startsOrder?' class="order-group-start"':''}>${columns.map(([key])=>`<td${numericListColumns.has(key)?' class="numeric"':''}>${cells[key]}</td>`).join('')}</tr>`;
+    return `<tr data-order="${o.id}"${startsOrder?' class="order-group-start"':''}>${columns.map(([key])=>`<td${progress?` data-progress-column="${key}"`:''}${numericListColumns.has(key)?' class="numeric"':''}>${cells[key]}</td>`).join('')}</tr>`;
   }).join('');
 }
 function renderProgressTabs(){

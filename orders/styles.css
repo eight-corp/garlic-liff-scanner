@@ -89,6 +89,8 @@ thead th,thead th.numeric{text-align:center}
 #progress-column-table .progress-status-badges .badge { font-size: 19px; line-height: 19.6px; padding-inline: 3px; }
 .progress-quantity-total { font-weight: 700; }
 .progress-quantity-breakdown { display: block; color: var(--muted); font-size: 13px; }
+#progress-column-table :is(.progress-preparation-remaining,.progress-overdue-date) { color: #ad2829; }
+#progress-column-table .progress-ready-to-ship { color: #176b3b; }
 .master-table.products { min-width: 840px; }
 .master-table.clients { min-width: 600px; }
 .master-table.clients tr:has(.client-list-disclosure[open]) > td { vertical-align: top; }

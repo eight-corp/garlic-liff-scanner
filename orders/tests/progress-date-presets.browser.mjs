@@ -16,6 +16,13 @@ try {
     await rpc('sales','orders_save',{p_order_id:crypto.randomUUID(),p_revision:0,p_submit:submit,
       p_header:{...s.header,requested_ship_date:day},p_items:[{...s.items[0],id:crypto.randomUUID()}]});
   }
+  const yesterday=new Date(Date.parse(today)-86400000).toISOString().slice(0,10);
+  const item={...s.items[0],id:crypto.randomUUID()};
+  let overdue=await rpc('sales','orders_save',{p_order_id:crypto.randomUUID(),p_revision:0,p_submit:true,
+    p_header:{...s.header,requested_ship_date:yesterday},p_items:[item]});
+  overdue=await rpc('office','orders_approve',{p_order_id:overdue.header.id,p_revision:overdue.header.revision});
+  await rpc('sales','orders_save_progress',{p_order_id:overdue.header.id,p_revision:overdue.header.revision,
+    p_changes:[{item_id:item.id,status:'working',prepared_cases:4,prepared_loose:0}]});
   for(const width of [1440,820,390,320]){
     const context=await browser.newContext({viewport:{width,height:900},timezoneId:'Asia/Tokyo',serviceWorkers:'block'});
     try {
@@ -39,9 +46,18 @@ try {
       await page.clock.install({time:new Date(today+'T12:00:00+09:00')});
       await page.goto('https://orders.test/orders/');
       const rows=page.locator('#order-list-rows tr[data-order]');
+      const dates=rows.locator('[data-progress-column="requested_ship_date"]');
       const summary=page.locator('#progress-filter-summary');
       const waitRows=count=>page.waitForFunction(n=>document.querySelectorAll('#order-list-rows tr[data-order]').length===n,count);
-      await waitRows(3);
+      await waitRows(4);
+      assert.deepEqual(await page.locator('#progress-column-table thead th span').allTextContents(),['状態','出荷日','納品先','商品名・画像','準備残数','出荷可能数','出荷済数','合計注文数']);
+      const overdueRow=rows.filter({has:page.locator('.progress-overdue-date')});
+      assert.equal(await overdueRow.locator('.progress-overdue-date').innerText(),dateLabel(yesterday));
+      assert.equal(await overdueRow.locator('.progress-overdue-date').evaluate(el=>getComputedStyle(el).color),'rgb(173, 40, 41)');
+      assert.equal(await overdueRow.locator('.progress-preparation-remaining').first().evaluate(el=>getComputedStyle(el).color),'rgb(173, 40, 41)');
+      assert.equal(await overdueRow.locator('.progress-ready-to-ship').first().evaluate(el=>getComputedStyle(el).color),'rgb(23, 107, 59)');
+      assert.match(await overdueRow.locator('.progress-preparation-remaining.progress-quantity-breakdown').innerText(),/6 ケース/);
+      assert.match(await overdueRow.locator('.progress-ready-to-ship.progress-quantity-breakdown').innerText(),/4 ケース/);
       const todayButton=page.getByRole('button',{name:'今日出荷分',exact:true});
       const tomorrowButton=page.getByRole('button',{name:'明日出荷分',exact:true});
       const menu=page.locator('#progress-column-menu');
@@ -52,10 +68,10 @@ try {
       await menu.getByRole('searchbox').press('Escape');
       await todayButton.click();await waitRows(1);
       assert.equal(await todayButton.getAttribute('aria-pressed'),'true');
-      assert.deepEqual(await rows.locator('td:nth-child(3)').allTextContents(),[dateLabel(today)]);
+      assert.deepEqual(await dates.allTextContents(),[dateLabel(today)]);
       assert.deepEqual(await summary.locator('span').allTextContents(),['状態　事務確認待ち',`出荷日　今日出荷分（${dateLabel(today)}）`]);
       await tomorrowButton.click();await waitRows(2);
-      assert.deepEqual(await rows.locator('td:nth-child(3)').allTextContents(),[dateLabel(today),dateLabel(tomorrow)]);
+      assert.deepEqual(await dates.allTextContents(),[dateLabel(today),dateLabel(tomorrow)]);
       assert.equal(await todayButton.getAttribute('aria-pressed'),'true');
       assert.equal(await tomorrowButton.getAttribute('aria-pressed'),'true');
       assert.deepEqual(await summary.locator('span').allTextContents(),['状態　事務確認待ち',`出荷日　今日出荷分（${dateLabel(today)}）`,`出荷日　明日出荷分（${dateLabel(tomorrow)}）`]);
@@ -66,15 +82,15 @@ try {
       await todayButton.click();await waitRows(1);
       assert.equal(await todayButton.getAttribute('aria-pressed'),'false');
       assert.equal(await tomorrowButton.getAttribute('aria-pressed'),'true');
-      assert.deepEqual(await rows.locator('td:nth-child(3)').allTextContents(),[dateLabel(tomorrow)]);
+      assert.deepEqual(await dates.allTextContents(),[dateLabel(tomorrow)]);
       await page.getByRole('button',{name:'出荷日を絞り込む',exact:true}).click();
       await menu.getByRole('checkbox',{name:'すべて',exact:true}).uncheck();
       await menu.getByRole('checkbox',{name:dateLabel(today),exact:true}).check();
       await waitRows(0);
       await menu.getByRole('searchbox').press('Escape');
       await tomorrowButton.click();await waitRows(1);
-      assert.deepEqual(await rows.locator('td:nth-child(3)').allTextContents(),[dateLabel(today)]);
-      await page.getByRole('button',{name:'絞り込み解除',exact:true}).click();await waitRows(3);
+      assert.deepEqual(await dates.allTextContents(),[dateLabel(today)]);
+      await page.getByRole('button',{name:'絞り込み解除',exact:true}).click();await waitRows(4);
       assert.equal(await summary.innerText(),'絞り込みなし');
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
       await page.evaluate(()=>localStorage.setItem('orders.progress.preferences.v1.sales',JSON.stringify({tab:'',columns:{},shipDatePreset:'tomorrow'})));
@@ -87,7 +103,7 @@ try {
       const total=()=>report.locator('tbody td').last();
       await report.waitFor();
       assert.equal(await shippingNav.getByRole('button',{name:'全部',exact:true}).getAttribute('aria-pressed'),'true');
-      assert.equal(await total().innerText(),'3');
+      assert.equal(await total().innerText(),'4');
       await shippingNav.getByRole('button',{name:'当日分',exact:true}).click();
       await page.waitForFunction(()=>document.querySelector('.daily-status-counts tbody td:last-child')?.textContent==='2');
       assert.match(await page.locator('#shipping-period-label').innerText(),new RegExp(dateLabel(today)));
@@ -97,7 +113,7 @@ try {
       assert.equal(await shippingNav.getByRole('button',{name:'明日分',exact:true}).getAttribute('aria-pressed'),'true');
       assert.equal(await page.locator('#shipping-nav').evaluate(nav=>Math.abs(nav.getBoundingClientRect().bottom-document.querySelector('.main-nav').getBoundingClientRect().top)<1),true);
       await shippingNav.getByRole('button',{name:'全部',exact:true}).click();
-      await page.waitForFunction(()=>document.querySelector('.daily-status-counts tbody td:last-child')?.textContent==='3');
+      await page.waitForFunction(()=>document.querySelector('.daily-status-counts tbody td:last-child')?.textContent==='4');
       await page.getByRole('button',{name:'進捗一覧',exact:true}).click();
       assert.equal(await shippingNav.isVisible(),false);
       console.log(`PASS progress date filters at ${width}px`);
