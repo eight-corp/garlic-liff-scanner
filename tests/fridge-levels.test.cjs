@@ -133,6 +133,17 @@ test('the migration preserves stock and supports levels four and five with the e
     await assert.rejects(batch('W002', 'outbound', ['P1', 'P4']), /出庫できません/);
     assert.equal((await read('placements')).rows.length, 3);
     await assert.rejects(batch('W002', 'inbound', ['P4', 'P4'], 'COLD-B'), /重複/);
+    await assert.rejects(batch('unknown', 'transfer', ['P3'], 'COLD-B'), { code: '42501' });
+    await assert.rejects(batch('W002', 'transfer', ['P3'], 'COLD-A'), /移動元と異なる/);
+    await assert.rejects(batch('W002', 'transfer', ['P3'], 'missing'), /有効な冷蔵庫/);
+    await assert.rejects(batch('W002', 'transfer', ['P3', 'P4'], 'COLD-B'), /移動できません/);
+    assert.equal((await read('placements')).rows.length, 3);
+    await batch('W002', 'transfer', ['P3', 'P2'], 'COLD-B');
+    const transferred = (await snapshot('W002')).pallets.filter(p => ['P2', 'P3'].includes(p.number));
+    assert.deepEqual(transferred.map(p => [p.status, p.cooler]), [['保管中', 'COLD-B'], ['保管中', 'COLD-B']]);
+    assert.equal((await read('placements')).rows.length, 1);
+    assert.equal((await db.query(`select * from public.operation_histories
+      where action_type='移動確定' and content like '冷蔵庫間移動:%'`)).rows.length, 2);
     await batch('W002', 'outbound', ['P3', 'P2', 'P1']);
     assert.equal((await read('placements')).rows.length, 0);
     await batch('W002', 'inbound', ['P4', 'P5'], 'COLD-B');

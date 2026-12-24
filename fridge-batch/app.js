@@ -182,6 +182,7 @@ function renderStockActions() {
   const tooMany = outboundCount > batchLimit;
   $('stock-selected').textContent = `${stockSelection.size}枚を選択${tooMany ? `（一括上限${batchLimit}枚）` : ''}`;
   $('stock-outbound').disabled = busy || !ready || !stockSelection.size || tooMany;
+  $('stock-transfer').disabled = busy || !ready || !stockSelection.size || stockSelection.size > batchLimit;
 }
 
 function render() {
@@ -410,6 +411,64 @@ $('stock-outbound').onclick = () => {
   document.querySelector('[data-mode="outbound"]').focus();
 };
 $('camera').onclick = openCamera;
+$('stock-transfer').onclick = () => {
+  if (!canWrite || $('stock-transfer').disabled) return;
+  const selected = [...stockSelection].map(number => pallets.get(number));
+  const sources = new Set(selected.map(pallet => pallet.cooler));
+  const destinations = [...coolers.values()].filter(cooler => cooler.active && !sources.has(cooler.id));
+  if (selected.some(pallet => !pallet?.cooler) || !destinations.length) {
+    notice('inventory-feedback', '移動元と異なる有効な冷蔵庫がありません。選択内容を確認してください。', true);
+    return;
+  }
+  $('transfer-summary').textContent = `${selected.length}枚 / ${kg.format(selected.reduce((total, pallet) => total + weight(pallet), 0))} kg`;
+  $('transfer-pallets').replaceChildren(...selected.map(pallet => {
+    const item = document.createElement('li');
+    item.textContent = `${pallet.number} / ${coolerName(pallet.cooler)}`;
+    return item;
+  }));
+  options($('transfer-destination'), [['', '選択してください'], ...destinations.map(cooler => [cooler.id, cooler.name])]);
+  $('transfer-destination').value = '';
+  $('transfer-dialog').showModal();
+};
+$('transfer-cancel').onclick = () => $('transfer-dialog').close();
+$('transfer-form').onsubmit = async event => {
+  event.preventDefault();
+  if (busy || !canWrite || !$('transfer-dialog').open || !$('transfer-destination').value) return;
+  const numbers = [...stockSelection];
+  const destination = $('transfer-destination').value;
+  $('transfer-dialog').close();
+  busy = true;
+  render();
+  notice('inventory-feedback', '移動を処理中です。');
+  let saved = false;
+  let failure;
+  try {
+    await auth.rpc('fridge_batch_record', {
+      p_worker_id: session.workerId, p_action: 'transfer', p_pallet_nos: numbers, p_cooler_id: destination
+    });
+    saved = true;
+    for (const number of numbers) {
+      stockSelection.delete(number);
+      queues.outbound.delete(number);
+    }
+  } catch (error) {
+    failure = error;
+  }
+  try {
+    await fetchInventory();
+    if (saved && $('filter').value) $('filter').value = destination;
+    notice('inventory-feedback', saved
+      ? `${numbers.length}枚を${coolerName(destination)}へ移動しました。`
+      : `移動結果を確認してください。${failure.message}`, !saved);
+  } catch {
+    ready = false;
+    $('retry').hidden = false;
+    notice('inventory-feedback', saved ? '移動は登録済みです。在庫を再読み込みしてください。' : '移動結果を確認するため、在庫を再読み込みしてください。', true);
+  } finally {
+    busy = false;
+    render();
+  }
+};
 $('close-camera').onclick = () => $('scanner').close();
 $('scanner').addEventListener('close', stopCamera);
 document.addEventListener('visibilitychange', () => { if (document.hidden && $('scanner').open) $('scanner').close(); });

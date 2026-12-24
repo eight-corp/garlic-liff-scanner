@@ -36,12 +36,13 @@ declare
   pallet public.pallets%rowtype;
   batch_number text;
   target_name text;
+  source_cooler_id text;
   source_name text;
   source_location text;
 begin
   perform business_private.require_app('garlic_fridge', 'operator', p_worker_id);
   worker := public.require_active_worker(p_worker_id);
-  if p_action is null or p_action not in ('inbound', 'outbound') then
+  if p_action is null or p_action not in ('inbound', 'outbound', 'transfer') then
     raise exception '操作が不正です。';
   end if;
   if coalesce(cardinality(p_pallet_nos), 0) not between 1 and 100 then
@@ -51,9 +52,9 @@ begin
     or (select count(distinct number) from unnest(p_pallet_nos) as n(number)) <> cardinality(p_pallet_nos) then
     raise exception 'パレット番号に空欄または重複があります。';
   end if;
-  if p_action = 'inbound' then
+  if p_action in ('inbound', 'transfer') then
     select cooler_name into target_name from public.coolers where cooler_id = p_cooler_id and active for share;
-    if not found then raise exception '入庫先の有効な冷蔵庫を選択してください。'; end if;
+    if not found then raise exception '有効な冷蔵庫を選択してください。'; end if;
   end if;
 
   -- Use the same pallet locks as the original single-pallet RPCs.
@@ -76,6 +77,21 @@ begin
       update public.pallets p set status = '保管中', current_cooler_id = p_cooler_id,
         current_location_id = null, updated_worker_id = p_worker_id where p.pallet_no = pallet.pallet_no;
       perform public.write_history(worker, '入庫', batch_number, source_location, '', '一括入庫先: ' || target_name, '');
+    elsif p_action = 'transfer' then
+      if pallet.status <> '保管中' then
+        raise exception '移動できません: %（%）', batch_number, pallet.status;
+      end if;
+      source_cooler_id := coalesce(pallet.current_cooler_id,
+        (select l.cooler_id from public.locations l where l.location_id = pallet.current_location_id));
+      if source_cooler_id is null or source_cooler_id = p_cooler_id then
+        raise exception '移動元と異なる冷蔵庫を選択してください: %', batch_number;
+      end if;
+      select c.cooler_name into source_name from public.coolers c where c.cooler_id = source_cooler_id;
+      delete from public.placements l where l.pallet_no = pallet.pallet_no;
+      update public.pallets p set current_cooler_id = p_cooler_id, current_location_id = null,
+        updated_worker_id = p_worker_id where p.pallet_no = pallet.pallet_no;
+      perform public.write_history(worker, '移動確定', batch_number, pallet.current_location_id, '',
+        '冷蔵庫間移動: ' || source_name || ' → ' || target_name, '');
     else
       if pallet.status <> '保管中' then
         raise exception '出庫できません: %（%）', batch_number, pallet.status;
