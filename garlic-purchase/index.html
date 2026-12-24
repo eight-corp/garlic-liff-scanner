@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
   <title>にんにく仕入管理</title>
-  <link rel="stylesheet" href="styles.css?v=business-tabs">
+  <link rel="stylesheet" href="styles.css?v=price-mark-rules">
   <script src="../shared/business-auth.js?v=migration-reminder" data-migration-reminder defer></script>
   <script src="../shared/business-config.js" defer></script>
   <link rel="stylesheet" href="../shared/supplier-tabs.css">
@@ -14,7 +14,7 @@
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"
     integrity="sha384-lQXOAyZwHXE55JFyrOMB7nY2Wv+m5ZWNtJcHrd1rceRQXAYNLak8ukN5TjBTcIwz"
     crossorigin="anonymous" defer></script>
-  <script src="app.js?v=label-qr-fit-cell" defer></script>
+  <script src="app.js?v=price-mark-rules" defer></script>
   <link rel="stylesheet" href="../shared/business-tabs.css?v=1">
   <link rel="stylesheet" href="../shared/business-header.css?v=1">
   <script src="../shared/business-header.js?v=1" defer></script>
@@ -24,8 +24,8 @@
 <header class="site-header">
   <div class="shell">
     <label id="price-display" class="status-switch" hidden>
-      <input id="show-price" type="checkbox" role="switch" aria-label="価格表示" checked>
-      <span class="switch-track" aria-hidden="true"></span>価格表示
+      <input id="show-price" type="checkbox" role="switch" aria-label="印刷の価格表示" checked>
+      <span class="switch-track" aria-hidden="true"></span>印刷の価格表示
       <span class="switch-on" aria-hidden="true">ON</span><span class="switch-off" aria-hidden="true">OFF</span>
     </label>
     <span id="session-user"></span>
@@ -61,7 +61,7 @@
               <th scope="col" data-column="management_no">生産者番号</th>
               <th scope="col" data-column="grade">規格</th>
               <th scope="col" data-column="required_cards" class="receipt-card-count">枚数</th>
-              <th scope="col" data-column="price" data-price-field>仕入価格</th>
+              <th scope="col" data-column="price">仕入価格</th>
               <th scope="col" data-column="brix">糖度</th>
               <th scope="col" data-column="returns">返却</th>
               <th scope="col" data-column="handler">担当</th>
@@ -143,6 +143,30 @@
     </section>
 
     <section id="masters" class="panel" hidden>
+      <section class="price-mark-settings" aria-labelledby="price-mark-title">
+        <h2 id="price-mark-title">ラベルの価格マーク</h2>
+        <form id="price-mark-form" hidden>
+          <label>設定価格<input name="threshold" type="number" min="0" max="999999999" step="any" required></label>
+          <label>マーク（1文字）<input name="mark" type="text" required></label>
+          <label>表示条件<select name="condition" required>
+            <option value="above">設定価格より上</option>
+            <option value="below">設定価格より下</option>
+            <option value="disabled">無効</option>
+          </select></label>
+          <button id="price-mark-submit" class="primary" type="submit">追加</button>
+          <button id="price-mark-cancel" type="button" hidden>キャンセル</button>
+          <p id="price-mark-status" class="form-status" role="alert"></p>
+        </form>
+        <div class="table-wrap"><table>
+          <thead><tr>
+            <th scope="col">設定価格</th>
+            <th scope="col">マーク</th>
+            <th scope="col">表示条件</th>
+            <th scope="col" id="price-mark-edit-heading" hidden>編集</th>
+          </tr></thead>
+          <tbody id="price-mark-rows"></tbody>
+        </table></div>
+      </section>
       <div class="bar master-bar"><h2>規格一覧</h2><button type="button" data-master-create hidden>＋ 追加</button></div>
       <div class="table-summary">
         <p class="result" id="grade-count"></p>
@@ -195,8 +219,8 @@
         <input type="hidden" name="grade">
         <div id="receipt-grade-options" class="receipt-options" role="listbox" aria-label="規格の候補" hidden></div>
       </div>
-      <label data-price-field>価格（下）<input name="price_low" type="number" min="0" max="999999999" step="any"></label>
-      <label data-price-field>価格（上）<input name="price_high" type="number" min="0" max="999999999" step="any"></label>
+      <label>価格（下）<input name="price_low" type="number" min="0" max="999999999" step="any"></label>
+      <label>価格（上）<input name="price_high" type="number" min="0" max="999999999" step="any"></label>
       <label>糖度<input name="brix" type="number" min="0" max="100" step="any"></label>
       <label>担当者<select name="handler_worker_id" required></select></label>
       <div class="wide receipt-quantity-return">

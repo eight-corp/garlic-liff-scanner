@@ -8,6 +8,7 @@ const supplierKinds = ['農家', '業者'];
 const supplierLabel = kind => kind === '業者' ? '業者' : '生産者';
 const producerChangeKey = 'garlic.producers.changed';
 const priceDisplayKey = 'garlic.purchase.showPrice';
+const priceMarkLabels = {above: '設定価格より上', below: '設定価格より下', disabled: '無効'};
 const auth = window.BusinessAuth;
 auth.init(window.BusinessConfig.url, window.BusinessConfig.key);
 
@@ -45,7 +46,10 @@ let session;
 let canEdit = false;
 let canEditVendors = false;
 let canManageMasters = false;
-let showPrice = true;
+let showPrintPrice = true;
+let priceMarkRules = [];
+let priceMarkRequest = 0;
+let editingPriceMark;
 let editingMaster;
 let activeYear = currentYear;
 let requestNo = 0;
@@ -267,7 +271,7 @@ function renderReceipts() {
     const pending = receiptStatusPending.has(r.id);
     const editAttrs = canEdit && active ? ' class="editable-row" tabindex="0" aria-label="№' + r.entry_no + ' ' +
       escapeHtml(r.supplier_name) + 'の仕入を編集"' : '';
-    const price = showPrice ? '<td>' + (formatPrice(r, '¥', ' ～ ') || '—') + '</td>' : '';
+    const price = '<td>' + (formatPrice(r, '¥', ' ～ ') || '—') + '</td>';
     const print = active ? '<button type="button" data-print-id="' + id + '"' + (pending ? ' disabled' : '') +
       '>印刷に追加</button>' : '<span class="receipt-inactive">無効</span>';
     const toggle = canEdit ? '<button type="button" data-receipt-status="' + id + '"' + (pending ? ' disabled' : '') +
@@ -277,7 +281,7 @@ function renderReceipts() {
       '</td><td class="receipt-card-count">' + number(r.required_cards ?? 1) + '</td>' + price + '<td>' + number(r.brix) +
       '</td><td class="receipt-return">' + escapeHtml(receiptReturn(r)) + '</td><td>' + escapeHtml(r.handler) +
       '</td><td><div class="receipt-actions">' + print + toggle + '</div></td></tr>';
-  }).join('') || '<tr><td colspan="' + (showPrice ? 11 : 10) + '">該当するラベルがありません。</td></tr>';
+  }).join('') || '<tr><td colspan="11">該当するラベルがありません。</td></tr>';
 }
 
 function matchesSupplier(supplier, query) {
@@ -321,6 +325,81 @@ function renderMasters() {
     editableListRow(grade, grade.display_order, grade.display_order, canManageMasters)
   ).join('') || '<tr><td colspan="3">該当する規格がありません。</td></tr>';
 }
+
+const priceMarkForm = $('price-mark-form');
+
+function renderPriceMarkRules() {
+  $('price-mark-rows').innerHTML = priceMarkRules.map(rule =>
+    '<tr><td>¥' + number(rule.threshold) + '</td><td>' + escapeHtml(rule.mark) + '</td><td>' +
+    escapeHtml(priceMarkLabels[rule.condition]) + '</td>' +
+    (canManageMasters ? '<td><button type="button" data-price-mark="' + escapeHtml(rule.id) +
+      '" aria-label="' + escapeHtml(rule.mark) + 'の価格マーク設定を編集">編集</button></td>' : '') + '</tr>'
+  ).join('') || '<tr><td colspan="' + (canManageMasters ? 4 : 3) + '">価格マークの設定はありません。</td></tr>';
+}
+
+function applyPriceMarkRules(rules) {
+  priceMarkRules = rules;
+  renderPriceMarkRules();
+  if ($('receipt-dialog').open) renderReceiptPreview();
+  updatePrintPreview();
+}
+
+async function loadPriceMarkRules() {
+  const request = ++priceMarkRequest;
+  const rules = await auth.rpc('garlic_purchase_list_price_marks');
+  if (request === priceMarkRequest) applyPriceMarkRules(rules);
+}
+
+function editPriceMark(rule) {
+  editingPriceMark = rule;
+  $('price-mark-status').textContent = '';
+  priceMarkForm.reset();
+  $('price-mark-submit').textContent = rule ? '保存' : '追加';
+  $('price-mark-cancel').hidden = !rule;
+  if (!rule) return;
+  priceMarkForm.elements.threshold.value = rule.threshold;
+  priceMarkForm.elements.mark.value = rule.mark;
+  priceMarkForm.elements.condition.value = rule.condition;
+  priceMarkForm.elements.threshold.focus();
+}
+
+$('price-mark-rows').addEventListener('click', event => {
+  const button = event.target.closest('[data-price-mark]');
+  if (!canManageMasters || !button || $('price-mark-submit').disabled) return;
+  editPriceMark(priceMarkRules.find(rule => rule.id === button.dataset.priceMark));
+});
+$('price-mark-cancel').addEventListener('click', () => editPriceMark());
+priceMarkForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (!canManageMasters || $('price-mark-submit').disabled) return;
+  const {threshold, mark, condition} = priceMarkForm.elements;
+  const text = mark.value.trim().normalize('NFC');
+  const output = $('price-mark-status');
+  output.textContent = '';
+  if ([...text].length !== 1) {
+    output.textContent = 'マークは1文字で入力してください。';
+    mark.focus();
+    return;
+  }
+  const controls = [...priceMarkForm.elements];
+  controls.forEach(control => control.disabled = true);
+  try {
+    const saved = await auth.rpc('garlic_purchase_save_price_mark', {
+      p_id: editingPriceMark?.id ?? null, p_version: editingPriceMark?.updated_at ?? null,
+      p_threshold: threshold.valueAsNumber, p_mark: text, p_condition: condition.value
+    });
+    priceMarkRequest++;
+    applyPriceMarkRules(editingPriceMark
+      ? priceMarkRules.map(rule => rule.id === saved.id ? saved : rule)
+      : [...priceMarkRules, saved]);
+    editPriceMark();
+    setStatus('価格マークを保存しました。', true);
+  } catch (error) {
+    output.textContent = error.message;
+  } finally {
+    controls.forEach(control => control.disabled = false);
+  }
+});
 
 async function refreshSuppliers() {
   if (!session || $('workspace').hidden) return;
@@ -694,6 +773,17 @@ function receiptMarks(receipt) {
   return receipt?.marks ?? (receipt?.mark ? [receipt.mark] : []);
 }
 
+function matchingPriceMarks(receipt) {
+  const prices = [receipt.price_low, receipt.price_high].filter(price => price != null).map(Number);
+  if (!prices.length) return '';
+  const low = Math.min(...prices);
+  const high = Math.max(...prices);
+  return priceMarkRules.filter(rule =>
+    (rule.condition === 'below' && low < Number(rule.threshold)) ||
+    (rule.condition === 'above' && high > Number(rule.threshold))
+  ).map(rule => rule.mark).join(' ');
+}
+
 // Positions and sizes in PDF points from the Excel A4 landscape printout.
 const cardColumns = [19.08, 226.70, 434.35, 641.98];
 const cardRows = [17.28, 211.61, 405.94];
@@ -772,7 +862,7 @@ function cardPriceQr(receipt, centerY, size) {
 function labelCard(r, index, priceReceipt = r) {
   const position = index == null ? '' : ' style="' + cardPosition(index) + '"';
   const returnValue = receiptReturn(r);
-  const labels = ['仕入日', '仕入先', '規格', '糖度', ...(showPrice ? ['仕入価格'] : []), ...(returnValue ? ['返却'] : [])];
+  const labels = ['仕入日', '仕入先', '規格', '糖度', ...(showPrintPrice ? ['仕入価格'] : []), ...(returnValue ? ['返却'] : [])];
   const supplierHeight = Math.max(36, cardBodyBottom / labels.length);
   const rowHeight = (cardBodyBottom - supplierHeight) / (labels.length - 1);
   const standardRowHeight = 26;
@@ -791,6 +881,8 @@ function labelCard(r, index, priceReceipt = r) {
   const besideQrCenter = (cardHeadingWidth + cardQrColumnLeft) / 2;
   const besideQrWidth = cardQrColumnLeft - cardHeadingWidth - 8;
   const selected = receiptMarks(r);
+  const priceMarks = matchingPriceMarks(r);
+  const markFontSize = (8.64 * rowScale).toFixed(2);
   const centers = [129.74, 148.87, 169.16];
   const radii = [8.5, 10.43, 9.85];
   const circles = markOptions.map((mark, i) => selected.includes(mark) ?
@@ -806,11 +898,13 @@ function labelCard(r, index, priceReceipt = r) {
     rowText(0, r.receipt_date ? dateLabel(r.receipt_date) : '', 118.86, 18.06, 15.48, {width: 120}) +
     cardText(managementNo(r), besideQrCenter, supplierCenterY, 20.64 * rowScale,
       {width: besideQrWidth, bold: true, centered: true}) +
-    rowText(2, r.grade, 119.04, 19.64, 20.64, {width: 118.08}) +
+    rowText(2, r.grade, 119.04, priceMarks ? 13.6 : 19.64, priceMarks ? 15.48 : 20.64, {width: 118.08}) +
+    (priceMarks ? '<text class="card-price-mark card-mark-text" data-fit-width="118.08" text-anchor="end" x="176.8" y="' +
+      rowY(2, 24.5) + '" font-size="' + markFontSize + '">' + escapeHtml(priceMarks) + '</text>' : '') +
     rowText(3, r.brix == null ? '' : number(r.brix), 89.52, 19.98, 20.64, {width: 61}) +
     '<text class="card-mark-text" x="125.42" y="' + rowY(3, 16.14) + '" font-size="' +
-    (8.64 * rowScale).toFixed(2) + '" letter-spacing=".12">白・黒・むき</text>' + circles +
-    (showPrice ? rowText(4, formatPrice(r, '￥', '～'), 119.04, 19.62, 20.64, {width: 118.08}) : '') +
+    markFontSize + '" letter-spacing=".12">白・黒・むき</text>' + circles +
+    (showPrintPrice ? rowText(4, formatPrice(r, '￥', '～'), 119.04, 19.62, 20.64, {width: 118.08}) : '') +
     (returnValue ? rowText(labels.length - 1, returnValue, 119.04, 17.85, 14, {width: 118.08}) : '') +
     cardText(cardCompany, 3.12, cardFooterBaseline, 10.32, {width: 48, anchor: 'start'}) +
     cardText('担当: ' + (r.handler ?? ''), 179.90, cardFooterBaseline, 10.32, {width: 125, anchor: 'end'}) + '</svg></article>';
@@ -824,6 +918,11 @@ function fitCardText(container) {
     const width = Number(field.dataset.fitWidth);
     const measured = field.getComputedTextLength();
     if (measured <= width) continue;
+    if (field.classList.contains('card-price-mark')) {
+      field.setAttribute('textLength', String(width));
+      field.setAttribute('lengthAdjust', 'spacingAndGlyphs');
+      continue;
+    }
     const baseSize = Number(field.getAttribute('font-size'));
     const fitted = Math.floor(baseSize * width / measured * 100) / 100;
     const y = Number(field.getAttribute('y')) - (baseSize - fitted) * .24;
@@ -1396,6 +1495,7 @@ for (const button of document.querySelectorAll('[data-view]')) {
   button.addEventListener('click', () => {
     showView(button.dataset.view);
     if (button.dataset.view === 'suppliers') refreshSuppliers();
+    else loadPriceMarkRules().catch(error => setStatus(error.message));
   });
 }
 for (const dialog of document.querySelectorAll('dialog')) {
@@ -1416,11 +1516,8 @@ $('year').addEventListener('change', async () => {
   }
 });
 function applyPriceDisplay(visible) {
-  showPrice = visible;
-  if (!visible && receiptList.resetColumn('price')) $('receipt-table-scroll').scrollTop = 0;
+  showPrintPrice = visible;
   $('show-price').checked = visible;
-  for (const field of document.querySelectorAll('[data-price-field]')) field.hidden = !visible;
-  renderReceipts();
   if ($('receipt-dialog').open) renderReceiptPreview();
   updatePrintPreview();
 }
@@ -1663,8 +1760,10 @@ async function start() {
   $('receipt-create').hidden = !canEdit;
   canManageMasters = auth.allows(session, appId, 'admin');
   for (const button of document.querySelectorAll('[data-master-create]')) button.hidden = !canManageMasters;
+  priceMarkForm.hidden = !canManageMasters;
+  $('price-mark-edit-heading').hidden = !canManageMasters;
   applyPriceDisplay(localStorage.getItem(priceDisplayKey) !== 'false');
-  await load(currentYear, true);
+  await Promise.all([load(currentYear, true), loadPriceMarkRules()]);
   $('price-display').hidden = false;
   $('workspace').hidden = false;
   setStatus('');
