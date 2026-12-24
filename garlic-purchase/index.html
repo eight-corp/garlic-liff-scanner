@@ -14,7 +14,7 @@
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"
     integrity="sha384-lQXOAyZwHXE55JFyrOMB7nY2Wv+m5ZWNtJcHrd1rceRQXAYNLak8ukN5TjBTcIwz"
     crossorigin="anonymous" defer></script>
-  <script src="app.js?v=price-mark-rules" defer></script>
+  <script src="app.js?v=price-mark-inclusive" defer></script>
   <link rel="stylesheet" href="../shared/business-tabs.css?v=1">
   <link rel="stylesheet" href="../shared/business-header.css?v=1">
   <script src="../shared/business-header.js?v=1" defer></script>
@@ -146,11 +146,13 @@
       <section class="price-mark-settings" aria-labelledby="price-mark-title">
         <h2 id="price-mark-title">ラベルの価格マーク</h2>
         <form id="price-mark-form" hidden>
-          <label>設定価格<input name="threshold" type="number" min="0" max="999999999" step="any" required></label>
+          <label>設定価格<input name="threshold" type="number" min="0" max="999999999" step="any" autocomplete="off" required></label>
           <label>マーク（1文字）<input name="mark" type="text" required></label>
           <label>表示条件<select name="condition" required>
-            <option value="above">設定価格より上</option>
-            <option value="below">設定価格より下</option>
+            <option value="above">より上</option>
+            <option value="at_least">以上</option>
+            <option value="at_most">以下</option>
+            <option value="below">より下</option>
             <option value="disabled">無効</option>
           </select></label>
           <button id="price-mark-submit" class="primary" type="submit">追加</button>

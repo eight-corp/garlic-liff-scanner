@@ -8,7 +8,6 @@ const supplierKinds = ['農家', '業者'];
 const supplierLabel = kind => kind === '業者' ? '業者' : '生産者';
 const producerChangeKey = 'garlic.producers.changed';
 const priceDisplayKey = 'garlic.purchase.showPrice';
-const priceMarkLabels = {above: '設定価格より上', below: '設定価格より下', disabled: '無効'};
 const auth = window.BusinessAuth;
 auth.init(window.BusinessConfig.url, window.BusinessConfig.key);
 
@@ -327,11 +326,12 @@ function renderMasters() {
 }
 
 const priceMarkForm = $('price-mark-form');
+const priceMarkLabels = new Map([...priceMarkForm.elements.condition.options].map(option => [option.value, option.label]));
 
 function renderPriceMarkRules() {
   $('price-mark-rows').innerHTML = priceMarkRules.map(rule =>
     '<tr><td>¥' + number(rule.threshold) + '</td><td>' + escapeHtml(rule.mark) + '</td><td>' +
-    escapeHtml(priceMarkLabels[rule.condition]) + '</td>' +
+    escapeHtml(priceMarkLabels.get(rule.condition)) + '</td>' +
     (canManageMasters ? '<td><button type="button" data-price-mark="' + escapeHtml(rule.id) +
       '" aria-label="' + escapeHtml(rule.mark) + 'の価格マーク設定を編集">編集</button></td>' : '') + '</tr>'
   ).join('') || '<tr><td colspan="' + (canManageMasters ? 4 : 3) + '">価格マークの設定はありません。</td></tr>';
@@ -778,10 +778,16 @@ function matchingPriceMarks(receipt) {
   if (!prices.length) return '';
   const low = Math.min(...prices);
   const high = Math.max(...prices);
-  return priceMarkRules.filter(rule =>
-    (rule.condition === 'below' && low < Number(rule.threshold)) ||
-    (rule.condition === 'above' && high > Number(rule.threshold))
-  ).map(rule => rule.mark).join(' ');
+  return priceMarkRules.filter(({condition, threshold}) => {
+    const price = Number(threshold);
+    switch (condition) {
+      case 'above': return high > price;
+      case 'at_least': return high >= price;
+      case 'at_most': return low <= price;
+      case 'below': return low < price;
+      default: return false;
+    }
+  }).map(rule => rule.mark).join(' ');
 }
 
 // Positions and sizes in PDF points from the Excel A4 landscape printout.
@@ -1760,6 +1766,7 @@ async function start() {
   $('receipt-create').hidden = !canEdit;
   canManageMasters = auth.allows(session, appId, 'admin');
   for (const button of document.querySelectorAll('[data-master-create]')) button.hidden = !canManageMasters;
+  editPriceMark();
   priceMarkForm.hidden = !canManageMasters;
   $('price-mark-edit-heading').hidden = !canManageMasters;
   applyPriceDisplay(localStorage.getItem(priceDisplayKey) !== 'false');
