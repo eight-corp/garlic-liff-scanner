@@ -775,7 +775,7 @@ function receiptMarks(receipt) {
 
 function matchingPriceMarks(receipt) {
   const prices = [receipt.price_low, receipt.price_high].filter(price => price != null).map(Number);
-  if (!prices.length) return '';
+  if (!prices.length) return [];
   const low = Math.min(...prices);
   const high = Math.max(...prices);
   return priceMarkRules.filter(({condition, threshold}) => {
@@ -787,7 +787,7 @@ function matchingPriceMarks(receipt) {
       case 'below': return low < price;
       default: return false;
     }
-  }).map(rule => rule.mark).join(' ');
+  }).map(rule => rule.mark);
 }
 
 // Positions and sizes in PDF points from the Excel A4 landscape printout.
@@ -800,6 +800,7 @@ const cardBodyBottom = 158.06;
 const cardWidth = 180.74;
 const cardHeadingWidth = 56.46;
 const cardPriceMarkRight = cardWidth - 1.44;
+const cardPriceMarkMaxWidth = 18;
 const cardSupplierRow = 1;
 const cardQrColumnLeft = 136;
 const cardFooterBaseline = 168.38;
@@ -889,8 +890,11 @@ function labelCard(r, index, priceReceipt = r) {
   const besideQrWidth = cardQrColumnLeft - cardHeadingWidth - 8;
   const selected = receiptMarks(r);
   const priceMarks = matchingPriceMarks(r);
-  const priceMarkBottom = (rowTop(3) - .6).toFixed(2);
-  const priceMarkFontSize = (9.2 * rowScale).toFixed(2);
+  const priceMarkStack = priceMarks.length ?
+    '<g class="card-price-marks" font-size="' + (10.5 * rowScale).toFixed(2) +
+    '" data-top-y="' + (rowTop(2) + .6).toFixed(2) + '" data-bottom-y="' + (rowTop(3) - .6).toFixed(2) + '">' +
+    priceMarks.map(mark => '<text class="card-price-mark card-mark-text" text-anchor="end">' +
+      escapeHtml(mark) + '</text>').join('') + '</g>' : '';
   const markFontSize = (8.64 * rowScale).toFixed(2);
   const centers = [129.74, 148.87, 169.16];
   const radii = [8.5, 10.43, 9.85];
@@ -907,10 +911,8 @@ function labelCard(r, index, priceReceipt = r) {
     rowText(0, r.receipt_date ? dateLabel(r.receipt_date) : '', 118.86, 18.06, 15.48, {width: 120}) +
     cardText(managementNo(r), besideQrCenter, supplierCenterY, 20.64 * rowScale,
       {width: besideQrWidth, bold: true, centered: true}) +
-    rowText(2, r.grade, 119.04, 19.64, 20.64, {width: 118.08}) +
-    (priceMarks ? '<text class="card-price-mark card-mark-text" data-fit-width="118.08" text-anchor="end" x="' +
-      cardPriceMarkRight + '" y="' + priceMarkBottom + '" data-bottom-y="' + priceMarkBottom + '" font-size="' +
-      priceMarkFontSize + '">' + escapeHtml(priceMarks) + '</text>' : '') +
+    '<g class="card-grade-name">' + rowText(2, r.grade, 119.04, 19.64, 20.64, {width: 118.08}) + '</g>' +
+    priceMarkStack +
     rowText(3, r.brix == null ? '' : number(r.brix), 89.52, 19.98, 20.64, {width: 61}) +
     '<text class="card-mark-text" x="125.42" y="' + rowY(3, 16.14) + '" font-size="' +
     markFontSize + '" letter-spacing=".12">白・黒・むき</text>' + circles +
@@ -922,23 +924,67 @@ function labelCard(r, index, priceReceipt = r) {
 
 const cardTextMetrics = document.createElement('canvas').getContext('2d');
 
+function fitCardPriceMarks(container) {
+  const cardLayouts = [...container.querySelectorAll('.card-price-marks')].map(group => {
+    const marks = [...group.children];
+    const fontSize = Number(group.getAttribute('font-size'));
+    const {fontFamily} = getComputedStyle(marks[0]);
+    cardTextMetrics.font = fontSize + 'px ' + fontFamily;
+    cardTextMetrics.textAlign = 'right';
+    const ink = marks.map(mark => cardTextMetrics.measureText(mark.textContent));
+    cardTextMetrics.textAlign = 'start';
+    const gap = .8;
+    const bottom = Number(group.dataset.bottomY);
+    const naturalHeight = ink.reduce((sum, glyph) => sum + glyph.actualBoundingBoxAscent + glyph.actualBoundingBoxDescent, 0) +
+      (marks.length - 1) * gap;
+    const widestMark = Math.max(...ink.map(glyph => glyph.actualBoundingBoxLeft + glyph.actualBoundingBoxRight));
+    const scale = Math.min(1, (bottom - Number(group.dataset.topY)) / naturalHeight, cardPriceMarkMaxWidth / widestMark);
+    let top = bottom - naturalHeight * scale;
+    const positions = ink.map(glyph => {
+      const x = cardPriceMarkRight / scale - glyph.actualBoundingBoxRight;
+      const y = top / scale + glyph.actualBoundingBoxAscent;
+      const markBottom = (y + glyph.actualBoundingBoxDescent) * scale;
+      const position = {x, y, top, bottom: markBottom, left: (x - glyph.actualBoundingBoxLeft) * scale};
+      top = markBottom + gap * scale;
+      return position;
+    });
+
+    const grade = group.parentElement.querySelector('.card-grade-name text');
+    let gradeWidth;
+    if (grade) {
+      const style = getComputedStyle(grade);
+      cardTextMetrics.font = style.fontSize + ' ' + style.fontFamily;
+      const gradeInk = cardTextMetrics.measureText(grade.textContent);
+      const gradeY = Number(grade.getAttribute('y'));
+      const gradeTop = gradeY - gradeInk.actualBoundingBoxAscent;
+      const gradeBottom = gradeY + gradeInk.actualBoundingBoxDescent;
+      const overlappingMarks = positions.filter(mark => mark.top < gradeBottom + .4 && mark.bottom > gradeTop - .4);
+      if (overlappingMarks.length) {
+        const markLeft = Math.min(...overlappingMarks.map(mark => mark.left));
+        const availableWidth = 2 * (markLeft - 1 - Number(grade.getAttribute('x')));
+        if (grade.getComputedTextLength() > availableWidth) gradeWidth = availableWidth;
+      }
+    }
+    return {group, marks, positions, scale, grade, gradeWidth};
+  });
+
+  for (const {group, marks, positions, scale, grade, gradeWidth} of cardLayouts) {
+    if (scale < 1) group.setAttribute('transform', 'scale(' + scale + ')');
+    marks.forEach((mark, index) => {
+      mark.setAttribute('x', positions[index].x.toFixed(2));
+      mark.setAttribute('y', positions[index].y.toFixed(2));
+    });
+    if (gradeWidth != null) {
+      grade.setAttribute('textLength', gradeWidth.toFixed(2));
+      grade.setAttribute('lengthAdjust', 'spacingAndGlyphs');
+    }
+  }
+}
+
 function fitCardText(container) {
   const oversized = [];
-  const priceMarks = [];
   for (const field of container.querySelectorAll('[data-fit-width]')) {
     const width = Number(field.dataset.fitWidth);
-    if (field.hasAttribute('data-bottom-y')) {
-      const {fontSize, fontFamily} = getComputedStyle(field);
-      cardTextMetrics.font = fontSize + ' ' + fontFamily;
-      cardTextMetrics.textAlign = 'right';
-      const metrics = cardTextMetrics.measureText(field.textContent);
-      cardTextMetrics.textAlign = 'start';
-      const scale = Math.min(1, width / metrics.width);
-      const y = Number(field.dataset.bottomY) - (Number.isFinite(metrics.actualBoundingBoxDescent) ? metrics.actualBoundingBoxDescent : 0);
-      const x = cardPriceMarkRight - (Number.isFinite(metrics.actualBoundingBoxRight) ? metrics.actualBoundingBoxRight * scale : 0);
-      priceMarks.push({field, x, y, width, scale});
-      continue;
-    }
     const measured = field.getComputedTextLength();
     if (measured <= width) continue;
     const baseSize = Number(field.getAttribute('font-size'));
@@ -955,14 +1001,6 @@ function fitCardText(container) {
     field.setAttribute('textLength', String(width));
     field.setAttribute('lengthAdjust', 'spacingAndGlyphs');
   }
-  for (const {field, x, y, width, scale} of priceMarks) {
-    field.setAttribute('x', x.toFixed(2));
-    field.setAttribute('y', y.toFixed(2));
-    if (scale < 1) {
-      field.setAttribute('textLength', String(width));
-      field.setAttribute('lengthAdjust', 'spacingAndGlyphs');
-    }
-  }
   const centered = [...container.querySelectorAll('[data-center-y]')].map(field => {
     const {fontSize, fontFamily} = getComputedStyle(field);
     cardTextMetrics.font = fontSize + ' ' + fontFamily;
@@ -973,6 +1011,7 @@ function fitCardText(container) {
     return {field, y: Number(field.dataset.centerY) + (Number.isFinite(offset) ? offset : 0)};
   });
   for (const {field, y} of centered) field.setAttribute('y', y.toFixed(3));
+  fitCardPriceMarks(container);
 }
 
 function renderSheet(cards) {
