@@ -38,7 +38,7 @@ try {
   completed=await rpc('office','orders_approve',shipmentOrder());
   completed=await rpc('sales','orders_save_progress',{...shipmentOrder(),p_changes:[{item_id:s.itemId,status:'working',prepared_cases:10,prepared_loose:0}]});
   await rpc('sales','orders_ship',{...shipmentOrder(),p_shipment_id:crypto.randomUUID(),p_data:{shipped_on:today,carrier_id:s.carrier.id,tracking_no:'TEST-001',items:[{item_id:s.itemId,quantity:10}]}});
-  for(const width of [1440,820,390,320]){
+  for(const width of [1440,1200,820,390,320]){
     const context=await browser.newContext({viewport:{width,height:900},timezoneId:'Asia/Tokyo',serviceWorkers:'block'});
     try {
       await context.addInitScript(()=>localStorage.setItem('business.session.v1','mock-session'));
@@ -65,6 +65,25 @@ try {
       const summary=page.locator('#progress-filter-summary');
       const waitRows=count=>page.waitForFunction(n=>document.querySelectorAll('#order-list-rows tr[data-order]').length===n,count);
       await waitRows(5);
+      const desktop=width>=1200;
+      const layout=async expected=>assert.equal(await page.evaluate(()=>{
+        const sidebar=document.querySelector('.order-sidebar'),nav=document.querySelector('.main-nav');
+        const view=document.querySelector('#view'),table=document.querySelector('#progress-column-table').parentElement;
+        const tools=document.querySelector('#order-sidebar-tools');
+        if(getComputedStyle(nav).position==='fixed'){
+          return !tools.children.length&&view.contains(document.querySelector('.progress-flow'))?'bottom':'invalid';
+        }
+        const buttons=[...nav.querySelectorAll('button')].map(button=>button.getBoundingClientRect());
+        return buttons.every((box,index)=>index===0||box.top>=buttons[index-1].bottom)
+          &&sidebar.getBoundingClientRect().right<=table.getBoundingClientRect().left
+          &&sidebar.contains(document.querySelector('#progress-tabs'))
+          &&sidebar.contains(document.querySelector('.progress-quick-filters'))
+          &&sidebar.contains(document.querySelector('.progress-layout-switch'))
+          &&sidebar.contains(document.querySelector('#progress-card-filters'))
+          &&table.getBoundingClientRect().top-view.getBoundingClientRect().top<100
+          ?'left':'invalid';
+      }),expected);
+      await layout(desktop?'left':'bottom');
       assert.deepEqual(await page.locator('#progress-column-table thead th span').allTextContents(),['状態','出荷日','納品先','商品名・画像','準備残数','出荷可能数','出荷済数','合計注文数']);
       const overdueRow=rows.filter({has:page.locator('.progress-overdue-date')});
       assert.equal(await overdueRow.locator('.progress-overdue-date').innerText(),dateLabel(yesterday));
@@ -140,6 +159,15 @@ try {
       await page.getByRole('button',{name:'表形式',exact:true}).click();await waitRows(1);
       assert.equal(await rows.first().getAttribute('data-order'),s.orderId);
       assert.match(await summary.innerText(),new RegExp(dateLabel(today)));
+      if(desktop){
+        await page.setViewportSize({width:820,height:900});
+        await page.waitForFunction(()=>document.querySelector('#view').contains(document.querySelector('#progress-tabs')));
+        await layout('bottom');
+        await page.setViewportSize({width,height:900});
+        await page.waitForFunction(()=>document.querySelector('.order-sidebar').contains(document.querySelector('#progress-tabs')));
+        await layout('left');
+        assert.equal(await rows.first().getAttribute('data-order'),s.orderId);
+      }
       await clear.click();await waitRows(5);
       await todayButton.click();await waitRows(3);
       await work.getByRole('button',{name:'準備残あり',exact:true}).click();await waitRows(0);
@@ -165,7 +193,11 @@ try {
       await page.waitForFunction(()=>document.querySelector('.daily-status-counts tbody td:last-child')?.textContent==='1');
       assert.match(await page.locator('#shipping-period-label').innerText(),new RegExp(dateLabel(tomorrow)));
       assert.equal(await shippingNav.getByRole('button',{name:'明日分',exact:true}).getAttribute('aria-pressed'),'true');
-      assert.equal(await page.locator('#shipping-nav').evaluate(nav=>Math.abs(nav.getBoundingClientRect().bottom-document.querySelector('.main-nav').getBoundingClientRect().top)<1),true);
+      assert.equal(await shippingNav.evaluate((nav,desktop)=>{
+        const main=document.querySelector('.main-nav').getBoundingClientRect();
+        const box=nav.getBoundingClientRect();
+        return desktop?box.top>=main.bottom&&box.left>=main.left:Math.abs(box.bottom-main.top)<1;
+      },desktop),true);
       await shippingNav.getByRole('button',{name:'全部',exact:true}).click();
       await page.waitForFunction(()=>document.querySelector('.daily-status-counts tbody td:last-child')?.textContent==='5');
       await page.getByRole('button',{name:'進捗一覧',exact:true}).click();

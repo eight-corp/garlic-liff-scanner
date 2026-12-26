@@ -85,8 +85,10 @@ try {
       const mainTabs=['注文入力','進捗一覧','出荷集計','注文検索','設定'];
       assert.deepEqual(await page.locator('.main-nav button:visible').allTextContents(),mainTabs);
       assert.equal(await page.locator('#view').evaluate(view=>{
-        const flow=view.querySelector('.progress-flow'),tabs=view.querySelector('#progress-tabs'),table=view.querySelector('#progress-column-table').parentElement;
+        const flow=document.querySelector('.progress-flow'),tabs=document.querySelector('#progress-tabs'),table=view.querySelector('#progress-column-table').parentElement;
         const heading=view.querySelector('.progress-heading');
+        if(getComputedStyle(document.querySelector('.main-nav')).position!=='fixed')
+          return flow.closest('.order-sidebar')===tabs.closest('.order-sidebar')&&heading.nextElementSibling===table;
         return heading.nextElementSibling===flow&&flow.nextElementSibling===tabs&&tabs.nextElementSibling===table
           &&Math.abs(table.getBoundingClientRect().top-tabs.getBoundingClientRect().bottom)<2;
       }),true);
@@ -1547,7 +1549,8 @@ try {
         p_items:[{id:crypto.randomUUID(),product_id:s.black.id,quantity:0,loose_quantity:5}]});
       const flow=office.getByRole('region',{name:'ステータス遷移図',exact:true});
       assert.deepEqual(await flow.locator('.progress-flow-stage .badge').allTextContents(),['注文入力','事務確認待ち','作業前','作業中','一部出荷準備完了','出荷準備完了','一部出荷','出荷済み']);
-      assert.match(await flow.innerText(),/差戻し.*再確認を依頼/);
+      if(await flow.locator('.progress-flow-sidebar-label').isVisible())assert.equal(await flow.innerText(),'状態遷移図');
+      else assert.match(await flow.innerText(),/差戻し.*再確認を依頼/);
       await flow.getByRole('button',{name:'状態遷移図の詳細を開く'}).click();
       const flowDetail=office.getByRole('dialog',{name:'状態遷移図',exact:true});
       assert.equal(await flowDetail.locator('.progress-flow-card').count(),9);
@@ -1909,7 +1912,7 @@ async function assertDeviceLayouts(sales,admin,clientName,productName){
     await sales.getByRole('region',{name:'注文検索結果の表'}).waitFor();
     await checkPage(sales);
     for(const name of ['商品一覧','取引先一覧','配送業者一覧']){
-      await admin.getByRole('button',{name,exact:true}).click();
+      await openSettings(admin,name);
       await admin.getByRole('region',{name:name+'の表'}).waitFor();
       await checkPage(admin);
     }
@@ -1927,10 +1930,11 @@ async function assertCenteredFilterHeadings(table){
   assert.ok(await headings.count()>0);
   assert.ok(await headings.evaluateAll(rows=>rows.every(row=>{
     const [label,button]=row.children;
-    const text=label.getBoundingClientRect();
+    const text=label.getBoundingClientRect(),area=row.getBoundingClientRect();
+    const right=button.getClientRects().length?button.getBoundingClientRect().left:area.right;
     return getComputedStyle(label).textAlign==='center'&&
-      Math.abs(text.left-row.getBoundingClientRect().left)<1&&
-      Math.abs(text.right-button.getBoundingClientRect().left)<1;
+      Math.abs(text.left-area.left)<1&&
+      Math.abs(text.right-right)<1;
   })));
 }
 

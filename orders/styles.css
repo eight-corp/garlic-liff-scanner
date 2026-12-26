@@ -294,6 +294,7 @@ body:has(.order-subnav:not([hidden])) { padding-bottom: calc(var(--business-tab-
 .progress-flow { overflow-x: auto; max-width: 100%; margin-bottom: 10px; border: 1px solid var(--line); border-radius: 5px; background: #fff; }
 .progress-flow-trigger { display: block; min-width: 100%; width: max-content; min-height: 0; padding: 5px 10px; border: 0; background: transparent; color: inherit; cursor: pointer; text-align: start; }
 .progress-flow-trigger:hover { background: #f3f7f4; }
+.progress-flow-sidebar-label { display: none; }
 .progress-flow-trigger:focus-visible, .table-wrap:focus-visible { outline: 3px solid #438dc5; outline-offset: -3px; }
 .progress-flow-stages, .progress-flow-stage { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .progress-flow-stage:not(:last-child)::after { content: '→'; color: var(--muted); }
@@ -416,6 +417,85 @@ body:has(.order-subnav:not([hidden])) { padding-bottom: calc(var(--business-tab-
 .dialog-header > :last-child { flex-shrink: 0; }
 #notice > span, .shipment-entry strong, .shipment-entry p { min-width: 0; overflow-wrap: anywhere; }
 #notice .icon-button { flex: none; }
+
+@media screen and (min-width: 1200px) and (hover: hover) and (pointer: fine) {
+  body:has(.order-workspace) { padding-bottom: 0; }
+  .order-workspace { display: grid; grid-template-columns: clamp(184px,14vw,220px) minmax(0,1fr); align-items: start; }
+  .order-sidebar {
+    position: sticky;
+    top: var(--order-header-height,80px);
+    max-height: calc(100dvh - var(--order-header-height,80px));
+    overflow: auto;
+    overscroll-behavior-y: contain;
+    scrollbar-gutter: stable;
+    padding: 9px 8px 16px 10px;
+    border-inline-end: 1px solid var(--line);
+    background: #f3f6f4;
+  }
+  .order-workspace > main { width: 100%; max-width: none; padding: 9px 14px 24px; }
+  .order-sidebar :is(.main-nav.business-tab-bar,.order-subnav) {
+    position: static;
+    display: grid;
+    grid-auto-flow: row;
+    grid-auto-columns: minmax(0,1fr);
+    height: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    backdrop-filter: none;
+    overflow: visible;
+  }
+  .order-sidebar .order-subnav { margin-top: 8px; padding-inline-start: 10px; }
+  .order-sidebar :is(.main-nav.business-tab-bar,.order-subnav) > button {
+    min-height: 34px;
+    height: auto;
+    padding: 5px 7px;
+    justify-content: flex-start;
+    flex-direction: row;
+    gap: 7px;
+    font-size: 15px;
+    text-align: left;
+  }
+  #order-sidebar-tools:not(:empty) { display: grid; gap: 8px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+  #order-sidebar-tools > .row,
+  .order-sidebar :is(.progress-tabs,.progress-filter-area,.progress-quick-filters,.progress-filter-summary,.progress-layout-switch,.progress-card-filters,.filters) {
+    display: grid;
+    grid-template-columns: minmax(0,1fr);
+    gap: 4px;
+    align-items: stretch;
+  }
+  .order-sidebar .progress-filter-area { gap: 7px; }
+  .order-sidebar .progress-tabs { overflow: visible; }
+  .order-sidebar .progress-tabs button { max-width: none; min-height: 32px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 4px; text-align: left; font-size: 15px; }
+  .order-sidebar :is(.progress-layout-switch button,.progress-quick-filters button,.progress-card-filters button,.row > button,.filters button) {
+    justify-content: flex-start;
+    min-height: 32px;
+    padding: 4px 8px;
+    white-space: normal;
+    font-size: 14px;
+    text-align: left;
+  }
+  .order-sidebar .progress-card-filters { padding: 0; border: 0; }
+  .order-sidebar .progress-card-filters > button { justify-content: space-between; background-color: #fff; }
+  .order-sidebar .progress-card-filters > button:is(:hover,.filtered,[aria-expanded=true]) { background-color: #d5e7dd; }
+  .order-sidebar .progress-filter-summary > span { font-size: 14px; }
+  .order-sidebar .progress-flow { margin: 0; }
+  .order-sidebar .progress-flow-trigger { width: 100%; padding: 6px 8px; font-size: 14px; }
+  .order-sidebar .progress-flow-stages { display: none; }
+  .order-sidebar .progress-flow-sidebar-label { display: inline; }
+  .order-sidebar .filters { margin: 0; padding: 0; border: 0; }
+  .order-sidebar .filters label { width: auto; font-size: 14px; }
+  .order-sidebar .filters input { padding-inline: 6px; }
+  .order-sidebar .pager { justify-content: flex-start; gap: 3px; margin: 0; flex-wrap: wrap; font-size: 13px; }
+  .order-sidebar .pager .icon-button { width: 30px; height: 32px; }
+  .order-workspace .page-heading { margin-bottom: 6px; }
+  #progress-column-table .column-filter-toggle { display: none; }
+}
+
+@media print {
+  .order-sidebar { display: none !important; }
+  body:has(dialog[open]) .order-workspace > main { display: none; }
+}
 @media (max-width: 1024px) {
 
   main { padding-inline: 16px; }
