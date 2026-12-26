@@ -57,6 +57,9 @@ function synchronizedTime(){
 }
 const todayInTokyo=(offset=0)=>new Date(synchronizedTime()+tokyoOffsetMillis+offset*dayMillis).toISOString().slice(0,10);
 const shipmentDatePresets={today:'今日出荷分',tomorrow:'明日出荷分'};
+const workPresets={unprepared:'準備残あり',ready:'出荷可能',shipped:'出荷済み'};
+const progressPresets={'ship-date-preset':shipmentDatePresets,'work-preset':workPresets};
+const presetFields={'ship-date-preset':'shipDatePresets','work-preset':'workPresets'};
 const presetDate=preset=>date(todayInTokyo(preset==='tomorrow'?1:0));
 function updateHeaderClock(){
   const now=new Date(synchronizedTime());
@@ -77,7 +80,7 @@ function syncHeaderClock(serverTime,startedAt){
 }
 
 const state={progressTab:'',shippingPeriod:'all',progressDay:null,lastVersionCheck:null,session:null,boot:null,view:'progress',settingsView:'master',master:'products',masterQuery:'',list:{rows:[],total:0},version:0,load:0,detail:null,draft:null,entryDraft:null,entryDirty:false,entrySaving:false,progressCategoryDirty:false,progressCategorySaving:false,dirty:false,actionDirty:false,progressDrafts:new Map(),detailNotice:'',syncing:false,filters:{
-  progress:{columns:{},shipDatePresets:[],offset:0},
+  progress:{columns:{},shipDatePresets:[],workPresets:[],offset:0},
   products:{columns:{}},
   clients:{columns:{}},
   search:{q:'',department:'',status:'',start:'',end:'',mine:false,open:false,offset:0}
@@ -100,7 +103,8 @@ const selectedColumnValue=(filter,value)=>filter.include?filter.include.includes
 const progressPreferencesKey=()=>`orders.progress.preferences.v1.${state.session.workerId}`;
 function saveProgressPreferences(){
   try{
-    localStorage.setItem(progressPreferencesKey(),JSON.stringify({tab:state.progressTab,columns:state.filters.progress.columns,shipDatePresets:state.filters.progress.shipDatePresets}));
+    const {columns,shipDatePresets,workPresets}=state.filters.progress;
+    localStorage.setItem(progressPreferencesKey(),JSON.stringify({tab:state.progressTab,columns,shipDatePresets,workPresets}));
   }catch{}
 }
 function restoreProgressPreferences(){
@@ -121,16 +125,18 @@ function restoreProgressPreferences(){
     state.progressTab=typeof saved.tab==='string'?saved.tab:'';
     const storedPresets=Array.isArray(saved.shipDatePresets)?saved.shipDatePresets:[saved.shipDatePreset];
     const shipDatePresets=Object.keys(shipmentDatePresets).filter(preset=>storedPresets.includes(preset));
-    state.filters.progress={columns,shipDatePresets,offset:0};
+    const savedWork=Array.isArray(saved.workPresets)?saved.workPresets:[];
+    state.filters.progress={columns,shipDatePresets,workPresets:Object.keys(workPresets).filter(preset=>savedWork.includes(preset)),offset:0};
   }catch{}
 }
 function listFilters(){
-  const {shipDatePresets,...filters}=state.filters[state.view];
+  const {shipDatePresets,workPresets:selectedWork,...filters}=state.filters[state.view];
   if(state.view==='progress'){
     filters.sort='shipping_priority';
     filters.detail_rows=true;
     filters.hide_cancelled=true;
     filters.progress_only=true;
+    if(selectedWork.length)filters.work_presets=selectedWork;
     if(state.progressTab)filters.progress_tab=state.progressTab;
     filters.columns=Object.fromEntries(progressColumns.flatMap(([key,,choices])=>{
       const filter=filters.columns[key];
@@ -211,12 +217,16 @@ function setProgressTab(id){
   $('progress-column-menu').hidePopover();
 }
 
+function progressPresetButtons(action,label){
+  return `<div class="progress-quick-filters" role="group" aria-label="${label}">${Object.entries(progressPresets[action]).map(([id,text])=>`<button type="button" class="secondary" data-action="${action}" data-preset="${id}" aria-pressed="false">${text}</button>`).join('')}</div>`;
+}
+
 function renderList(){
   const progress=state.view==='progress',columns=progress?progressColumns:searchColumns;
   if(!progress||!$('progress-column-table')){
     unobserveProductPhotos($('view'));
     $('view').innerHTML=`<div class="page-heading${progress?' progress-heading':''}"><div><h2>${progress?'進捗一覧':'過去注文検索'}</h2><div id="order-list-count" class="muted"></div></div>
-      ${progress?`<div class="progress-filter-area"><div class="progress-date-presets" role="group" aria-label="出荷日の絞り込み">${Object.entries(shipmentDatePresets).map(([id,label])=>`<button type="button" class="secondary" data-action="ship-date-preset" data-preset="${id}" aria-pressed="false">${label}</button>`).join('')}</div><div id="progress-filter-summary" class="progress-filter-summary" aria-label="現在の絞り込み条件"></div></div><div class="row">${button('clear-filters','絞り込み解除','reset')}</div>`:''}</div>
+      ${progress?`<div class="progress-filter-area">${progressPresetButtons('ship-date-preset','出荷日の絞り込み')}${progressPresetButtons('work-preset','作業状況の絞り込み')}<div id="progress-filter-summary" class="progress-filter-summary" aria-label="現在の絞り込み条件"></div></div><div class="row">${button('clear-filters','絞り込み解除','reset')}</div>`:''}</div>
     ${progress?`${progressFlow()}<div id="progress-tabs" class="progress-tabs" role="group" aria-label="進捗一覧のタブ"></div>`:filterForm()}${tableRegion(progress?'進捗一覧の表':'注文検索結果の表')}<table class="list-table" ${progress?'id="progress-column-table"':''}><thead><tr>
       ${columns.map(([key,label])=>progress?columnHeading(key,label):`<th>${label}</th>`).join('')}
     </tr></thead><tbody id="order-list-rows"></tbody></table><div id="order-list-empty" class="empty" hidden>該当する注文はありません</div></div>
@@ -267,9 +277,12 @@ function updateProgressFilterSummary(){
     if(filter.exclude?.length)parts.push(`${describe(filter.exclude)}を除外`);
     conditions.push([label,parts.join(' ／ ')]);
   }
-  const presets=state.filters.progress.shipDatePresets;
-  for(const preset of presets)conditions.push(['出荷日',`${shipmentDatePresets[preset]}（${presetDate(preset)}）`]);
-  document.querySelectorAll('[data-action="ship-date-preset"]').forEach(control=>control.setAttribute('aria-pressed',String(presets.includes(control.dataset.preset))));
+  const filters=state.filters.progress;
+  for(const preset of filters.shipDatePresets)conditions.push(['出荷日',`${shipmentDatePresets[preset]}（${presetDate(preset)}）`]);
+  if(filters.workPresets.length)conditions.push(['作業状況',filters.workPresets.map(preset=>workPresets[preset]).join(' または ')]);
+  $('view').querySelectorAll('.progress-quick-filters button').forEach(control=>{
+    control.setAttribute('aria-pressed',String(filters[presetFields[control.dataset.action]].includes(control.dataset.preset)));
+  });
   const html=conditions.length?conditions.map(([label,value])=>`<span><strong>${esc(label)}</strong>　${esc(value)}</span>`).join(''):'<strong>絞り込みなし</strong>';
   if(summary.innerHTML!==html)summary.innerHTML=html;
 }
@@ -281,7 +294,8 @@ function updateColumnIndicators(){
     el.classList.toggle('filtered',!!filters[el.dataset.column]);
     el.setAttribute('aria-expanded',String(columnMenu?.key===el.dataset.column&&$('progress-column-menu').matches(':popover-open')));
   });
-  $('view').querySelector('[data-action="clear-filters"],[data-action="clear-master-filters"]').disabled=!Object.keys(filters).length&&!(table.id==='progress-column-table'&&state.filters.progress.shipDatePresets.length);
+  const progress=state.filters.progress;
+  $('view').querySelector('[data-action="clear-filters"],[data-action="clear-master-filters"]').disabled=!Object.keys(filters).length&&!(table.id==='progress-column-table'&&(progress.shipDatePresets.length||progress.workPresets.length));
   if(table.id==='progress-column-table')updateProgressFilterSummary();
 }
 function placeColumnMenu(){
@@ -2380,9 +2394,9 @@ document.addEventListener('click',async event=>{
     return;
   }
   if(action==='column-filter'){openColumnMenu(control);return;}
-  if(action==='ship-date-preset'&&state.view==='progress'){
-    const f=state.filters.progress,preset=control.dataset.preset;
-    f.shipDatePresets=Object.keys(shipmentDatePresets).filter(id=>id===preset?!f.shipDatePresets.includes(id):f.shipDatePresets.includes(id));
+  if(Object.hasOwn(presetFields,action)&&state.view==='progress'){
+    const f=state.filters.progress,preset=control.dataset.preset,field=presetFields[action];
+    f[field]=f[field].includes(preset)?f[field].filter(id=>id!==preset):[...f[field],preset];
     f.offset=0;
     $('progress-column-menu').hidePopover();clearTimeout(columnRefresh);
     saveProgressPreferences();updateColumnIndicators();void loadList();return;
@@ -2398,7 +2412,7 @@ document.addEventListener('click',async event=>{
   }
   if(action==='clear-filters'){
     if(state.view==='progress'){
-      $('progress-column-menu').hidePopover();clearTimeout(columnRefresh);state.filters.progress={columns:{},shipDatePresets:[],offset:0};
+      $('progress-column-menu').hidePopover();clearTimeout(columnRefresh);state.filters.progress={columns:{},shipDatePresets:[],workPresets:[],offset:0};
       saveProgressPreferences();
       updateColumnIndicators();
     }else state.filters.search={q:'',department:'',status:'',start:'',end:'',mine:false,open:false,offset:0};

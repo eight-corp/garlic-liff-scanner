@@ -652,6 +652,7 @@ declare v_result jsonb; v_offset integer:=greatest(0,coalesce((p_filters->>'offs
   v_day_start timestamptz:=date_trunc('day',now(),'Asia/Tokyo');
   v_categories jsonb;
   v_columns jsonb:=case when jsonb_typeof(p_filters->'columns')='object' then p_filters->'columns' else '{}' end;
+  v_work jsonb:=case when jsonb_typeof(p_filters->'work_presets')='array' then p_filters->'work_presets' else '[]' end;
   v_facet text:=nullif(p_filters->>'facet','');
   v_term text:=lower(normalize(btrim(left(coalesce(p_filters->>'facet_text',''),160)),NFKC));
 begin
@@ -711,6 +712,12 @@ begin
       and (not v_hide_cancelled or o.status<>'cancelled')
       and (v_categories is null or v_categories ? p.department)
       and (not v_progress_only or orders_private.progress_line_visible(item,v_day_start))
+      and (not v_progress_only or not v_detail_rows or v_work='[]'::jsonb
+        or (v_work ? 'unprepared' and o.status='confirmed' and (
+          i.quantity>coalesce(item.shipped_quantity,0)+coalesce(item.ready_case_quantity,0)
+          or i.loose_quantity>coalesce(item.shipped_loose_quantity,0)+coalesce(item.ready_loose_quantity,0)))
+        or (v_work ? 'ready' and (item.ready_case_quantity>0 or item.ready_loose_quantity>0))
+        or (v_work ? 'shipped' and row_state.progress='shipped'))
       and (coalesce(p_filters->>'status','')='' or (p_filters->>'status')=any(row_state.statuses))
       and (coalesce(p_filters->>'mine','false')<>'true' or o.created_by=p_worker_id)
       and (coalesce(p_filters->>'open','false')<>'true' or row_state.progress not in ('shipped','cancelled'))
