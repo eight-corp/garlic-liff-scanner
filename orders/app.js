@@ -101,16 +101,18 @@ function canEditProgressCategories(){return capabilities().canMaster&&Array.isAr
 const columnText=(value,text)=>String(value).normalize('NFKC').toLowerCase().includes(text.normalize('NFKC').trim().toLowerCase());
 const selectedColumnValue=(filter,value)=>filter.include?filter.include.includes(value):!filter.exclude?.includes(value);
 const progressPreferencesKey=()=>`orders.progress.preferences.v1.${state.session.workerId}`;
+let progressLayout='table';
 function saveProgressPreferences(){
   try{
     const {columns,shipDatePresets,workPresets}=state.filters.progress;
-    localStorage.setItem(progressPreferencesKey(),JSON.stringify({tab:state.progressTab,columns,shipDatePresets,workPresets}));
+    localStorage.setItem(progressPreferencesKey(),JSON.stringify({tab:state.progressTab,columns,shipDatePresets,workPresets,progressLayout}));
   }catch{}
 }
 function restoreProgressPreferences(){
   try{
     const saved=JSON.parse(localStorage.getItem(progressPreferencesKey())||'null');
     if(!saved)return;
+    progressLayout=saved.progressLayout==='cards'?'cards':'table';
     const columns={};
     for(const [key] of progressColumns){
       const stored=saved.columns?.[key];
@@ -167,22 +169,47 @@ function progressQuantityDisplay(total,cases,loose,highlight=''){
   return `<strong class="progress-quantity-total${emphasis}">${amount}</strong>
     ${cases==null?'':`<small class="progress-quantity-breakdown${emphasis}">${number(cases)} ケース / バラ ${number(loose)} 個</small>`}`;
 }
+function progressDeliveryLabel(order){
+  const {client_name:client,delivery_name:delivery}=order;
+  return client&&delivery&&client!==delivery?client+' / '+delivery:delivery||client||'';
+}
+function orderLink(order,label){
+  return `<button type="button" class="order-link" data-action="open-order" data-id="${esc(order.id)}" aria-label="${esc(label)}の注文を開く">${esc(label)}</button>`;
+}
+function progressShipDate(order,currentDate){
+  const shipDate=date(order.requested_ship_date);
+  const status=order.line_progress??order.progress;
+  if(order.requested_ship_date&&order.requested_ship_date<currentDate&&status!=='shipped'&&status!=='cancelled')
+    return `<strong class="progress-overdue-date">${shipDate}</strong>`;
+  return order.requested_ship_date===currentDate?`<strong>${shipDate}</strong>`:shipDate;
+}
+function progressCards(){
+  const products=new Map(state.boot.products.map(product=>[product.id,product]));
+  const currentDate=todayInTokyo();
+  return state.list.rows.map(order=>`<article class="progress-card" data-order="${esc(order.id)}">
+    <div class="progress-card-status">${progressBadges(order.line_statuses??[order.line_progress??order.progress])}</div>
+    <div class="progress-card-product">${lineProductWithPhotos(products.get(order.product_id),esc(order.product_name??'—'))}</div>
+    <dl class="progress-card-delivery">
+      <div><dt>納品先</dt><dd>${orderLink(order,progressDeliveryLabel(order)||'—')}</dd></div>
+      <div><dt>出荷日</dt><dd>${progressShipDate(order,currentDate)}</dd></div>
+    </dl>
+    <dl class="progress-card-quantities">
+      <div><dt>準備残数</dt><dd>${progressQuantityDisplay(order.unprepared_quantity,order.unprepared_cases,order.unprepared_loose,'progress-preparation-remaining')}</dd></div>
+      <div><dt>出荷可能数</dt><dd>${progressQuantityDisplay(order.ready_quantity,order.ready_cases,order.ready_loose,'progress-ready-to-ship')}</dd></div>
+    </dl>
+  </article>`).join('');
+}
 function listRows(columns,progress){
   const products=progress?new Map(state.boot.products.map(product=>[product.id,product])):null;
   const currentDate=progress?todayInTokyo():null;
   return state.list.rows.map((o,index,rows)=>{
     const startsOrder=progress&&index>0&&rows[index-1].id!==o.id;
     const lineProgress=o.line_progress??o.progress;
-    const shipDate=date(o.requested_ship_date);
-    const overdue=progress&&o.requested_ship_date&&o.requested_ship_date<currentDate&&lineProgress!=='shipped'&&lineProgress!=='cancelled';
-    const deliveryLabel=o.client_name&&o.delivery_name&&o.client_name!==o.delivery_name
-      ?o.client_name+' / '+o.delivery_name:o.delivery_name||o.client_name||'';
-    const orderLink=name=>`<button type="button" class="order-link" data-action="open-order" data-id="${o.id}" aria-label="${esc(name)}の注文を開く">${esc(name)}</button>`;
     const cells={
-      client_name:orderLink(o.client_name),
-      delivery_display:orderLink(deliveryLabel),
+      client_name:orderLink(o,o.client_name),
+      delivery_display:orderLink(o,progressDeliveryLabel(o)),
       delivery_name:esc(o.delivery_name),
-      requested_ship_date:overdue?`<strong class="progress-overdue-date">${shipDate}</strong>`:progress&&o.requested_ship_date===currentDate?`<strong>${shipDate}</strong>`:shipDate,
+      requested_ship_date:progress?progressShipDate(o,currentDate):date(o.requested_ship_date),
       progress:progress?progressBadges(o.line_statuses??[lineProgress]):badge(o.progress),
       product_name:progress?lineProductWithPhotos(products.get(o.product_id),esc(o.product_name??'—')):'',
       packed_quantity:progressQuantityDisplay(o.packed_quantity,o.ordered_cases,o.ordered_loose),
@@ -226,20 +253,36 @@ function renderList(){
   if(!progress||!$('progress-column-table')){
     unobserveProductPhotos($('view'));
     $('view').innerHTML=`<div class="page-heading${progress?' progress-heading':''}"><div><h2>${progress?'進捗一覧':'過去注文検索'}</h2><div id="order-list-count" class="muted"></div></div>
-      ${progress?`<div class="progress-filter-area">${progressPresetButtons('ship-date-preset','出荷日の絞り込み')}${progressPresetButtons('work-preset','作業状況の絞り込み')}<div id="progress-filter-summary" class="progress-filter-summary" aria-label="現在の絞り込み条件"></div></div><div class="row">${button('clear-filters','絞り込み解除','reset')}</div>`:''}</div>
+      ${progress?`<div class="progress-filter-area">${progressPresetButtons('ship-date-preset','出荷日の絞り込み')}${progressPresetButtons('work-preset','作業状況の絞り込み')}<div id="progress-filter-summary" class="progress-filter-summary" aria-label="現在の絞り込み条件"></div></div><div class="row">
+      ${button('clear-filters','絞り込み解除','reset')}<div class="progress-layout-switch" role="group" aria-label="進捗一覧の表示形式">
+        <button type="button" data-action="progress-layout" data-layout="table" aria-pressed="false">表形式</button>
+        <button type="button" data-action="progress-layout" data-layout="cards" aria-pressed="false">カード形式</button>
+      </div></div>`:''}</div>
     ${progress?`${progressFlow()}<div id="progress-tabs" class="progress-tabs" role="group" aria-label="進捗一覧のタブ"></div>`:filterForm()}${tableRegion(progress?'進捗一覧の表':'注文検索結果の表')}<table class="list-table" ${progress?'id="progress-column-table"':''}><thead><tr>
       ${columns.map(([key,label])=>progress?columnHeading(key,label):`<th>${label}</th>`).join('')}
-    </tr></thead><tbody id="order-list-rows"></tbody></table><div id="order-list-empty" class="empty" hidden>該当する注文はありません</div></div>
+    </tr></thead><tbody id="order-list-rows"></tbody></table></div>
+    ${progress?`<div id="progress-card-filters" class="progress-card-filters" role="group" aria-label="項目別の絞り込み" hidden>${columns.map(([key,label])=>columnFilterButton(key,label,true)).join('')}</div>
+      <div id="progress-cards" class="progress-cards" role="region" aria-label="進捗一覧のカード" hidden></div>`:''}
+    <div id="order-list-empty" class="empty" hidden>該当する注文はありません</div>
     <div class="pager"><span id="order-list-page"></span><button class="icon-button" type="button" data-action="previous-page" title="前のページ" aria-label="前のページ">${icon('left')}</button><button class="icon-button" type="button" data-action="next-page" title="次のページ" aria-label="次のページ">${icon('right')}</button></div>`;
   }
   const offset=state.filters[state.view].offset,total=state.list.total;
   $('order-list-count').textContent=number(total)+'件';
-  const rows=$('order-list-rows');
-  const visiblePhotos=new Map([...rows.querySelectorAll('[data-photo-digest]:not([data-photo-digest=""]) img[src]:not([hidden])')]
+  const tableRows=$('order-list-rows'),cards=$('progress-cards');
+  const showCards=progress&&progressLayout==='cards';
+  const rows=showCards?cards:tableRows;
+  const visiblePhotos=new Map([...$('view').querySelectorAll('[data-photo-digest]:not([data-photo-digest=""]) img[src]:not([hidden])')]
     .map(img=>[img.closest('[data-photo-digest]').dataset.photoDigest,img.src]));
-  unobserveProductPhotos(rows);
-  rows.innerHTML=listRows(columns,progress);
+  unobserveProductPhotos(tableRows);
+  unobserveProductPhotos(cards);
+  rows.innerHTML=showCards?progressCards():listRows(columns,progress);
   if(progress){
+    $('progress-column-table').parentElement.hidden=showCards;
+    $('progress-card-filters').hidden=cards.hidden=!showCards;
+    (showCards?tableRows:cards).replaceChildren();
+    $('view').querySelectorAll('[data-action="progress-layout"]').forEach(control=>{
+      control.setAttribute('aria-pressed',String(control.dataset.layout===progressLayout));
+    });
     for(const thumbnail of rows.querySelectorAll('[data-photo-digest]')){
       const src=visiblePhotos.get(thumbnail.dataset.photoDigest);
       if(!src)continue;
@@ -257,9 +300,12 @@ function renderList(){
   if(progress){renderProgressTabs();updateColumnIndicators();}
 }
 function columnHeading(key,label){
-  return `<th scope="col"><div class="progress-column-heading"><span>${label}</span><button type="button" class="column-filter-toggle"
+  return `<th scope="col"><div class="progress-column-heading"><span>${label}</span>${columnFilterButton(key,label)}</div></th>`;
+}
+function columnFilterButton(key,label,showLabel=false){
+  return `<button type="button" class="column-filter-toggle"
     data-action="column-filter" data-column="${key}" aria-expanded="false" aria-controls="progress-column-menu"
-    title="${label}を絞り込む" aria-label="${label}を絞り込む">${icon('filter')}</button></div></th>`;
+    title="${label}を絞り込む" aria-label="${label}を絞り込む">${showLabel?label:''}${icon('filter')}</button>`;
 }
 function updateProgressFilterSummary(){
   const summary=$('progress-filter-summary');
@@ -290,9 +336,10 @@ function updateColumnIndicators(){
   const table=$('view').querySelector('table[data-filter-scope]')||$('progress-column-table');
   if(!table)return;
   const filters=state.filters[table.dataset.filterScope||'progress'].columns;
-  table.querySelectorAll('[data-column]').forEach(el=>{
+  const controls=table.id==='progress-column-table'?$('view'):table;
+  controls.querySelectorAll('[data-column]').forEach(el=>{
     el.classList.toggle('filtered',!!filters[el.dataset.column]);
-    el.setAttribute('aria-expanded',String(columnMenu?.key===el.dataset.column&&$('progress-column-menu').matches(':popover-open')));
+    el.setAttribute('aria-expanded',String(columnMenu?.trigger===el&&$('progress-column-menu').matches(':popover-open')));
   });
   const progress=state.filters.progress;
   $('view').querySelector('[data-action="clear-filters"],[data-action="clear-master-filters"]').disabled=!Object.keys(filters).length&&!(table.id==='progress-column-table'&&(progress.shipDatePresets.length||progress.workPresets.length));
@@ -300,7 +347,7 @@ function updateColumnIndicators(){
 }
 function placeColumnMenu(){
   if(!columnMenu)return;
-  const menu=$('progress-column-menu'),container=columnMenu.trigger.closest('.table-wrap');
+  const menu=$('progress-column-menu'),container=columnMenu.trigger.closest('.table-wrap,.progress-card-filters');
   if(!container||!columnMenu.trigger.isConnected){menu.hidePopover();return;}
   const rect=columnMenu.trigger.getBoundingClientRect(),wrap=container.getBoundingClientRect();
   const viewport=window.visualViewport,x=viewport?.offsetLeft??0,y=viewport?.offsetTop??0,w=viewport?.width??innerWidth,h=viewport?.height??innerHeight;
@@ -356,7 +403,7 @@ async function loadColumnChoices(menu){
 function openColumnMenu(trigger){
   const popover=$('progress-column-menu');
   if(columnMenu?.trigger===trigger&&popover.matches(':popover-open')){popover.hidePopover();return;}
-  const table=trigger.closest('table'),scope=table.dataset.filterScope||'progress';
+  const table=trigger.closest('table'),scope=table?.dataset.filterScope||'progress';
   const columns=masterFilterColumns[scope]||progressColumns;
   const [key,label,choices]=columns.find(([key])=>key===trigger.dataset.column);
   const menu=columnMenu={key,label,choices,scope,trigger,request:0};
@@ -2179,7 +2226,7 @@ document.addEventListener('click',async event=>{
   if(!action){
     const detailRow=event.target.closest('tr[data-progress-line]');
     if(detailRow&&!event.target.closest('input,select,textarea,button,a')){openLineProgress(detailRow.dataset.progressLine);return;}
-    const row=event.target.closest('tr[data-order]');
+    const row=event.target.closest('tr[data-order],.progress-card[data-order]');
     if(row)void openOrder(row.dataset.order);
     return;
   }
@@ -2209,6 +2256,15 @@ document.addEventListener('click',async event=>{
     state.list={rows:[],total:0};
     renderList();
     await loadList();
+    return;
+  }
+  if(action==='progress-layout'){
+    if(control.dataset.layout!==progressLayout){
+      $('progress-column-menu').hidePopover();
+      progressLayout=control.dataset.layout;
+      saveProgressPreferences();
+      renderList();
+    }
     return;
   }
   if(action==='cancel-progress-categories'){activateView('progress');return;}

@@ -89,8 +89,8 @@ thead th,thead th.numeric{text-align:center}
 #progress-column-table .progress-status-badges .badge { font-size: 19px; line-height: 19.6px; padding-inline: 3px; }
 .progress-quantity-total { font-weight: 700; }
 .progress-quantity-breakdown { display: block; color: var(--muted); font-size: 13px; }
-#progress-column-table :is(.progress-preparation-remaining,.progress-overdue-date) { color: #ad2829; }
-#progress-column-table .progress-ready-to-ship { color: #176b3b; }
+:is(#progress-column-table,.progress-card) :is(.progress-preparation-remaining,.progress-overdue-date) { color: #ad2829; }
+:is(#progress-column-table,.progress-card) .progress-ready-to-ship { color: #176b3b; }
 .master-table.products { min-width: 840px; }
 .master-table.clients { min-width: 600px; }
 .master-table.clients tr:has(.client-list-disclosure[open]) > td { vertical-align: top; }
@@ -248,6 +248,29 @@ body:has(.order-subnav:not([hidden])) { padding-bottom: calc(var(--business-tab-
 .progress-filter-summary { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
 .progress-filter-summary > span { min-width: 0; max-width: 100%; padding: 4px 8px; border: 1px solid #d4e1d9; border-radius: 4px; background: #e8f1eb; color: #26342d; font-size: 16px; overflow-wrap: anywhere; }
 .progress-filter-summary > strong { font-size: 14px; color: var(--muted); }
+.page-heading.progress-heading { flex-wrap: wrap; }
+.progress-heading > .row { max-width: 100%; margin-inline-start: auto; }
+.progress-layout-switch { display: inline-flex; border: 1px solid #bbc9c1; border-radius: 5px; background: #fff; }
+.progress-layout-switch button { min-height: 36px; border: 0; padding: 5px 9px; color: var(--green); background: transparent; font-size: 15px; white-space: nowrap; }
+.progress-layout-switch button[aria-pressed="true"] { color: #fff; background: var(--green); }
+.progress-card-filters { display: flex; flex-wrap: wrap; gap: 5px; padding: 8px 0; border-top: 2px solid var(--green); }
+.progress-card-filters .column-filter-toggle { display: inline-flex; align-items: center; gap: 5px; width: auto; height: auto; min-height: 36px; padding: 4px 8px; border: 1px solid var(--line); font-size: 14px; }
+.progress-cards { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,310px),1fr)); gap: 10px; }
+.progress-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 7px; background: #fff; overflow-wrap: anywhere; }
+.progress-card:hover { border-color: #87a399; }
+.progress-card-status { min-width: 0; }
+.progress-card-product { font-size: 18px; font-weight: 700; }
+.progress-card .order-line-product { flex-wrap: wrap; }
+.progress-card .order-line-photo { width: 76px; height: 66px; }
+.progress-card-delivery { margin: 0; }
+.progress-card dt { font-weight: 700; color: var(--muted); font-size: 14px; }
+.progress-card dd { margin: 0; }
+.progress-card-delivery > div { display: grid; grid-template-columns: 3em minmax(0,1fr); align-items: baseline; gap: 6px; }
+.progress-card .order-link { text-align: left; text-decoration: underline; }
+.progress-card-quantities { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; padding-top: 4px; margin: auto 0 0; }
+.progress-card-quantities > div { padding: 7px 8px; border-radius: 5px; background: #edf2ef; font-variant-numeric: tabular-nums; }
+.progress-card-quantities .progress-quantity-total { display: block; font-size: clamp(20px,2.4vw,30px); line-height: 1.2; }
+.progress-card-quantities .progress-quantity-breakdown { display: block; font-size: 13px; }
 @media (max-width: 600px) {
   .progress-heading .progress-filter-area { flex-basis: 100%; order: 1; }
   .progress-filter-area .progress-filter-summary { flex-basis: 100%; }
