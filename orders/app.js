@@ -189,7 +189,7 @@ function progressCards(){
   return state.list.rows.map(order=>`<article class="progress-card" data-order="${esc(order.id)}">
     <div class="progress-card-header">
       ${progressBadges(order.line_statuses??[order.line_progress??order.progress])}
-      <dl class="progress-card-date"><dt>出荷日</dt><dd>${progressShipDate(order,currentDate)}</dd></dl>
+      <dl class="progress-card-date"><dt>出荷日</dt><dd${order.requested_ship_date===currentDate?' class="progress-card-today"':''}>${progressShipDate(order,currentDate)}</dd></dl>
     </div>
     <div class="progress-card-product">${lineProductWithPhotos(products.get(order.product_id),esc(order.product_name??'—'))}</div>
     <dl class="progress-card-delivery">

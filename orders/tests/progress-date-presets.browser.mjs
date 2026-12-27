@@ -136,6 +136,9 @@ try {
       const cardMode=page.getByRole('button',{name:'カード形式',exact:true});
       await cardMode.click();await waitCards(2);
       assert.equal(await page.locator('#progress-column-table').isVisible(),false);
+      const todayDate=cards.locator('.progress-card-today');
+      assert.equal(await todayDate.innerText(),dateLabel(today));
+      assert.equal(await todayDate.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(255, 223, 118)');
       const overdueCard=cards.filter({has:page.locator('.progress-overdue-date')});
       assert.match(await overdueCard.innerText(),/乾燥にんにく/);
       assert.match(await overdueCard.innerText(),/テスト納品先/);
@@ -149,6 +152,8 @@ try {
       assert.match(await overdueCard.locator('.progress-ready-to-ship.progress-quantity-breakdown').innerText(),/4 ケース/);
       await overdueCard.locator('.product-thumbnail img').waitFor();
       assert.equal(await overdueCard.locator('.product-thumbnail img').evaluate(img=>img.naturalWidth),20);
+      assert.equal(await overdueCard.locator('.product-thumbnail').evaluate(el=>el.offsetWidth),108);
+      if(width>=390)assert.ok((await overdueCard.boundingBox()).width>=360);
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
       await page.reload();await waitCards(2);
       assert.equal(await cardMode.getAttribute('aria-pressed'),'true');

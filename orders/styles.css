@@ -255,7 +255,7 @@ body:has(.order-subnav:not([hidden])) { padding-bottom: calc(var(--business-tab-
 .progress-layout-switch button[aria-pressed="true"] { color: #fff; background: var(--green); }
 .progress-card-filters { display: flex; flex-wrap: wrap; gap: 5px; padding: 8px 0; border-top: 2px solid var(--green); }
 .progress-card-filters .column-filter-toggle { display: inline-flex; align-items: center; gap: 5px; width: auto; height: auto; min-height: 36px; padding: 4px 8px; border: 1px solid var(--line); font-size: 14px; }
-.progress-cards { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,310px),1fr)); gap: 10px; }
+.progress-cards { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,360px),1fr)); gap: 10px; }
 .progress-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 7px; background: #fff; overflow-wrap: anywhere; }
 .progress-card:hover { border-color: #87a399; }
 .progress-card-header { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start; gap: 6px; }
@@ -263,10 +263,12 @@ body:has(.order-subnav:not([hidden])) { padding-bottom: calc(var(--business-tab-
 .progress-card-date { display: flex; align-items: baseline; gap: 4px; margin: 0; white-space: nowrap; font-size: 14px; font-variant-numeric: tabular-nums; }
 .progress-card-product { font-size: 18px; font-weight: 700; }
 .progress-card .order-line-product { flex-wrap: wrap; }
-.progress-card .order-line-photo { width: 76px; height: 66px; }
+.progress-card .order-line-photo { width: 108px; height: 92px; }
 .progress-card-delivery { margin: 0; }
 .progress-card dt { font-weight: 700; color: var(--muted); font-size: 14px; }
 .progress-card dd { margin: 0; }
+.progress-card-date dd { padding: 2px 6px; border-radius: 4px; }
+.progress-card-today { background: #ffdf76; color: #523400; }
 .progress-card-delivery > div { display: grid; grid-template-columns: 3em minmax(0,1fr); align-items: baseline; gap: 6px; }
 .progress-card .order-link { text-align: left; text-decoration: underline; }
 .progress-card-quantities { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; padding-top: 4px; margin: auto 0 0; }
