@@ -914,7 +914,7 @@ try {
       await admin.getByRole('button',{name:'追加',exact:true}).click();
       const master=admin.locator('#action-dialog');
       assert.equal(await master.getByLabel('JANコード',{exact:true}).getAttribute('required'),null);
-      assert.deepEqual(await master.locator('#master-form .form-grid > label').evaluateAll(labels=>labels.map(label=>label.firstChild.textContent.trim())),['カテゴリ','商品名','規格','出荷集計の単位','入数','1個口にまとめるケース数','まとめ方','JANコード','備考','集計用重量（g／個）','集計用玉数（玉／個）','商品写真を追加','商品写真2を追加','']);
+      assert.deepEqual(await master.locator('#master-form .form-grid > label').evaluateAll(labels=>labels.map(label=>label.firstChild.textContent.trim())),['カテゴリ','商品名','略称','規格','出荷集計の単位','入数','1個口にまとめるケース数','まとめ方','JANコード','備考','集計用重量（g／個）','集計用玉数（玉／個）','商品写真を追加','商品写真2を追加','']);
       await master.getByLabel('JANコード',{exact:true}).fill('0490123456789');await master.getByLabel('商品名',{exact:true}).fill('にんにくペースト');
       await master.getByLabel('カテゴリ',{exact:true}).selectOption('processed');await master.getByLabel('備考',{exact:true}).fill('試験用の備考');
       await master.getByLabel('入数',{exact:true}).fill('１２');

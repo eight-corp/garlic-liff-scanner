@@ -212,6 +212,21 @@ try {
       await page.waitForFunction(()=>document.querySelector('.daily-status-counts tbody td:last-child')?.textContent==='5');
       await page.getByRole('button',{name:'進捗一覧',exact:true}).click();
       assert.equal(await shippingNav.isVisible(),false);
+      if(width===320){
+        const updatedProduct=(await rpc('admin','orders_bootstrap')).products.find(p=>p.id===s.product.id);
+        await rpc('admin','orders_save_master',{p_kind:'products',p_id:s.product.id,p_revision:updatedProduct.revision,
+          p_data:{...updatedProduct,short_name:'乾燥１kg'}});
+        await rpc('admin','orders_save_master',{p_kind:'clients',p_id:s.client.id,p_revision:s.client.revision,
+          p_data:{...s.client,deliveries:[{...s.delivery,short_name:'試験倉庫'}]}});
+        await page.reload();await waitRows(1);
+        await rows.getByText('乾燥１kg',{exact:true}).waitFor();
+        await cardMode.click();await waitCards(1);
+        await cards.getByText('乾燥１kg',{exact:true}).waitFor();
+        await cards.getByRole('button',{name:s.client.name+' / 試験倉庫の注文を開く',exact:true}).click();
+        const detail=page.getByRole('dialog',{name:'注文詳細',exact:true});
+        await detail.getByText('乾燥１kg',{exact:true}).waitFor();
+        await detail.getByText('試験倉庫',{exact:true}).waitFor();
+      }
       console.log(`PASS progress date filters at ${width}px`);
     }finally{await context.close();}
   }

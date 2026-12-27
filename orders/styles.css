@@ -106,6 +106,8 @@ thead th,thead th.numeric{text-align:center}
 .client-delivery-table :is(th,td) { padding: 5px 8px; }
 .client-delivery-table :is(th,td):last-child { width: 1%; text-align: center; white-space: nowrap; }
 .client-delivery-table output { overflow-wrap: anywhere; }
+.client-delivery-table table { min-width: 520px; }
+.master-product-short-name { display: block; color: var(--muted); font-size: 13px; }
 #client-product-picker { margin-block: 12px; }
 #client-product-results { display: grid; gap: 6px; }
 #client-product-results button { justify-content: flex-start; text-align: left; white-space: normal; overflow-wrap: anywhere; }

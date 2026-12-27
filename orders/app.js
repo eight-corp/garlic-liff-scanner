@@ -9,6 +9,9 @@ const badge=status=>`<span class="badge ${esc(status)}">${esc(statuses[status]||
 const progressBadges=states=>`<span class="progress-status-badges">${states.map(badge).join('')}</span>`;
 const button=(action,text,svg='edit',kind='secondary',extra='')=>`<button type="button" class="${kind}" data-action="${action}" ${extra}>${icon(svg)}${esc(text)}</button>`;
 const options=(values,value,empty='選択してください')=>`<option value="">${esc(empty)}</option>`+values.map(v=>`<option value="${esc(v.id)}" ${v.id===value?'selected':''}>${esc(v.label??v.name)}</option>`).join('');
+const shortName=record=>record?.short_name||record?.name||'';
+const lineProductName=line=>line.product_short_name||line.product_name||'';
+const orderDeliveryName=order=>order.delivery_short_name||order.delivery_name||'';
 const categoryOptions=()=>state.boot?.categories??Object.entries(departments).map(([id,name])=>({id,name}));
 const categoryName=id=>categoryOptions().find(category=>category.id===id)?.name;
 const productNameCollator=new Intl.Collator('ja',{numeric:true,sensitivity:'base'});
@@ -171,7 +174,8 @@ function progressQuantityDisplay(total,cases,loose,highlight=''){
 }
 function progressDeliveryLabel(order){
   const {client_name:client,delivery_name:delivery}=order;
-  return client&&delivery&&client!==delivery?client+' / '+delivery:delivery||client||'';
+  const name=orderDeliveryName(order);
+  return client&&delivery&&client!==delivery?client+' / '+name:name||client||'';
 }
 function orderLink(order,label){
   return `<button type="button" class="order-link" data-action="open-order" data-id="${esc(order.id)}" aria-label="${esc(label)}の注文を開く">${esc(label)}</button>`;
@@ -191,7 +195,7 @@ function progressCards(){
       ${progressBadges(order.line_statuses??[order.line_progress??order.progress])}
       <dl class="progress-card-date"><dt>出荷日</dt><dd${order.requested_ship_date===currentDate?' class="progress-card-today"':''}>${progressShipDate(order,currentDate)}</dd></dl>
     </div>
-    <div class="progress-card-product">${lineProductWithPhotos(products.get(order.product_id),esc(order.product_name??'—'))}</div>
+    <div class="progress-card-product">${lineProductWithPhotos(products.get(order.product_id),esc(lineProductName(order)||'—'))}</div>
     <dl class="progress-card-delivery">
       <div><dt>納品先</dt><dd>${orderLink(order,progressDeliveryLabel(order)||'—')}</dd></div>
     </dl>
@@ -210,10 +214,10 @@ function listRows(columns,progress){
     const cells={
       client_name:orderLink(o,o.client_name),
       delivery_display:orderLink(o,progressDeliveryLabel(o)),
-      delivery_name:esc(o.delivery_name),
+      delivery_name:esc(orderDeliveryName(o)),
       requested_ship_date:progress?progressShipDate(o,currentDate):date(o.requested_ship_date),
       progress:progress?progressBadges(o.line_statuses??[lineProgress]):badge(o.progress),
-      product_name:progress?lineProductWithPhotos(products.get(o.product_id),esc(o.product_name??'—')):'',
+      product_name:progress?lineProductWithPhotos(products.get(o.product_id),esc(lineProductName(o)||'—')):'',
       packed_quantity:progressQuantityDisplay(o.packed_quantity,o.ordered_cases,o.ordered_loose),
       unprepared_quantity:progressQuantityDisplay(o.unprepared_quantity,o.unprepared_cases,o.unprepared_loose,'progress-preparation-remaining'),
       ready_quantity:progressQuantityDisplay(o.ready_quantity,o.ready_cases,o.ready_loose,'progress-ready-to-ship'),
@@ -591,8 +595,8 @@ function deliverySelect(draft,target){
   const useSaved=unchanged&&!registered;
   const active=registered??deliveries.find(delivery=>delivery.id===h.delivery_id);
   return draftChoiceField(target,'deliveries',{
-    id:useSaved?'__saved__':active?.id,value:useSaved?'保存済み：'+saved.delivery_name:active?.name,
-    placeholder:client?'納品先名・通称で検索':'先に取引先を選択',disabled:!client||(!client.active&&!deliveries.length&&!saved)
+    id:useSaved?'__saved__':active?.id,value:useSaved?'保存済み：'+orderDeliveryName(saved):shortName(active),
+    placeholder:client?'納品先名・略称・通称で検索':'先に取引先を選択',disabled:!client||(!client.active&&!deliveries.length&&!saved)
   });
 }
 function renderInput(){
@@ -666,8 +670,8 @@ function draftItemRow(item,draft,available,target){
   const product=selected??(saved?state.boot.products.find(p=>p.id===saved.product_id):null);
   const department=product?.department??saved?.department;
   const prompt=!draft.header.client_id?'先に取引先を選択':!available.length?'この取引先の取扱商品がありません':'品名を候補から選択';
-  const value=selected?[selected.name,selected.specification,productPackingLabel(selected)].filter(Boolean).join(' / ')
-    :saved?'保存済み：'+saved.product_name:'';
+  const value=selected?[shortName(selected),selected.specification,productPackingLabel(selected)].filter(Boolean).join(' / ')
+    :saved?'保存済み：'+lineProductName(saved):'';
   return `<tr data-item="${item.id}">
     <td class="draft-category"><span class="draft-mobile-label" aria-hidden="true">カテゴリ</span><span data-item-category>${esc(categoryName(department)??'—')}</span></td>
     <td class="draft-photo">${orderProductPhotos(product)}</td>
@@ -808,9 +812,9 @@ function renderOrderLine(item,product,canWork,cancelled){
   const pending=state.progressDrafts.get(item.id);
   const badges=itemProgressBadges(item,pending);
   const progress=canWork?`<button type="button" class="line-progress-button" data-action="edit-line-progress" data-id="${esc(item.id)}"
-    aria-label="${esc(item.product_name)}の進捗を変更">${badges}</button>`:badges;
+    aria-label="${esc(lineProductName(item))}の進捗を変更">${badges}</button>`:badges;
   const quantities=detailQuantities(item);
-  const name=`<strong>${esc(item.product_name)}</strong><small>${esc([item.product_code,item.specification].filter(Boolean).join(' / '))}</small>`;
+  const name=`<strong>${esc(lineProductName(item))}</strong><small>${esc([item.product_code,item.specification].filter(Boolean).join(' / '))}</small>`;
   const photoSlots=product?productPhotoSlots(product):[];
   return `<tr${canWork?` data-progress-line="${esc(item.id)}"`:''}><td class="detail-media">
     <div class="progress-cell">${progress}</div>
@@ -825,7 +829,7 @@ function renderOrderLine(item,product,canWork,cancelled){
   </tr>`;
 }
 function shipmentProducts(shipment){
-  return (shipment.items||[]).map(item=>`${esc(item.product_name)} ${caseAndLoose(Number(item.quantity),Number(item.loose_quantity??0))}`).join(' / ');
+  return (shipment.items||[]).map(item=>`${esc(lineProductName(item))} ${caseAndLoose(Number(item.quantity),Number(item.loose_quantity??0))}`).join(' / ');
 }
 const shipmentTrackingNumbers=shipment=>(shipment.tracking_no||'').split('\n').map(value=>value.trim()).filter(Boolean);
 function shipmentEntry(shipment,lineId=''){
@@ -864,7 +868,7 @@ function renderDetail(){
   ${h.return_reason?`<div class="error">差戻し理由：${esc(h.return_reason)}</div>`:''}
   <dl class="definition-grid" id="detail-header">
     ${definition('取引先',h.client_name)}
-    ${definition('納品先',h.delivery_name)}
+    ${definition('納品先',orderDeliveryName(h))}
     ${canWork?orderDateField('出荷日','requested_ship_date',h.requested_ship_date,true,true)+orderDateField('納品日','arrival_date',h.arrival_date,false,true):definition('出荷日',date(h.requested_ship_date))+definition('納品日',date(h.arrival_date))}
     ${h.planned_carrier_name?definition('配送業者',h.planned_carrier_name):''}
     ${definition('備考',h.notes)}
@@ -950,7 +954,7 @@ function openLineProgress(id){
   const item=state.detail.items.find(line=>line.id===id);
   if(!item)return;
   const history=state.detail.shipments.filter(shipment=>shipment.items?.some(line=>line.item_id===id));
-  const heading=`<div class="row line-progress-product"><strong>${esc(item.product_name)}</strong><span id="line-progress-state">${itemProgressBadges(item,state.progressDrafts.get(id))}</span></div>`;
+  const heading=`<div class="row line-progress-product"><strong>${esc(lineProductName(item))}</strong><span id="line-progress-state">${itemProgressBadges(item,state.progressDrafts.get(id))}</span></div>`;
   const historySection=history.length?`<section class="line-shipment"><h3>出荷履歴</h3>${history.map(shipment=>shipmentEntry(shipment,id)).join('')}</section>`:'';
   if(!hasRemaining(item)){
     actionDialog('出荷済みの商品',heading+historySection+`<div class="dialog-actions">${button('close-action','閉じる','close')}</div>`);
@@ -1090,7 +1094,7 @@ function shipmentCorrectionDialog(id,lineId){
   const line=shipment?.items.find(item=>item.item_id===lineId);
   if(!line)return;
   actionDialog('出荷記録を訂正',`<form id="shipment-correction-form" data-shipment="${esc(id)}" data-line-id="${esc(lineId)}">
-    <p>${esc(line.product_name)}</p>
+    <p>${esc(lineProductName(line))}</p>
     <p class="muted">訂正後の出荷数量を入力してください。減らした分は未出荷に戻ります。</p>
     ${shipment.items.length>1?'<p class="muted">出荷日・配送業者・伝票番号の変更は同じ出荷記録の全商品に反映されます。</p>':''}
     <div class="form-grid">
@@ -1139,17 +1143,17 @@ function pickerChoices({kind,ctx}){
   if(kind==='clients')return state.boot.clients.filter(c=>c.active||c.id===h.client_id).flatMap(c=>{
     const label=draftClientLabel(c),code=c.code.startsWith('C-')&&c.code.length===38?'':c.code;
     return [{id:c.id,client:c,label,meta:code},...(c.active?c.deliveries??[]:[]).filter(d=>d.active&&d.alias).map(delivery=>({
-      id:'delivery:'+delivery.id,alias:delivery.alias,client:c,delivery,label:delivery.is_client?label:label+' → '+delivery.name,
+      id:'delivery:'+delivery.id,alias:delivery.alias,client:c,delivery,label:delivery.is_client&&shortName(delivery)===delivery.name?label:label+' → '+shortName(delivery),
       meta:'通称 '+delivery.alias,aliasOnly:true
     }))];
   });
   if(kind==='deliveries'){
-    const choices=(state.boot.clients.find(c=>c.id===h.client_id)?.deliveries||[]).filter(d=>d.active).map(d=>({...d,label:d.name,meta:d.alias?'通称 '+d.alias:''}));
+    const choices=(state.boot.clients.find(c=>c.id===h.client_id)?.deliveries||[]).filter(d=>d.active).map(d=>({...d,label:shortName(d),meta:d.alias?'通称 '+d.alias:''}));
     const saved=savedDraftDelivery(ctx.draft);
-    if(saved&&!matchingDelivery(choices,saved))choices.unshift({id:'__saved__',label:'保存済み：'+saved.delivery_name});
+    if(saved&&!matchingDelivery(choices,saved))choices.unshift({id:'__saved__',label:'保存済み：'+orderDeliveryName(saved)});
     return choices;
   }
-  return clientProducts(h.client_id).map(p=>({...p,label:p.name,meta:[categoryName(p.department),p.specification,p.code,productPackingLabel(p)].filter(Boolean).join(' / ')}));
+  return clientProducts(h.client_id).map(p=>({...p,label:shortName(p),meta:[categoryName(p.department),p.specification,p.code,productPackingLabel(p)].filter(Boolean).join(' / ')}));
 }
 function closeDraftChoices(picker=openDraftPicker){
   if(!picker||picker!==openDraftPicker)return;
@@ -1188,7 +1192,7 @@ function showDraftChoices(picker){
   const key=aliasKey(query);
   const matches=pickerChoices(picker).filter(choice=>choice.aliasOnly
     ?key&&matchesOrderChoice(query,[choice.alias])
-    :matchesOrderChoice(query,[choice.label,choice.meta]));
+    :matchesOrderChoice(query,[choice.label,choice.meta,choice.name]));
   const choices=[...matches];
   if(input.dataset.choiceId&&!query.trim())choices.push({id:'',label:'選択を解除'});
   const canAdd=kind==='clients'||(kind==='deliveries'&&state.boot.clients.some(c=>c.id===ctx.draft.header.client_id&&c.active));
@@ -1328,12 +1332,12 @@ function renderEntryProducts(){
   const search=$('entry-product-search'),select=$('entry-product-name');
   search.disabled=!category;
   const products=state.boot.products.filter(p=>p.department===category&&p.active&&!p.archived_at&&client?.product_active?.[p.id]!==false)
-    .sort(compareProductNames);
+    .sort((a,b)=>productNameCollator.compare(shortName(a),shortName(b))||compareProductNames(a,b));
   const counts=new Map();
-  for(const product of products)counts.set(product.name,(counts.get(product.name)??0)+1);
-  const choices=products.filter(p=>matchesOrderChoice(search.value,[p.name])).map(p=>({
+  for(const product of products)counts.set(shortName(product),(counts.get(shortName(product))??0)+1);
+  const choices=products.filter(p=>matchesOrderChoice(search.value,[shortName(p),p.name])).map(p=>({
     id:p.id,
-    name:counts.get(p.name)===1?p.name:[p.name,productPhotoEdition(p),p.specification,productPackingLabel(p),p.code].filter(Boolean).join(' / ')
+    name:counts.get(shortName(p))===1?shortName(p):[shortName(p),productPhotoEdition(p),p.specification,productPackingLabel(p),p.code].filter(Boolean).join(' / ')
   }));
   select.innerHTML=options(choices,select.value,!category?'先にカテゴリを選択':choices.length?'選択してください':'該当する商品はありません');
   select.disabled=!choices.length;
@@ -1383,7 +1387,9 @@ const loadProductPhoto=(id,slot)=>rpc(slot===2?'orders_product_photo_two':'order
 function productFields(record){
   const suggested=record.measure_unit_id??suggestProductUnit(record.name,record.specification);
   return `<label>カテゴリ<select aria-label="カテゴリ" name="department">${options(categoryOptions(),record.department)}</select></label>
-    ${field('商品名','name',record.name,'text','required maxlength="160"')}${field('規格','specification',record.specification,'text','maxlength="200"')}
+    ${field('商品名','name',record.name,'text','required maxlength="160"')}
+    ${field('略称','short_name',record.short_name??record.name,'text','maxlength="160" placeholder="空欄なら商品名を使用"')}
+    ${field('規格','specification',record.specification,'text','maxlength="200"')}
     <label>出荷集計の単位<select name="measure_unit_id" aria-label="出荷集計の単位" ${record.measure_unit_id?'data-suggest-locked="1"':''}>${options(state.boot.product_units??[],suggested,'未設定')}</select></label>
     ${field('入数','pack_size',record.pack_size??'','text','inputmode="numeric" maxlength="6"')}
     ${field('1個口にまとめるケース数','parcel_case_limit',record.parcel_case_limit??'','text','inputmode="numeric" maxlength="6"'+(record.packing_method==='single'?' readonly':''))}
@@ -1422,7 +1428,7 @@ function unobserveProductPhotos(root){
 }
 function productPhotoThumbnails(product,slots,style){
   return slots.map(slot=>`<button type="button" class="product-thumbnail ${style}" data-product-thumbnail data-action="product-photo"
-    data-id="${esc(product.id)}" data-photo-slot="${slot}" data-photo-digest="${esc((slot===2?product.photo_digest_2:product.photo_digest)||'')}" aria-label="${esc(product.name)}の写真${slots.length>1||slot===2?slot:''}を拡大">
+    data-id="${esc(product.id)}" data-photo-slot="${slot}" data-photo-digest="${esc((slot===2?product.photo_digest_2:product.photo_digest)||'')}" aria-label="${esc(state.view==='master'?product.name:shortName(product))}の写真${slots.length>1||slot===2?slot:''}を拡大">
     <span>写真を読み込み中…</span><img data-rotation="${productPhotoRotation(product,slot)}" alt="" hidden></button>`).join('');
 }
 function lineProductWithPhotos(product,name){
@@ -1790,7 +1796,7 @@ function renderMaster(){
   const deliveryLabels=r=>(r.deliveries||[]).filter(d=>d.active).map(d=>d.name);
   const productList=kind==='products';
   const productQuery=productList&&productNameKey(query);
-  const matches=r=>[r.code,r.name,r.specification,r.pack_size,state.boot.product_units?.find(u=>u.id===r.measure_unit_id)?.name,parcelPackingLabel(r),r.notes,categoryName(r.department)??'未分類',productLabels(r.product_ids).join('、'),deliveryLabels(r).join('、'),...(r.deliveries||[]).filter(d=>d.active).map(d=>d.alias)].join(' ').toLocaleLowerCase().includes(query)
+  const matches=r=>[r.code,r.name,r.short_name,r.specification,r.pack_size,state.boot.product_units?.find(u=>u.id===r.measure_unit_id)?.name,parcelPackingLabel(r),r.notes,categoryName(r.department)??'未分類',productLabels(r.product_ids).join('、'),deliveryLabels(r).join('、'),...(r.deliveries||[]).filter(d=>d.active).flatMap(d=>[d.alias,d.short_name])].join(' ').toLocaleLowerCase().includes(query)
     ||(productQuery&&productNameKey(r.name).includes(productQuery));
   const rows=state.boot[kind].filter(r=>!r.archived_at);
   if(productList)rows.sort(compareProductNames);
@@ -1841,11 +1847,13 @@ function renderMaster(){
         if(column==='notes')return `<td class="note">${esc(value)}</td>`;
         if(index!==1)return `<td>${esc(value)}</td>`;
         const count=grouped?`（${group.length}件）`:'';
-        const name=canEdit?`<button type="button" class="order-link master-name" aria-label="${esc(value)}を編集${count}">${esc(value)}${count}</button>`:esc(value);
+        const abbreviations=collect(group,p=>shortName(p)!==p.name?shortName(p):'');
+        const name=(canEdit?`<button type="button" class="order-link master-name" aria-label="${esc(value)}を編集${count}">${esc(value)}${count}</button>`:esc(value))
+          +(abbreviations?`<small class="master-product-short-name">略称 ${esc(abbreviations)}</small>`:'');
         return `<td>${photos||edition?`<div class="master-product-name">
           ${edition?`<span class="badge product-photo-edition">${esc(edition)}</span>`:''}
           ${photos?`<div class="master-list-photos">${photos}</div>`:''}
-          ${name}</div>`:name}</td>`;
+          <div>${name}</div></div>`:name}</td>`;
       }).join('');
       const filterValues=filterColumns?esc(JSON.stringify([...rowValues,...(productList?[number(clientCount)+'件',conversion]:[]),active]
         .map(value=>Array.isArray(value)&&value.length?value:[Array.isArray(value)?'':String(value??'')]))):'';
@@ -2015,24 +2023,26 @@ function bulkDeleteProductsDialog(){
 function deliveryRow(delivery={id:crypto.randomUUID(),name:''}){
   return `<tr data-delivery="${esc(delivery.id)}">
     <td><input type="text" name="destination_name" value="${esc(delivery.name)}" aria-label="納品先名" maxlength="160" required></td>
+    <td><input type="text" name="destination_short_name" value="${esc(shortName(delivery))}" aria-label="納品先の略称" maxlength="160" placeholder="空欄なら納品先名を使用"></td>
     <td><input type="text" name="destination_alias" value="${esc(delivery.alias)}" aria-label="納品先の通称" maxlength="80"></td>
     <td><button type="button" class="icon-button" data-action="remove-delivery" title="納品先を削除" aria-label="納品先を削除">${icon('trash')}</button></td></tr>`;
 }
 function clientDeliveryFields(record){
   const initial=record.deliveries?.find(d=>d.id===record.id);
-  return `<td><output aria-label="取引先の納品先名">${esc(record.name)}</output></td>
+  return `<td><output aria-label="取引先の納品先名">${esc(initial?.name??record.name)}</output></td>
+    <td><input type="text" name="default_delivery_short_name" value="${esc(shortName(initial))}" aria-label="1件目の納品先の略称" maxlength="160" placeholder="空欄なら納品先名を使用"></td>
     <td><input type="text" name="default_delivery_alias" value="${esc(initial?.alias)}" aria-label="1件目の納品先の通称" maxlength="80"></td><td>—</td>`;
 }
 function clientDeliveryEditor(record,expanded=false){
   return `<details class="delivery-editor full"${expanded?' open':''}><summary>納品先 <span id="delivery-summary"></span></summary>
     <div class="row delivery-editor-actions">${button('add-delivery','納品先を追加','plus')}</div>
-    ${tableRegion('納品先名の表','client-delivery-table')}<table><thead><tr><th scope="col">納品先名</th><th scope="col">通称</th><th scope="col">操作</th></tr></thead>
+    ${tableRegion('納品先名の表','client-delivery-table')}<table><thead><tr><th scope="col">納品先名</th><th scope="col">略称</th><th scope="col">通称</th><th scope="col">操作</th></tr></thead>
     <tbody id="delivery-rows"><tr id="client-delivery">${clientDeliveryFields(record)}</tr>${(record.deliveries||[]).filter(d=>!d.is_client&&d.id!==record.id&&d.active).map(deliveryRow).join('')}</tbody></table></div></details>`;
 }
 function readDeliveryRows(form){
   return [...form.querySelectorAll('[data-delivery]')].map(row=>({
     id:row.dataset.delivery,name:row.querySelector('[name="destination_name"]').value,
-    alias:row.querySelector('[name="destination_alias"]').value,active:true,
+    short_name:row.querySelector('[name="destination_short_name"]').value,alias:row.querySelector('[name="destination_alias"]').value,active:true,
   }));
 }
 function updateDeliverySummary(){
@@ -2491,7 +2501,7 @@ document.addEventListener('click',async event=>{
       const bytes=Uint8Array.from(atob(data),char=>char.charCodeAt(0));
       previewUrl=URL.createObjectURL(new Blob([bytes],{type:'image/jpeg'}));
       const product=state.boot.products.find(item=>item.id===control.dataset.id);
-      showProductImage(previewUrl,(product?.name||'商品写真')+(product&&productPhotoSlots(product).length>1?'・写真'+slot:''),product,slot);
+      showProductImage(previewUrl,((state.view==='master'?product?.name:shortName(product))||'商品写真')+(product&&productPhotoSlots(product).length>1?'・写真'+slot:''),product,slot);
     },root===$('action-dialog')?'action-error':undefined);
     return;
   }
@@ -2644,6 +2654,7 @@ document.addEventListener('submit',async event=>{
       delete data.default_delivery_alias;
       delete data.destination_name;
       delete data.destination_alias;
+      delete data.destination_short_name;
     }
     await busy($('action-dialog'),async()=>{
       state.boot=await rpc('orders_create_entry_master',{p_kind:kind,p_id:form.dataset.id,p_data:data});state.version=state.boot.version;
@@ -2809,6 +2820,7 @@ document.addEventListener('submit',async event=>{
       data.deliveries=readDeliveryRows(form);
       delete data.destination_name;
       delete data.destination_alias;
+      delete data.destination_short_name;
     }
     await busy($('action-dialog'),async()=>{
       if(photo?.size)data.photo_data=(await prepareAttachment(photo)).data;

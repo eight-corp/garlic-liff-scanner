@@ -182,6 +182,28 @@ create table if not exists public.orders_client_deliveries (
 -- Optional shorthand for order entry.
 alter table public.orders_client_deliveries add column if not exists alias text not null default '' check(length(alias)<=80);
 -- End order entry shorthand.
+-- Orders display short names for products and destinations.
+alter table public.orders_products add column if not exists short_name text check(length(btrim(short_name)) between 1 and 160);
+alter table public.orders_client_deliveries add column if not exists short_name text check(length(btrim(short_name)) between 1 and 160);
+update public.orders_products set short_name=name where short_name is null;
+update public.orders_client_deliveries set short_name=name where short_name is null;
+alter table public.orders_products alter column short_name set not null;
+alter table public.orders_client_deliveries alter column short_name set not null;
+
+create or replace function orders_private.default_short_name()
+returns trigger language plpgsql set search_path=pg_catalog as $short_name$
+begin
+  new.short_name:=coalesce(nullif(btrim(new.short_name),''),new.name);
+  return new;
+end; $short_name$;
+revoke all on function orders_private.default_short_name() from public,anon,authenticated;
+drop trigger if exists orders_product_short_name on public.orders_products;
+create trigger orders_product_short_name before insert or update of short_name on public.orders_products
+  for each row execute function orders_private.default_short_name();
+drop trigger if exists orders_delivery_short_name on public.orders_client_deliveries;
+create trigger orders_delivery_short_name before insert or update of short_name on public.orders_client_deliveries
+  for each row execute function orders_private.default_short_name();
+-- End orders display short names.
 create table if not exists public.orders_orders (
   id uuid primary key, order_no bigint generated always as identity unique,
   department text not null check(department in ('dry','black','processed')),
@@ -368,7 +390,7 @@ create or replace function orders_private.client_destination(p_client_id uuid)
 returns jsonb language sql stable security definer set search_path=pg_catalog,public as $$
   select jsonb_build_object('id',c.id,'client_id',c.id,'name',left(concat_ws(' ',c.name,nullif(c.store_name,'')),160),
     'postal_code',c.postal_code,'address',c.address,'phone',c.phone,'active',true,'position',0,'is_client',true,
-    'alias',coalesce(d.alias,''))
+    'alias',coalesce(d.alias,''),'short_name',coalesce(d.short_name,left(concat_ws(' ',c.name,nullif(c.store_name,'')),160)))
   from public.orders_clients c left join public.orders_client_deliveries d on d.id=c.id and d.client_id=c.id
   where c.id=p_client_id;
 $$;
@@ -565,17 +587,27 @@ end; $unit_save$;
 revoke all on function public.orders_save_product_units(text,jsonb,jsonb) from public,anon,authenticated;
 grant execute on function public.orders_save_product_units(text,jsonb,jsonb) to anon,authenticated;
 
+create or replace function orders_private.delivery_short_name(p_client_id uuid,p_delivery_id uuid,p_name text)
+returns text language sql stable set search_path=pg_catalog as $delivery_short_name$
+  select coalesce(
+    (select d.short_name from public.orders_client_deliveries d where d.id=p_delivery_id and d.client_id=p_client_id),
+    case when p_delivery_id is null then (select case when count(*)=1 then max(d.short_name) end
+      from public.orders_client_deliveries d where d.client_id=p_client_id and d.name=p_name) end,
+    p_name);
+$delivery_short_name$;
+revoke all on function orders_private.delivery_short_name(uuid,uuid,text) from public,anon,authenticated;
+
 create or replace function orders_private.progress_column_value(o orders_private.order_summary,k text)
 returns text language sql stable set search_path=pg_catalog as $$
   select case k
     when 'order_no' then 'J-'||lpad(o.order_no::text,greatest(6,length(o.order_no::text)),'0')
     when 'department' then o.department
     when 'client_name' then o.client_name
-    when 'delivery_name' then o.delivery_name
+    when 'delivery_name' then orders_private.delivery_short_name(o.client_id,o.delivery_id,o.delivery_name)
     when 'delivery_display' then case
       when nullif(o.client_name,'') is not null and nullif(o.delivery_name,'') is not null and o.client_name<>o.delivery_name
-        then o.client_name||' / '||o.delivery_name
-      else coalesce(nullif(o.delivery_name,''),o.client_name,'') end
+        then o.client_name||' / '||orders_private.delivery_short_name(o.client_id,o.delivery_id,o.delivery_name)
+      else coalesce(nullif(orders_private.delivery_short_name(o.client_id,o.delivery_id,o.delivery_name),''),o.client_name,'') end
     when 'ordered_on' then to_char(o.ordered_on,'YYYY/MM/DD')
     when 'requested_ship_date' then to_char(o.requested_ship_date,'YYYY/MM/DD')
     when 'progress' then o.progress
@@ -614,7 +646,7 @@ revoke all on function orders_private.progress_quantity_buckets(public.orders_it
 create or replace function orders_private.progress_line_value(i public.orders_items,k text)
 returns text language sql stable set search_path=pg_catalog as $$
   select case k
-    when 'product_name' then i.product_name
+    when 'product_name' then coalesce((select p.short_name from public.orders_products p where p.id=i.product_id),i.product_name)
     when 'work_note' then i.work_note
     when 'order_quantity' then case when i.id is not null then
       concat_ws(' / ',case when i.quantity>0 then rtrim(to_char(i.quantity,'FM999,999,999,990.999'),'.')||' ケース' end,
@@ -696,12 +728,12 @@ begin
     return v_result;
   end if;
   with filtered as (
-    select o.*,i.id line_id,i.position line_position,i.product_id line_product_id,i.product_name,row_state.progress line_progress,row_state.statuses line_statuses,
+    select o.*,i.id line_id,i.position line_position,i.product_id line_product_id,i.product_name,p.short_name product_short_name,row_state.progress line_progress,row_state.statuses line_statuses,
       orders_private.progress_line_value(i,'order_quantity') order_quantity,
       orders_private.progress_line_value(i,'packed_quantity') packed_quantity
     from orders_private.order_summary o
     left join public.orders_items i on v_detail_rows and i.order_id=o.id
-    left join public.orders_products p on v_categories is not null and p.id=i.product_id
+    left join public.orders_products p on p.id=i.product_id
     left join orders_private.item_summary item on item.id=i.id and o.status='confirmed'
     cross join lateral (
       select coalesce(item.line_progress,o.progress) progress,
@@ -735,8 +767,9 @@ begin
             and (jsonb_typeof(f.value->'include') is distinct from 'array' or f.value->'include' ? v.candidate)
             and (jsonb_typeof(f.value->'exclude') is distinct from 'array' or not (f.value->'exclude' ? v.candidate)))))
       and (coalesce(p_filters->>'q','')='' or position(lower(left(p_filters->>'q',120)) in
-        lower(concat_ws(' ',o.order_no::text,'J-'||lpad(o.order_no::text,greatest(6,length(o.order_no::text)),'0'),o.client_name,o.delivery_name,o.client_reference,o.creator_name)))>0
-        or exists(select 1 from public.orders_items i where i.order_id=o.id and position(lower(left(p_filters->>'q',120)) in lower(i.product_code||' '||i.product_name))>0))
+        lower(concat_ws(' ',o.order_no::text,'J-'||lpad(o.order_no::text,greatest(6,length(o.order_no::text)),'0'),o.client_name,o.delivery_name,orders_private.delivery_short_name(o.client_id,o.delivery_id,o.delivery_name),o.client_reference,o.creator_name)))>0
+        or exists(select 1 from public.orders_items i join public.orders_products product on product.id=i.product_id
+          where i.order_id=o.id and position(lower(left(p_filters->>'q',120)) in lower(concat_ws(' ',i.product_code,i.product_name,product.short_name)))>0))
   ), page as (
     select f.*,case when v_by_shipping then f.requested_ship_date end sort_ship_date,
       case when v_by_shipping then coalesce((select sum(i.quantity) from public.orders_items i where i.order_id=f.id),0) end sort_quantity
@@ -745,8 +778,9 @@ begin
   )
   select jsonb_build_object('total',(select count(*) from filtered),'rows',coalesce(
     (select jsonb_agg(
-      (to_jsonb(p)-array['sort_ship_date','sort_quantity','line_position','line_id','line_product_id','line_progress','line_statuses','product_name','order_quantity','packed_quantity','unprepared_quantity','ready_quantity','shipped_quantity'])||
-      case when v_detail_rows then jsonb_build_object('line_id',p.line_id,'product_id',p.line_product_id,'product_name',p.product_name,'line_progress',p.line_progress,'line_statuses',p.line_statuses,
+      (to_jsonb(p)-array['sort_ship_date','sort_quantity','line_position','line_id','line_product_id','line_progress','line_statuses','product_name','product_short_name','order_quantity','packed_quantity','unprepared_quantity','ready_quantity','shipped_quantity'])||
+      jsonb_build_object('delivery_short_name',orders_private.delivery_short_name(p.client_id,p.delivery_id,p.delivery_name))||
+      case when v_detail_rows then jsonb_build_object('line_id',p.line_id,'product_id',p.line_product_id,'product_name',p.product_name,'product_short_name',p.product_short_name,'line_progress',p.line_progress,'line_statuses',p.line_statuses,
         'order_quantity',p.order_quantity,'packed_quantity',p.packed_quantity,
         'ordered_cases',line.quantity,'ordered_loose',line.loose_quantity,'work_note',line.work_note)
         ||coalesce(orders_private.progress_quantity_buckets(line),'{}'::jsonb) else '{}' end
@@ -759,14 +793,17 @@ returns jsonb language plpgsql security definer set search_path=pg_catalog,publi
 declare v_header jsonb;
 begin
   perform orders_private.require_user(p_worker_id);
-  select to_jsonb(o)||jsonb_build_object('arrival_date',r.arrival_date) into v_header
+  select to_jsonb(o)||jsonb_build_object('arrival_date',r.arrival_date,'delivery_short_name',orders_private.delivery_short_name(o.client_id,o.delivery_id,o.delivery_name)) into v_header
     from orders_private.order_summary o join public.orders_orders r using(id) where o.id=p_order_id;
   if v_header is null then raise exception '注文が見つかりません。'; end if;
   return jsonb_build_object('header',v_header,
     'attachments',coalesce((select jsonb_agg(jsonb_build_object('id',a.id,'name',a.name) order by a.position) from public.orders_attachments a where a.order_id=p_order_id),'[]'),
-    'items',coalesce((select jsonb_agg(to_jsonb(i) order by position) from orders_private.item_summary i where order_id=p_order_id),'[]'),
+    'items',coalesce((select jsonb_agg(to_jsonb(i)||jsonb_build_object('product_short_name',p.short_name) order by i.position)
+      from orders_private.item_summary i join public.orders_products p on p.id=i.product_id where i.order_id=p_order_id),'[]'),
     'shipments',coalesce((select jsonb_agg(to_jsonb(s)-'request_payload'||jsonb_build_object('worker_name',w.worker_name,
-      'items',(select jsonb_agg(to_jsonb(si)||jsonb_build_object('product_name',i.product_name,'unit',i.unit)) from public.orders_shipment_items si join public.orders_items i on i.id=si.item_id where si.shipment_id=s.id)) order by s.created_at desc)
+      'items',(select jsonb_agg(to_jsonb(si)||jsonb_build_object('product_name',i.product_name,'product_short_name',p.short_name,'unit',i.unit))
+        from public.orders_shipment_items si join public.orders_items i on i.id=si.item_id
+        join public.orders_products p on p.id=i.product_id where si.shipment_id=s.id)) order by s.created_at desc)
       from public.orders_shipments s left join public.workers w on w.worker_id=s.created_by where s.order_id=p_order_id),'[]'),
     'events',coalesce((select jsonb_agg(to_jsonb(e)||jsonb_build_object('worker_name',w.worker_name) order by event_no desc) from public.orders_events e left join public.workers w on w.worker_id=e.actor_id where e.order_id=p_order_id),'[]'));
 end; $$;
@@ -1526,10 +1563,12 @@ begin
       raise exception '集計用玉数は1～999999の整数で入力してください。';
     end if;
     v_bulbs:=case when p_data?'dispatch_bulbs_per_unit' then v_text::integer else r.dispatch_bulbs_per_unit end;
-    insert into public.orders_products(id,code,name,specification,department,unit,measure_unit_id,pack_size,case_pack_size,band_box_count,notes,active,case_format,parcel_case_limit,packing_method,dispatch_grams_per_unit,dispatch_bulbs_per_unit)
-      values(v_id,v_code,v_name,left(coalesce(p_data->>'specification',''),200),p_data->>'department',v_unit,v_measure_unit_id,v_pack,v_case,v_band,v_notes,coalesce((p_data->>'active')::boolean,true),v_format,v_limit,v_method,v_grams,v_bulbs)
+    v_text:=case when p_data?'short_name' then coalesce(nullif(btrim(p_data->>'short_name'),''),v_name) else r.short_name end;
+    if length(v_text)>160 then raise exception '商品の略称は160文字以内で入力してください。'; end if;
+    insert into public.orders_products(id,code,name,short_name,specification,department,unit,measure_unit_id,pack_size,case_pack_size,band_box_count,notes,active,case_format,parcel_case_limit,packing_method,dispatch_grams_per_unit,dispatch_bulbs_per_unit)
+      values(v_id,v_code,v_name,v_text,left(coalesce(p_data->>'specification',''),200),p_data->>'department',v_unit,v_measure_unit_id,v_pack,v_case,v_band,v_notes,coalesce((p_data->>'active')::boolean,true),v_format,v_limit,v_method,v_grams,v_bulbs)
       on conflict(id) do update set code=excluded.code,name=excluded.name,specification=excluded.specification,department=excluded.department,unit=excluded.unit,
-        measure_unit_id=excluded.measure_unit_id,
+        short_name=excluded.short_name,measure_unit_id=excluded.measure_unit_id,
         pack_size=excluded.pack_size,case_pack_size=excluded.case_pack_size,band_box_count=excluded.band_box_count,notes=excluded.notes,active=excluded.active,
         case_format=excluded.case_format,parcel_case_limit=excluded.parcel_case_limit,packing_method=excluded.packing_method,
         dispatch_grams_per_unit=excluded.dispatch_grams_per_unit,dispatch_bulbs_per_unit=excluded.dispatch_bulbs_per_unit,
@@ -1561,6 +1600,7 @@ begin
     if length(btrim(p_data->>'default_delivery_alias'))>80 then
       raise exception '通称は80文字以内で入力してください。';
     end if;
+    if length(btrim(p_data->>'default_delivery_short_name'))>160 then raise exception '納品先の略称は160文字以内で入力してください。'; end if;
     insert into public.orders_clients(id,code,name,store_name,contact_name,phone,postal_code,address,default_carrier_id,active,notes)
       values(v_id,v_code,v_name,left(coalesce(p_data->>'store_name',c.store_name,''),160),left(coalesce(p_data->>'contact_name',c.contact_name,''),100),left(coalesce(p_data->>'phone',c.phone,''),60),v_postal,left(coalesce(p_data->>'address',c.address,''),500),v_carrier,coalesce((p_data->>'active')::boolean,true),
         left(coalesce(case when p_data?'notes' then p_data->>'notes' else c.notes end,''),2000))
@@ -1611,12 +1651,14 @@ begin
         if not found then raise exception '梱包情報を設定する商品を取扱商品に追加してください。'; end if;
       end loop;
     end if;
-    insert into public.orders_client_deliveries(id,client_id,name,postal_code,address,phone,active,position,alias)
-      select client.id,client.id,left(concat_ws(' ',client.name,nullif(client.store_name,'')),160),client.postal_code,client.address,client.phone,true,0,coalesce(btrim(p_data->>'default_delivery_alias'),'')
+    insert into public.orders_client_deliveries(id,client_id,name,postal_code,address,phone,active,position,alias,short_name)
+      select client.id,client.id,left(concat_ws(' ',client.name,nullif(client.store_name,'')),160),client.postal_code,client.address,client.phone,true,0,
+        coalesce(btrim(p_data->>'default_delivery_alias'),''),p_data->>'default_delivery_short_name'
       from public.orders_clients client where client.id=v_id
       on conflict(id) do update set name=excluded.name,postal_code=excluded.postal_code,address=excluded.address,
         phone=excluded.phone,active=true,position=0,updated_at=now(),
-        alias=coalesce(btrim(p_data->>'default_delivery_alias'),orders_client_deliveries.alias)
+        alias=coalesce(btrim(p_data->>'default_delivery_alias'),orders_client_deliveries.alias),
+        short_name=case when p_data?'default_delivery_short_name' then excluded.short_name else orders_client_deliveries.short_name end
       where orders_client_deliveries.client_id=v_id;
     if not found then raise exception '取引先の納品先IDが競合しています。'; end if;
     if p_data?'deliveries' then
@@ -1632,18 +1674,20 @@ begin
         if nullif(btrim(v_delivery->>'name'),'') is null or length(btrim(v_delivery->>'name'))>160 then raise exception '納品先名は160文字以内で入力してください。'; end if;
         if length(coalesce(v_delivery->>'address',''))>500 or length(coalesce(v_delivery->>'phone',''))>60 then raise exception '納品先の住所・電話番号が長すぎます。'; end if;
         if length(btrim(v_delivery->>'alias'))>80 then raise exception '通称は80文字以内で入力してください。'; end if;
+        if length(btrim(v_delivery->>'short_name'))>160 then raise exception '納品先の略称は160文字以内で入力してください。'; end if;
         v_postal:=translate(btrim(coalesce(v_delivery->>'postal_code','')),'０１２３４５６７８９－','0123456789-');
         if v_postal<>'' and v_postal!~'^[0-9]{3}-?[0-9]{4}$' then raise exception '納品先の郵便番号は7桁の数字で入力してください。'; end if;
         if length(v_postal)=7 then v_postal:=left(v_postal,3)||'-'||right(v_postal,4); end if;
         v_position:=v_position+1; v_delivery_ids:=array_append(v_delivery_ids,v_delivery_id);
-        insert into public.orders_client_deliveries(id,client_id,name,postal_code,address,phone,active,position,alias)
-          values(v_delivery_id,v_id,btrim(v_delivery->>'name'),v_postal,btrim(coalesce(v_delivery->>'address','')),btrim(coalesce(v_delivery->>'phone','')),coalesce((v_delivery->>'active')::boolean,true),v_position,coalesce(btrim(v_delivery->>'alias'),''))
+        insert into public.orders_client_deliveries(id,client_id,name,postal_code,address,phone,active,position,alias,short_name)
+          values(v_delivery_id,v_id,btrim(v_delivery->>'name'),v_postal,btrim(coalesce(v_delivery->>'address','')),btrim(coalesce(v_delivery->>'phone','')),coalesce((v_delivery->>'active')::boolean,true),v_position,coalesce(btrim(v_delivery->>'alias'),''),v_delivery->>'short_name')
           on conflict(id) do update set name=excluded.name,
             postal_code=case when v_delivery?'postal_code' then excluded.postal_code else orders_client_deliveries.postal_code end,
             address=case when v_delivery?'address' then excluded.address else orders_client_deliveries.address end,
             phone=case when v_delivery?'phone' then excluded.phone else orders_client_deliveries.phone end,
             active=excluded.active,position=excluded.position,updated_at=now(),
-            alias=coalesce(btrim(v_delivery->>'alias'),orders_client_deliveries.alias)
+            alias=coalesce(btrim(v_delivery->>'alias'),orders_client_deliveries.alias),
+            short_name=case when v_delivery?'short_name' then excluded.short_name else orders_client_deliveries.short_name end
           where orders_client_deliveries.client_id=excluded.client_id;
         if not found then raise exception '別の取引先の納品先は登録できません。'; end if;
       end loop;
@@ -1854,7 +1898,7 @@ begin
 
   if p_kind='clients' then
     v_result:=orders_private.save_master(p_worker_id,'clients',p_id,0,jsonb_build_object(
-      'name',p_data->>'name','default_delivery_alias',p_data->>'alias','store_name',p_data->>'store_name','contact_name',p_data->>'contact_name',
+      'name',p_data->>'name','default_delivery_alias',p_data->>'alias','default_delivery_short_name',p_data->>'default_delivery_short_name','store_name',p_data->>'store_name','contact_name',p_data->>'contact_name',
       'phone',v_phone,'address',v_address,'postal_code',p_data->>'postal_code','default_carrier_id',p_data->>'default_carrier_id',
       'deliveries',coalesce(p_data->'deliveries','[]'::jsonb)));
   else

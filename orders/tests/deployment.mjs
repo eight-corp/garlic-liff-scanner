@@ -366,7 +366,22 @@ notify pgrst,'reload schema';
 commit;`;
 }
 
+export function shortNamesDeploymentSql(){
+  const schema=readSchema();
+  return `begin;
+set local lock_timeout='5s';
+${schemaSection(schema,'-- Orders display short names','-- End orders display short names.')}
+${schemaSection(schema,'create or replace function orders_private.client_destination','create or replace function orders_private.client_in_use')}
+${schemaSection(schema,'create or replace function orders_private.delivery_short_name','create or replace function orders_private.progress_quantity_buckets')}
+${schemaSection(schema,'create or replace function orders_private.progress_line_value','create or replace function orders_private.progress_line_visible')}
+${schemaSection(schema,'create or replace function public.orders_list','create or replace function public.orders_attachment')}
+${schemaSection(schema,'create or replace function orders_private.save_master','create or replace function orders_private.decode_product_photo')}
+${schemaSection(schema,'create or replace function public.orders_create_entry_master','revoke all on all functions in schema orders_private')}
+notify pgrst,'reload schema';
+commit;`;
+}
+
 if(process.argv[2]){
   const generate={optionalCancellationReason:optionalCancellationReasonDeploymentSql,productPhotoSwap:productPhotoSwapDeploymentSql,shipmentCorrection:shipmentCorrectionDeploymentSql,dualProgress:dualProgressDeploymentSql,trackingNumber:trackingNumberDeploymentSql,clientNotes:clientNotesDeploymentSql,amendHeader:ordersAmendHeaderDeploymentSql,progressCompact:progressCompactDeploymentSql,progressTabs:progressTabsDeploymentSql,progressRollover:progressRolloverDeploymentSql,statusLabels:orderStatusLabelsDeploymentSql,categoryOrder:categoryOrderDeploymentSql,saveAndShip:saveAndShipDeploymentSql,lineStatus:lineStatusDeploymentSql,progressDates:progressDatesDeploymentSql,batchProgress:batchProgressDeploymentSql,progressQuantities:progressQuantitiesDeploymentSql,shipmentReadiness:shipmentReadinessDeploymentSql,dailyShippingStatus:()=>dailyShippingDeploymentSql({reportOnly:true}),dailyShipping:dailyShippingDeploymentSql,packingMethods:packingMethodsDeploymentSql,categoryMaster:categoryMasterDeploymentSql,office:officeDeploymentSql,progress:progressFiltersDeploymentSql,categories:lineCategoriesDeploymentSql,sorting:progressSortingDeploymentSql,shippedTotal:shippedTotalDeploymentSql,inputTabs:()=>deploymentSql({orderSaveOnly:true}),productCategory:()=>deploymentSql({orderSaveOnly:true,includeProductMaster:true}),orderWorkflow:()=>deploymentSql({orderWorkflow:true}),caseCounts:()=>deploymentSql({caseCounts:true}),photoRotation:()=>deploymentSql({photoRotation:true})}[process.argv[3]]||deploymentSql;
-  fs.writeFileSync(process.argv[2],generate());
+  fs.writeFileSync(process.argv[2],process.argv[3]==='shortNames'?shortNamesDeploymentSql():generate());
 }
