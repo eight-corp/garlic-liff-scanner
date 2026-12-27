@@ -1012,7 +1012,8 @@ try {
       assert.equal(await master.getByLabel('取引先の納品先名',{exact:true}).innerText(),'テスト取引先 本店');
       assert.equal(await master.locator('#client-delivery button').count(),0);
       const destinationsTable=master.getByRole('region',{name:'納品先名の表'}).getByRole('table');
-      assert.deepEqual(await destinationsTable.getByRole('columnheader').allTextContents(),['納品先名','通称','操作']);
+      assert.deepEqual(await destinationsTable.getByRole('columnheader').allTextContents(),['納品先名','略称','通称','操作']);
+      assert.equal(await master.getByLabel('1件目の納品先の略称',{exact:true}).inputValue(),'テスト取引先');
       await master.getByLabel('1件目の納品先の通称',{exact:true}).fill('本店便');
       assert.equal(await destinationsTable.locator('tbody tr').count(),2);
       await master.getByRole('button',{name:'納品先を追加',exact:true}).click();
