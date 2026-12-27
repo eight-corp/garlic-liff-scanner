@@ -140,6 +140,11 @@ try {
       assert.match(await overdueCard.innerText(),/乾燥にんにく/);
       assert.match(await overdueCard.innerText(),/テスト納品先/);
       assert.equal(await overdueCard.locator('.progress-overdue-date').innerText(),dateLabel(yesterday));
+      assert.equal(await overdueCard.locator('.progress-card-header').evaluate(header=>{
+        const status=header.querySelector('.progress-status-badges').getBoundingClientRect();
+        const shipDate=header.querySelector('.progress-card-date').getBoundingClientRect();
+        return status.right<=shipDate.left&&Math.abs(status.top-shipDate.top)<1&&shipDate.right<=header.getBoundingClientRect().right;
+      }),true);
       assert.match(await overdueCard.locator('.progress-preparation-remaining.progress-quantity-breakdown').innerText(),/6 ケース/);
       assert.match(await overdueCard.locator('.progress-ready-to-ship.progress-quantity-breakdown').innerText(),/4 ケース/);
       await overdueCard.locator('.product-thumbnail img').waitFor();

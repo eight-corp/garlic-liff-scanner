@@ -187,11 +187,13 @@ function progressCards(){
   const products=new Map(state.boot.products.map(product=>[product.id,product]));
   const currentDate=todayInTokyo();
   return state.list.rows.map(order=>`<article class="progress-card" data-order="${esc(order.id)}">
-    <div class="progress-card-status">${progressBadges(order.line_statuses??[order.line_progress??order.progress])}</div>
+    <div class="progress-card-header">
+      ${progressBadges(order.line_statuses??[order.line_progress??order.progress])}
+      <dl class="progress-card-date"><dt>出荷日</dt><dd>${progressShipDate(order,currentDate)}</dd></dl>
+    </div>
     <div class="progress-card-product">${lineProductWithPhotos(products.get(order.product_id),esc(order.product_name??'—'))}</div>
     <dl class="progress-card-delivery">
       <div><dt>納品先</dt><dd>${orderLink(order,progressDeliveryLabel(order)||'—')}</dd></div>
-      <div><dt>出荷日</dt><dd>${progressShipDate(order,currentDate)}</dd></div>
     </dl>
     <dl class="progress-card-quantities">
       <div><dt>準備残数</dt><dd>${progressQuantityDisplay(order.unprepared_quantity,order.unprepared_cases,order.unprepared_loose,'progress-preparation-remaining')}</dd></div>

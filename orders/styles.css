@@ -258,7 +258,9 @@ body:has(.order-subnav:not([hidden])) { padding-bottom: calc(var(--business-tab-
 .progress-cards { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,310px),1fr)); gap: 10px; }
 .progress-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 7px; background: #fff; overflow-wrap: anywhere; }
 .progress-card:hover { border-color: #87a399; }
-.progress-card-status { min-width: 0; }
+.progress-card-header { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start; gap: 6px; }
+.progress-card-header .badge { white-space: normal; }
+.progress-card-date { display: flex; align-items: baseline; gap: 4px; margin: 0; white-space: nowrap; font-size: 14px; font-variant-numeric: tabular-nums; }
 .progress-card-product { font-size: 18px; font-weight: 700; }
 .progress-card .order-line-product { flex-wrap: wrap; }
 .progress-card .order-line-photo { width: 76px; height: 66px; }
