@@ -1352,8 +1352,8 @@ try {
       assert.deepEqual(await badges.allTextContents(),['事務確認待ち','事務確認待ち','出荷済み','注文入力']);
       assert.deepEqual(await rows.evaluateAll(els=>els.map(row=>row.classList.contains('order-group-start'))),[false,false,true,true]);
       assert.equal(await rows.nth(2).locator('td').first().evaluate(cell=>getComputedStyle(cell).borderTopWidth),'2px');
-      const mixedRows=rows.filter({has:office.getByRole('button',{name:'テスト取引先 本店の注文を開く',exact:true})});
-      assert.equal(await mixedRows.count(),2);
+      const mixedRows=rows.and(office.locator(`tr[data-order="${officeRecords[0].id}"]`));
+      assert.equal(await mixedRows.getByRole('button',{name:'テスト取引先 本店の注文を開く',exact:true}).count(),2);
       assert.equal(await rows.getByRole('button',{name:'テスト取引先 本店 / テスト納品先の注文を開く',exact:true}).count(),1);
       assert.deepEqual(await rows.evaluateAll(els=>els.slice(0,2).map(row=>[row.dataset.order,row.querySelector('.order-line-name').textContent,row.querySelector('[data-progress-column="packed_quantity"] .progress-quantity-total').textContent])),
         [[officeRecords[0].id,'乾燥にんにく','12 個'],[officeRecords[0].id,'黒にんにく','個数未設定']]);
