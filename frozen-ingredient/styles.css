@@ -591,6 +591,19 @@ input[readonly] {
   border-bottom: 0;
 }
 
+.history-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.history-filters .button-row { grid-column: 1 / -1; }
+.history-table { min-width: 670px; }
+.history-table :is(th, td):is(:nth-child(1), :nth-child(2), :nth-child(5), :nth-child(6)) { white-space: nowrap; }
+.history-table td:nth-child(5) { text-align: right; }
+.history-table td:last-child { min-width: 100px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.history-pages { justify-content: flex-end; margin-top: 8px; }
+
 .inbound-material-table {
   min-width: 360px;
 }

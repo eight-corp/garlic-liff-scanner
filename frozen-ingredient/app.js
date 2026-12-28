@@ -8,6 +8,11 @@
   const CATEGORY_KEY = 'reishoku.active.category.v1';
   const WORKER_KEY = 'reishoku.workerId';
   const LOGIN_KEY = 'reishoku.login.v1';
+  const HISTORY_PAGE_SIZE = 50;
+  const historyDate = new Intl.DateTimeFormat('ja-JP', {
+    timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+  });
   const ids = [
     'setupScreen', 'authScreen', 'appShell', 'setupForm', 'setupUrl', 'setupAnonKey',
     'authForm', 'loginWorkerSelect', 'loginPin', 'loginMessage', 'businessLoginLink', 'refreshButton', 'signOutButton',
@@ -16,6 +21,8 @@
     'outboundForm', 'outboundFridge', 'outboundCategory', 'outboundMaterial',
     'outboundLotList', 'outboundQuantity', 'outboundUnit', 'outboundAvailable', 'outboundNote',
     'inventoryFridgeFilter', 'inventoryCategoryFilter', 'inventoryMaterialSearch', 'inventoryResultCount', 'inventoryList',
+    'historyForm', 'historyFridge', 'historyMaterial', 'clearHistory', 'historyStatus', 'historyTable', 'historyRows',
+    'historyPrevious', 'historyNext',
     'categoryMasterPanel', 'fridgeMasterPanel', 'materialMasterPanel',
     'categoryForm', 'categoryId', 'categoryName', 'categoryDisplayOrder', 'categoryActive', 'clearCategoryForm', 'clearCategoryInputs',
     'categoryMasterList', 'fridgeForm', 'fridgeId',
@@ -27,6 +34,7 @@
     inbound: 'tabInbound',
     outbound: 'tabOutbound',
     inventory: 'tabInventory',
+    history: 'tabHistory',
     master: 'tabMaster'
   };
   const state = {
@@ -37,7 +45,8 @@
     loggedIn: false,
     workerId: getStore(WORKER_KEY) || '',
     activeCategoryId: '',
-    activeTab: getStore(TAB_KEY) || 'inbound',
+    activeTab: getStore(TAB_KEY) || 'inventory',
+    history: { filters: {}, offset: 0, request: 0 },
     masterMode: 'categories',
     selectedLotId: '',
     workers: [],
@@ -81,6 +90,23 @@
       await login();
     });
     el.refreshButton.addEventListener('click', () => loadData());
+    el.historyForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const filters = Object.fromEntries(new FormData(el.historyForm));
+      if (filters.start && filters.end && filters.start > filters.end) {
+        el.historyStatus.textContent = '終了日は開始日以降の日付を指定してください。';
+        return;
+      }
+      state.history.filters = filters;
+      void loadHistory(0);
+    });
+    el.clearHistory.addEventListener('click', () => {
+      el.historyForm.reset();
+      state.history.filters = {};
+      void loadHistory(0);
+    });
+    el.historyPrevious.addEventListener('click', () => loadHistory(state.history.offset - HISTORY_PAGE_SIZE));
+    el.historyNext.addEventListener('click', () => loadHistory(state.history.offset + HISTORY_PAGE_SIZE));
     el.signOutButton.addEventListener('click', () => {
       if (!confirm('ログアウトしますか？')) return;
       el.signOutButton.disabled = true;
@@ -358,6 +384,61 @@
     ensureCategory();
     renderAll();
     status(`更新済み ${time(new Date())}`);
+    if (state.activeTab === 'history') await loadHistory(state.history.offset);
+  }
+
+  function renderHistoryFilters() {
+    fillSelect(el.historyFridge, [{ id: '', name: 'すべて' }, ...sortName(state.fridges)], (fridge) => fridge.name);
+    const materials = sortMaterials(state.materials);
+    fillSelect(el.historyMaterial, [{ id: '' }, ...materials], (material) => material.id
+      ? [material.material_name, material.supplier_name].filter(Boolean).join(' / ') : 'すべて');
+  }
+
+  async function loadHistory(offset) {
+    if (!state.loggedIn || state.activeTab !== 'history') return;
+    const history = state.history;
+    const request = ++history.request;
+    const { start, end, type, fridge, material } = history.filters;
+    el.historyStatus.textContent = '入出庫記録を読み込み中…';
+    el.historyPrevious.disabled = el.historyNext.disabled = true;
+    el.historyTable.hidden = true;
+    try {
+      let query = state.client.from('frozen_ingredient_stock_movements')
+        .select('id, movement_type, fridge_id, material_id, expiration_date, quantity, note, created_at', { count: 'exact' });
+      if (start) query = query.gte('created_at', `${start}T00:00:00+09:00`);
+      if (end) {
+        const nextDay = new Date(Date.parse(`${end}T00:00:00+09:00`) + 86400000);
+        query = query.lt('created_at', nextDay.toISOString());
+      }
+      if (type) query = query.eq('movement_type', type);
+      if (fridge) query = query.eq('fridge_id', fridge);
+      if (material) query = query.eq('material_id', material);
+      const { data, count, error } = await query.order('created_at', { ascending: false })
+        .order('id', { ascending: false }).range(offset, offset + HISTORY_PAGE_SIZE - 1);
+      if (request !== history.request || !state.loggedIn || state.activeTab !== 'history') return;
+      if (error) throw error;
+      if (!data.length && offset > 0) return loadHistory(Math.max(0, offset - HISTORY_PAGE_SIZE));
+      history.offset = offset;
+      el.historyRows.innerHTML = data.map((movement) => {
+        const item = materialFor(movement);
+        const name = [materialName(item), item?.supplier_name].filter(Boolean).join(' / ');
+        return `<tr>
+          <td>${esc(historyDate.format(new Date(movement.created_at)))}</td>
+          <td>${movement.movement_type === 'out' ? '出庫' : '入庫'}</td>
+          <td>${esc(name)}</td><td>${esc(fridgeName(fridgeFor(movement)))}</td>
+          <td>${esc(qtyUnit(movement.quantity, item))}</td><td>${esc(date(movement.expiration_date))}</td>
+          <td>${esc(movement.note)}</td>
+        </tr>`;
+      }).join('');
+      el.historyTable.hidden = !data.length;
+      el.historyStatus.textContent = data.length ? `${qty(count)}件中 ${qty(offset + 1)}〜${qty(offset + data.length)}件` : '該当する入出庫記録はありません。';
+      el.historyPrevious.disabled = offset === 0;
+      el.historyNext.disabled = offset + data.length >= count;
+    } catch (error) {
+      if (request === history.request && state.activeTab === 'history') {
+        el.historyStatus.textContent = `入出庫記録を読み込めませんでした。 ${message(error)}`;
+      }
+    }
   }
 
   async function inbound(event) {
@@ -484,6 +565,7 @@
     renderSelects();
     renderInboundMaterialList();
     renderInventoryFilters();
+    renderHistoryFilters();
     renderInventory();
     renderMasterMode();
     renderMasterLists();
@@ -496,16 +578,22 @@
       state.activeTab = 'inventory';
       setStore(TAB_KEY, state.activeTab);
     }
-    if (!panels[state.activeTab]) state.activeTab = 'inbound';
-    document.querySelectorAll('[data-tab]').forEach((button) => button.classList.toggle('active', button.dataset.tab === state.activeTab));
+    if (!Object.hasOwn(panels, state.activeTab)) state.activeTab = 'inventory';
+    document.querySelectorAll('[data-tab]').forEach((button) => {
+      const active = button.dataset.tab === state.activeTab;
+      button.classList.toggle('active', active);
+      if (active) button.setAttribute('aria-current', 'page');
+      else button.removeAttribute('aria-current');
+    });
     Object.entries(panels).forEach(([tab, id]) => document.getElementById(id).classList.toggle('hidden', tab !== state.activeTab));
   }
 
   function setTab(tab) {
-    state.activeTab = panels[tab] ? tab : 'inbound';
+    state.activeTab = Object.hasOwn(panels, tab) ? tab : 'inventory';
     setStore(TAB_KEY, state.activeTab);
     renderTabs();
     if (state.activeTab === 'outbound') renderOutboundCategories();
+    if (state.activeTab === 'history') void loadHistory(state.history.offset);
     icons();
   }
 
