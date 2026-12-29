@@ -1897,16 +1897,55 @@ function renderMaster(){
 function productGroup(id){
   return groupProductRows(state.boot.products.filter(p=>!p.archived_at)).find(rows=>rows.some(p=>p.id===id));
 }
-function showProductClients(id){
+function showProductClients(id,selectedClientId){
   const group=productGroup(id);
-  if(!group)return;
+  if(!group){
+    closeAction();
+    return;
+  }
   const ids=new Set(group.map(product=>product.id));
   const clients=state.boot.clients.filter(client=>client.product_ids?.some(productId=>ids.has(productId)));
   actionDialog('取扱取引先',`<h3>${esc(group[0].name)}</h3>
     ${group.length>1?'<p class="muted">この行にまとまっている商品の取扱先を表示しています。</p>':''}
     ${tableRegion('取扱取引先の表')}<table><thead><tr><th>コード</th><th>取引先名</th></tr></thead><tbody>
-    ${clients.map(client=>`<tr><td>${esc(client.code)}</td><td>${esc(client.name)}${client.active?'':'（無効）'}</td></tr>`).join('')}
+    ${clients.map(client=>`<tr><td>${esc(client.code)}</td><td><button type="button" class="order-link" data-action="open-product-client"
+      data-id="${esc(client.id)}" data-product-id="${esc(id)}">${esc(client.name)}${client.active?'':'（無効）'}</button></td></tr>`).join('')
+      || '<tr><td colspan="2">取扱取引先がありません。</td></tr>'}
     </tbody></table></div><div class="dialog-actions">${button('close-action','閉じる','close')}</div>`);
+  if(selectedClientId){
+    const selected=$('action-body').querySelector(`[data-action="open-product-client"][data-id="${CSS.escape(selectedClientId)}"]`);
+    (selected??$('action-title')).focus();
+  }
+}
+function productClientsBackButton(productId,clientId){
+  return button('back-product-clients','取扱取引先に戻る','left','secondary',`data-product-id="${esc(productId)}" data-id="${esc(clientId)}"`);
+}
+function showClientDetails(client,productId){
+  const productIds=new Set(client.product_ids||[]);
+  const products=state.boot.products.filter(product=>productIds.has(product.id)&&!product.archived_at).sort(compareProductNames);
+  const deliveries=(client.deliveries||[]).filter(delivery=>delivery.active);
+  actionDialog('取引先詳細',`<h3>${esc(client.name)}</h3><dl class="definition-grid">
+    <div><dt>コード</dt><dd>${esc(client.code||'—')}</dd></div>
+    <div><dt>状態</dt><dd>${client.active?'有効':'無効'}</dd></div>
+    <div class="full"><dt>納品先</dt><dd>${esc(deliveries.map(delivery=>delivery.name).join('、')||'—')}</dd></div>
+    <div class="full"><dt>取扱商品</dt><dd>${esc(products.map(product=>product.name).join('、')||'—')}</dd></div>
+    <div class="full"><dt>備考</dt><dd>${esc(client.notes||'—')}</dd></div></dl>
+    <div class="dialog-actions">${productClientsBackButton(productId,client.id)}</div>`);
+}
+async function openClientDetail(id,productId){
+  const root=$(productId?'action-dialog':'view');
+  await busy(root,async()=>{
+    await bootstrap();
+    if(state.view!=='master'||state.master!==(productId?'products':'clients'))return;
+    const client=state.boot.clients.find(record=>record.id===id);
+    if(!client)throw new Error('取引先が見つかりません。');
+    if(capabilities().canMaster)masterDialog(id,'clients',productId);
+    else if(productId)showClientDetails(client,productId);
+    if(productId){
+      root.scrollTop=0;
+      $('action-title').focus({preventScroll:true});
+    }
+  },productId?'action-error':undefined);
 }
 function progressTabFields(tab){
   return `<fieldset class="progress-tab-fields" data-progress-tab-id="${esc(tab.id)}">
@@ -2086,7 +2125,7 @@ function updateJanWarning(form){
   const warning=$('jan-warning');warning.hidden=!duplicates.length;
   warning.textContent=duplicates.length?`JANコードが「${duplicates.map(p=>p.name).join('、')}」と重複しています。`:'';
 }
-function masterDialog(id,kind=state.master){
+function masterDialog(id,kind=state.master,returnProductId){
   if(!capabilities().canMaster)return;
   const record=state.boot[kind].find(r=>r.id===id)||{id:'',revision:0,code:'',name:'',active:true,department:'dry',specification:'',pack_size:null,case_pack_size:null,store_name:'',contact_name:'',phone:'',postal_code:'',address:'',default_carrier_id:'',product_ids:[],deliveries:[]};
   let fields,deleteButton='';
@@ -2131,7 +2170,9 @@ function masterDialog(id,kind=state.master){
         <p id="client-product-empty" class="empty" ${products.length?'hidden':''}>取扱商品が登録されていません。</p></fieldset>`;
     }
   }
-  actionDialog(masterNames[kind]+'・'+(id?'編集':'追加'),`<form id="master-form" data-kind="${kind}" data-id="${record.id}" data-revision="${record.revision}" novalidate>${clientProductReturn?'<p class="muted shared-product-note">変更は、この商品を使うすべての取引先に反映されます。</p>':''}<div class="form-grid">${fields}<label class="check"><input name="active" type="checkbox" ${record.active?'checked':''}>有効</label></div><div class="dialog-actions">${deleteButton}${button('close-action',clientProductReturn?'取引先に戻る':'取消',clientProductReturn?'left':'close')}<button class="primary" type="submit">${icon('save')}保存</button></div></form>`);
+  const cancel=returnProductId?productClientsBackButton(returnProductId,record.id)
+    :button('close-action',clientProductReturn?'取引先に戻る':'取消',clientProductReturn?'left':'close');
+  actionDialog(masterNames[kind]+'・'+(id?'編集':'追加'),`<form id="master-form" data-kind="${kind}" data-id="${record.id}" data-revision="${record.revision}" novalidate>${clientProductReturn?'<p class="muted shared-product-note">変更は、この商品を使うすべての取引先に反映されます。</p>':''}<div class="form-grid">${fields}<label class="check"><input name="active" type="checkbox" ${record.active?'checked':''}>有効</label></div><div class="dialog-actions">${deleteButton}${cancel}<button class="primary" type="submit">${icon('save')}保存</button></div></form>`);
   updateJanWarning($('master-form'));
   if(kind==='clients')updateDeliverySummary();
   if(kind!=='carriers')observeProductPhotos($('action-body'));
@@ -2410,18 +2451,21 @@ document.addEventListener('click',async event=>{
     return;
   }
   if(action==='product-clients'){showProductClients(control.dataset.id);return;}
+  if(action==='open-product-client'){await openClientDetail(control.dataset.id,control.dataset.productId);return;}
+  if(action==='back-product-clients'){
+    if(state.actionDirty&&!confirm('入力中の内容を破棄しますか？'))return;
+    state.actionDirty=false;
+    showProductClients(control.dataset.productId,control.dataset.id);
+    return;
+  }
   if(action==='manage-categories'){categoryDialog();return;}
   if(action==='manage-units'){unitDialog();return;}
   if(action==='move-category'){moveCategory(control);return;}
   if(action==='move-unit'){moveCategory(control);return;}
   if(action==='new-master'){masterDialog();return;}
   if(action==='edit-master'){
-    if(state.master==='clients'){
-      await busy($('view'),async()=>{
-        await bootstrap();
-        if(state.view==='master'&&state.master==='clients'&&state.boot.clients.some(client=>client.id===control.dataset.id))masterDialog(control.dataset.id,'clients');
-      });
-    }else masterDialog(control.dataset.id);
+    if(state.master==='clients')await openClientDetail(control.dataset.id);
+    else masterDialog(control.dataset.id);
     return;
   }
   if(action==='edit-client-product'){editClientProduct(control);return;}

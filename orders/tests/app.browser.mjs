@@ -758,6 +758,13 @@ try {
       await tradeClients.getByRole('cell',{name:'テスト取引先',exact:true}).waitFor();
       await tradeClients.getByRole('cell',{name:'現地取引先',exact:true}).waitFor();
       assert.equal(await tradeClients.getByRole('cell',{name:'納品先未登録',exact:true}).count(),0);
+      const tradeClient=tradeClients.getByRole('button',{name:'テスト取引先',exact:true});
+      await tradeClient.press('Enter');
+      const tradeClientForm=admin.getByRole('dialog',{name:'取引先一覧・編集',exact:true}).locator('#master-form');
+      assert.equal(await tradeClientForm.getByLabel('取引先名',{exact:true}).inputValue(),'テスト取引先');
+      assert.equal(await tradeClientForm.getAttribute('data-id'),s.client.id);
+      await tradeClientForm.getByRole('button',{name:'取扱取引先に戻る',exact:true}).click();
+      assert.equal(await tradeClient.evaluate(button=>button===document.activeElement),true);
       await tradeClients.getByRole('button',{name:'閉じる',exact:true}).click();
       await admin.getByRole('button',{name:'梱包早見表から取込',exact:true}).click();
       const key='8'.repeat(64);
@@ -1488,6 +1495,14 @@ try {
       assert.equal(await viewer.getByRole('button',{name:'カテゴリ管理',exact:true}).count(),0);
       await viewer.locator('.master-table tbody tr').first().locator('td').first().click();
       assert.equal(await viewer.locator('#action-dialog').isVisible(),false);
+      await viewer.getByRole('button',{name:/^乾燥にんにくの取扱取引先/}).click();
+      const viewerTradeClients=viewer.getByRole('dialog',{name:'取扱取引先',exact:true});
+      await viewerTradeClients.locator(`[data-action="open-product-client"][data-id="${s.client.id}"]`).click();
+      const viewerClientDetail=viewer.getByRole('dialog',{name:'取引先詳細',exact:true});
+      await viewerClientDetail.getByRole('heading',{name:'テスト取引先 本店',exact:true}).waitFor();
+      assert.equal(await viewerClientDetail.getByRole('button',{name:'保存',exact:true}).count(),0);
+      await viewerClientDetail.getByRole('button',{name:'取扱取引先に戻る',exact:true}).click();
+      await viewerTradeClients.getByRole('button',{name:'閉じる',exact:true}).click();
       await openSettings(admin,'商品一覧');
       await admin.locator('#master-filter').getByRole('searchbox').fill('乾燥にんにく');
       await admin.locator('#master-filter').getByRole('button',{name:'検索',exact:true}).click();
