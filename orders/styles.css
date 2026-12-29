@@ -108,6 +108,14 @@ thead th,thead th.numeric{text-align:center}
 .client-delivery-table output { overflow-wrap: anywhere; }
 .client-delivery-table table { min-width: 520px; }
 .master-product-short-name { display: block; color: var(--muted); font-size: 13px; }
+.stock-material-rules { min-width: 0; border: 1px solid var(--line); border-radius: 4px; }
+.stock-material-rules > p { font-size: 14px; margin-bottom: 8px; }
+.stock-material-rows { display: grid; gap: 8px; margin-bottom: 8px; }
+.stock-material-rule { display: grid; gap: 8px; align-items: end; grid-template-columns: minmax(0,1fr) minmax(0,1.5fr) 90px 36px; }
+@media (max-width: 600px) {
+  .stock-material-rule { grid-template-columns: minmax(0,1fr) 90px 36px; }
+  .stock-material-rule > label:nth-child(2) { grid-row: 1; grid-column: 1 / -1; }
+}
 #client-product-picker { margin-block: 12px; }
 #client-product-results { display: grid; gap: 6px; }
 #client-product-results button { justify-content: flex-start; text-align: left; white-space: normal; overflow-wrap: anywhere; }

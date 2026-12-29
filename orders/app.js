@@ -98,6 +98,17 @@ async function rpc(name,args={}){
 }
 async function busy(root,fn,errorId){const controls=[...root.querySelectorAll('button,input,select,textarea')].map(el=>[el,el.disabled]);controls.forEach(([el])=>el.disabled=true);root.setAttribute('aria-busy','true');if(errorId)$(errorId).hidden=true;try{return await fn();}catch(error){if(errorId)showError(errorId,error);else notice(error.message,true);return null;}finally{controls.forEach(([el,disabled])=>{if(el.isConnected)el.disabled=disabled;});root.removeAttribute('aria-busy');}}
 function capabilities(){return state.boot||{};}
+let stockMaterials=[];
+let stockRequest=0;
+async function refreshMaterialStock(){
+  const request=++stockRequest;
+  try{
+    const rows=await rpc('business_material_stock');
+    if(request!==stockRequest||!Array.isArray(rows))return;
+    stockMaterials=rows;
+    window.renderMaterialReorder($('material-reorder'),rows);
+  }catch{}
+}
 function syncLabel(offline=false){$('sync').classList.toggle('offline',offline);$('sync').textContent=offline?'接続できません':'同期 '+new Date().toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'});}
 async function bootstrap(){state.boot=await rpc('orders_bootstrap');state.version=state.boot.version;document.querySelector('[data-view="input"]').disabled=!state.boot.canOperate;document.querySelector('[data-view="progress-categories"]').hidden=!canEditProgressCategories();refreshPackTotals('entry-form',state.entryDraft);refreshPackTotals('draft-form',state.draft);}
 function canEditProgressCategories(){return capabilities().canMaster&&Array.isArray(state.boot.progress_tabs);}
@@ -884,7 +895,7 @@ function renderDetail(){
   <div class="section-heading"><h3>変更履歴</h3></div><ol class="events">${events.map(e=>`<li><span>${time(e.created_at)}</span><span>${esc(e.worker_name||e.actor_id)}</span><span>${esc(eventNames[e.kind]||e.kind)}${e.detail?.status?'：'+esc(workStatuses[e.detail.status]||e.detail.status):''}${e.detail?.reason?' / '+esc(e.detail.reason):''}${e.detail?.note?' / '+esc(e.detail.note):''}${e.kind==='schedule'?` / 出荷日 ${date(e.detail.previous_ship_date)} → ${date(e.detail.requested_ship_date)} / 着日 ${date(e.detail.previous_arrival_date)} → ${date(e.detail.arrival_date)}`:''}</span></li>`).join('')}</ol>`;
   observeProductPhotos($('order-body'));
 }
-async function applyDetail(data,text){state.detail=data;state.detailNotice=text;state.draft=null;state.dirty=false;renderDetail();await loadList();}
+async function applyDetail(data,text){state.detail=data;state.detailNotice=text;state.draft=null;state.dirty=false;renderDetail();void refreshMaterialStock();await loadList();}
 function actionDialog(title,body){unobserveProductPhotos($('action-body'));$('action-title').textContent=title;$('action-body').innerHTML=body;$('action-error').hidden=true;state.actionDirty=false;if(!$('action-dialog').open)$('action-dialog').showModal();}
 function changedDetailDates(){
   const header=$('detail-header');
@@ -1384,6 +1395,25 @@ function entryMasterDialog(){
 const productPhotoSlots=product=>[product.has_photo?1:0,product.has_photo_2?2:0].filter(Boolean);
 const productPhotoRotation=(product,slot)=>(slot===2?product.photo_rotation_2:product.photo_rotation)??0;
 const loadProductPhoto=(id,slot)=>rpc(slot===2?'orders_product_photo_two':'orders_product_photo',{p_product_id:id});
+const stockMaterialBases={unit:'商品1個あたり',case:'1ケースあたり（段ボール）',outer_box:'大箱1個あたり'};
+function stockMaterialRow(rule={}){
+  const choices=stockMaterials.filter(material=>material.is_active||material.id===rule.material_id)
+    .map(material=>({id:material.id,name:`${material.material_name} / ${material.supplier_name}（${material.unit_name}）${material.is_active?'':'［無効］'}`}));
+  if(rule.material_id&&!choices.some(material=>material.id===rule.material_id))
+    choices.push({id:rule.material_id,name:'登録済みの資材'});
+  return `<div class="stock-material-rule">
+    <label>用途<select data-stock-basis>${options(Object.entries(stockMaterialBases).map(([id,name])=>({id,name})),rule.basis||'unit','')}</select></label>
+    <label>資材<select data-stock-material>${options(choices,rule.material_id)}</select></label>
+    <label>使用数量<input type="number" min="0.001" max="999999999.999" step="0.001" data-stock-quantity value="${esc(rule.quantity??1)}"></label>
+    <button type="button" class="icon-button" data-action="remove-stock-material" aria-label="資材を削除">${icon('trash')}</button>
+  </div>`;
+}
+function stockMaterialFields(record){
+  return `<fieldset class="full stock-material-rules"><legend>出荷で使用する資材</legend>
+    <p class="muted">資材ごとに使用数量を設定します。大箱はまとめ方が「大箱」の出荷で計上します。</p>
+    <div class="stock-material-rows">${(record.stock_materials||[]).map(stockMaterialRow).join('')}</div>
+    ${button('add-stock-material','資材を追加','plus')}</fieldset>`;
+}
 function productFields(record){
   const suggested=record.measure_unit_id??suggestProductUnit(record.name,record.specification);
   return `<label>カテゴリ<select aria-label="カテゴリ" name="department">${options(categoryOptions(),record.department)}</select></label>
@@ -2069,7 +2099,7 @@ function masterDialog(id,kind=state.master){
         ${field('集計用重量（g／個）','dispatch_grams_per_unit',record.dispatch_grams_per_unit??'','text','inputmode="decimal" maxlength="11"')}
         ${field('集計用玉数（玉／個）','dispatch_bulbs_per_unit',record.dispatch_bulbs_per_unit??'','text','inputmode="numeric" maxlength="6"')}
       </div></fieldset>`;
-    fields=productFields(record)+conversion+`${photos?`<div class="full master-edit-photos" role="group" aria-label="登録済みの商品写真">${photos}</div>`:''}
+    fields=productFields(record)+stockMaterialFields(record)+conversion+`${photos?`<div class="full master-edit-photos" role="group" aria-label="登録済みの商品写真">${photos}</div>`:''}
       ${photoSlots.length===2?'<label class="full check"><input type="checkbox" name="swap_photos">保存時に写真1と写真2を入れ替える</label>':''}
       <label class="full">${record.has_photo?'商品写真を差し替え':'商品写真を追加'}<input type="file" name="photo" accept="image/*"></label>
       <label class="full">${record.has_photo_2?'商品写真2を差し替え':'商品写真2を追加'}<input type="file" name="photo_2" accept="image/*"></label>`;
@@ -2275,6 +2305,20 @@ document.addEventListener('click',async event=>{
     return;
   }
   const control=event.target.closest('[data-action]');const action=control?.dataset.action;
+  if(action==='add-stock-material'){
+    await refreshMaterialStock();
+    if(!control.isConnected)return;
+    const rows=control.parentElement.querySelector('.stock-material-rows');
+    rows.insertAdjacentHTML('beforeend',stockMaterialRow());
+    rows.lastElementChild.querySelector('[data-stock-material]').focus();
+    state.actionDirty=true;
+    return;
+  }
+  if(action==='remove-stock-material'){
+    control.closest('.stock-material-rule').remove();
+    state.actionDirty=true;
+    return;
+  }
   if(action==='shipping-period'&&state.view==='shipping'){
     if(state.shippingPeriod!==control.dataset.period){state.shippingPeriod=control.dataset.period;void loadProgressShipping();}
     return;
@@ -2823,6 +2867,15 @@ document.addEventListener('submit',async event=>{
       delete data.destination_short_name;
     }
     await busy($('action-dialog'),async()=>{
+      if(kind==='products'){
+        data.stock_materials=[...form.querySelectorAll('.stock-material-rule')].map(row=>{
+          const material_id=row.querySelector('[data-stock-material]').value;
+          const basis=row.querySelector('[data-stock-basis]').value;
+          const quantity=row.querySelector('[data-stock-quantity]');
+          if(!material_id||!basis||!quantity.value||!quantity.checkValidity())throw new Error('資材・用途・使用数量を確認してください。');
+          return {material_id,basis,quantity:Number(quantity.value)};
+        });
+      }
       if(photo?.size)data.photo_data=(await prepareAttachment(photo)).data;
       if(photoTwo?.size)data.photo_data_2=(await prepareAttachment(photoTwo)).data;
       state.boot=await rpc('orders_save_master',{p_kind:kind,p_id:id||null,p_revision:Number(revision),p_data:data});
@@ -2969,6 +3022,7 @@ async function synchronize({dayOnly=false,reconnected=false}={}){
     }
     state.lastVersionCheck=Date.now();
     const result=await rpc('orders_version');
+    void refreshMaterialStock();
     const permissionsChanged=['canOperate','canApprove','canMaster'].some(key=>result[key]!==state.boot[key]);
     if(result.version!==state.version||permissionsChanged){
       await bootstrap();
@@ -3006,4 +3060,4 @@ updateHeaderClock();
 setInterval(()=>void synchronize(),syncInterval);
 scheduleProgressDayRefresh();
 setInterval(()=>{if(!document.hidden)void auth.session();},240000);
-void start();
+void start().then(()=>{if(state.boot)void refreshMaterialStock();});

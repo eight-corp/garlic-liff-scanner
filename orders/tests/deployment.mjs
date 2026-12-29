@@ -381,7 +381,13 @@ notify pgrst,'reload schema';
 commit;`;
 }
 
+export function stockMaterialsDeploymentSql(){
+  const stock=fs.readFileSync(new URL('../material-stock.sql',import.meta.url),'utf8');
+  const master=schemaSection(readSchema(),'create or replace function orders_private.save_master','create or replace function orders_private.decode_product_photo');
+  return stock.replace("notify pgrst,'reload schema';",()=>master+"\nnotify pgrst,'reload schema';");
+}
+
 if(process.argv[2]){
   const generate={optionalCancellationReason:optionalCancellationReasonDeploymentSql,productPhotoSwap:productPhotoSwapDeploymentSql,shipmentCorrection:shipmentCorrectionDeploymentSql,dualProgress:dualProgressDeploymentSql,trackingNumber:trackingNumberDeploymentSql,clientNotes:clientNotesDeploymentSql,amendHeader:ordersAmendHeaderDeploymentSql,progressCompact:progressCompactDeploymentSql,progressTabs:progressTabsDeploymentSql,progressRollover:progressRolloverDeploymentSql,statusLabels:orderStatusLabelsDeploymentSql,categoryOrder:categoryOrderDeploymentSql,saveAndShip:saveAndShipDeploymentSql,lineStatus:lineStatusDeploymentSql,progressDates:progressDatesDeploymentSql,batchProgress:batchProgressDeploymentSql,progressQuantities:progressQuantitiesDeploymentSql,shipmentReadiness:shipmentReadinessDeploymentSql,dailyShippingStatus:()=>dailyShippingDeploymentSql({reportOnly:true}),dailyShipping:dailyShippingDeploymentSql,packingMethods:packingMethodsDeploymentSql,categoryMaster:categoryMasterDeploymentSql,office:officeDeploymentSql,progress:progressFiltersDeploymentSql,categories:lineCategoriesDeploymentSql,sorting:progressSortingDeploymentSql,shippedTotal:shippedTotalDeploymentSql,inputTabs:()=>deploymentSql({orderSaveOnly:true}),productCategory:()=>deploymentSql({orderSaveOnly:true,includeProductMaster:true}),orderWorkflow:()=>deploymentSql({orderWorkflow:true}),caseCounts:()=>deploymentSql({caseCounts:true}),photoRotation:()=>deploymentSql({photoRotation:true})}[process.argv[3]]||deploymentSql;
-  fs.writeFileSync(process.argv[2],process.argv[3]==='shortNames'?shortNamesDeploymentSql():generate());
+  fs.writeFileSync(process.argv[2],({shortNames:shortNamesDeploymentSql,stockMaterials:stockMaterialsDeploymentSql}[process.argv[3]]||generate)());
 }

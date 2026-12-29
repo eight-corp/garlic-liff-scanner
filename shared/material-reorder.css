@@ -1,0 +1,24 @@
+.material-reorder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  min-width: 0;
+  color: #522800;
+  background: #ffebba;
+  border-bottom: 1px solid #d79943;
+  font-size: 15px;
+}
+.material-reorder[hidden] { display: none; }
+.material-reorder strong { flex: none; }
+.reorder-viewport { flex: 1; min-width: 0; overflow: hidden; }
+.reorder-message { display: block; width: max-content; animation: reorder-scroll var(--reorder-duration,24s) linear infinite; }
+.material-reorder:hover .reorder-message,.material-reorder:focus-within .reorder-message { animation-play-state: paused; }
+@keyframes reorder-scroll {
+  from { transform: translateX(min(50vw,500px)); }
+  to { transform: translateX(-100%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reorder-viewport { overflow-x: auto; }
+  .reorder-message { animation: none; }
+}

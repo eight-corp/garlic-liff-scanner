@@ -58,6 +58,7 @@ create table if not exists public.orders_product_units (
   revision integer not null default 1,
   constraint orders_product_units_name_unique unique(name) deferrable initially immediate
 );
+alter table public.orders_products add column if not exists stock_materials jsonb not null default '[]';
 alter table public.orders_product_units enable row level security;
 revoke all on public.orders_product_units from public,anon,authenticated;
 insert into public.orders_product_units(id,name) values
@@ -1565,10 +1566,11 @@ begin
     v_bulbs:=case when p_data?'dispatch_bulbs_per_unit' then v_text::integer else r.dispatch_bulbs_per_unit end;
     v_text:=case when p_data?'short_name' then coalesce(nullif(btrim(p_data->>'short_name'),''),v_name) else r.short_name end;
     if length(v_text)>160 then raise exception '商品の略称は160文字以内で入力してください。'; end if;
-    insert into public.orders_products(id,code,name,short_name,specification,department,unit,measure_unit_id,pack_size,case_pack_size,band_box_count,notes,active,case_format,parcel_case_limit,packing_method,dispatch_grams_per_unit,dispatch_bulbs_per_unit)
-      values(v_id,v_code,v_name,v_text,left(coalesce(p_data->>'specification',''),200),p_data->>'department',v_unit,v_measure_unit_id,v_pack,v_case,v_band,v_notes,coalesce((p_data->>'active')::boolean,true),v_format,v_limit,v_method,v_grams,v_bulbs)
+    insert into public.orders_products(id,code,name,short_name,specification,department,unit,measure_unit_id,pack_size,case_pack_size,band_box_count,notes,active,case_format,parcel_case_limit,packing_method,dispatch_grams_per_unit,dispatch_bulbs_per_unit,stock_materials)
+      values(v_id,v_code,v_name,v_text,left(coalesce(p_data->>'specification',''),200),p_data->>'department',v_unit,v_measure_unit_id,v_pack,v_case,v_band,v_notes,coalesce((p_data->>'active')::boolean,true),v_format,v_limit,v_method,v_grams,v_bulbs,
+        coalesce(p_data->'stock_materials',r.stock_materials,'[]'::jsonb))
       on conflict(id) do update set code=excluded.code,name=excluded.name,specification=excluded.specification,department=excluded.department,unit=excluded.unit,
-        short_name=excluded.short_name,measure_unit_id=excluded.measure_unit_id,
+        short_name=excluded.short_name,measure_unit_id=excluded.measure_unit_id,stock_materials=excluded.stock_materials,
         pack_size=excluded.pack_size,case_pack_size=excluded.case_pack_size,band_box_count=excluded.band_box_count,notes=excluded.notes,active=excluded.active,
         case_format=excluded.case_format,parcel_case_limit=excluded.parcel_case_limit,packing_method=excluded.packing_method,
         dispatch_grams_per_unit=excluded.dispatch_grams_per_unit,dispatch_bulbs_per_unit=excluded.dispatch_bulbs_per_unit,

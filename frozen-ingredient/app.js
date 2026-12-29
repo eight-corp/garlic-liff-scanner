@@ -27,7 +27,7 @@
     'categoryForm', 'categoryId', 'categoryName', 'categoryDisplayOrder', 'categoryActive', 'clearCategoryForm', 'clearCategoryInputs',
     'categoryMasterList', 'fridgeForm', 'fridgeId',
     'fridgeName', 'fridgeNote', 'fridgeActive', 'clearFridgeForm', 'clearFridgeInputs', 'fridgeMasterList', 'materialForm',
-    'materialId', 'materialCategory', 'supplierName', 'materialName', 'materialUnit', 'materialDateType', 'materialNote', 'materialActive', 'clearMaterialForm', 'clearMaterialInputs',
+    'materialId', 'materialCategory', 'supplierName', 'materialName', 'materialUnit', 'materialReorderLevel', 'materialDateType', 'materialNote', 'materialActive', 'clearMaterialForm', 'clearMaterialInputs',
     'materialMasterList', 'toast'
   ];
   const panels = {
@@ -384,8 +384,21 @@
     ensureCategory();
     renderAll();
     status(`更新済み ${time(new Date())}`);
+    void refreshReorder();
     if (state.activeTab === 'history') await loadHistory(state.history.offset);
   }
+
+  let reorderRequest = 0;
+  async function refreshReorder() {
+    if (!state.loggedIn) return;
+    const request = ++reorderRequest;
+    try {
+      const { data, error } = await state.client.rpc('business_material_stock', { p_worker_id: state.workerId });
+      if (error || request !== reorderRequest || !state.loggedIn || !Array.isArray(data)) return;
+      window.renderMaterialReorder(document.getElementById('material-reorder'), data);
+    } catch (_error) {}
+  }
+  setInterval(() => { if (!document.hidden) void refreshReorder(); }, 60000);
 
   function renderHistoryFilters() {
     fillSelect(el.historyFridge, [{ id: '', name: 'すべて' }, ...sortName(state.fridges)], (fridge) => fridge.name);
@@ -543,6 +556,7 @@
       supplier_name: clean(el.supplierName.value),
       material_name: clean(el.materialName.value),
       unit_name: clean(el.materialUnit.value),
+      reorder_level: Number(el.materialReorderLevel.value || 0),
       date_type: el.materialDateType.value,
       note: clean(el.materialNote.value) || null,
       is_active: el.materialActive.checked
@@ -918,7 +932,7 @@
     const materials = sortMaterials(state.materials.filter((material) => material.category_id === categoryId));
     if (!materials.length) return '<div class="empty-row">このカテゴリの品目が未登録です。</div>';
     const rows = materials.map(materialMasterRow).join('');
-    return summaryGroup(category.name, `${materials.length}品目`, ['品目', '単位', '期限種別', '状態/編集'], rows);
+    return summaryGroup(category.name, `${materials.length}品目`, ['品目', '単位', '期限種別', '発注点', '状態/編集'], rows);
   }
 
   function materialMasterRow(material) {
@@ -927,6 +941,7 @@
       <td><div class="stock-title">${esc(material.material_name)}</div><div class="stock-sub">${esc(material.supplier_name || '')}</div>${note ? `<div class="stock-sub">備考: ${esc(note)}</div>` : ''}</td>
       <td class="quantity">${esc(unitName(material) || '-')}</td>
       <td>${esc(dateTypeLabel(material.date_type, '空欄'))}</td>
+      <td class="quantity">${Number(material.reorder_level)>0 ? esc(qtyUnit(material.reorder_level, material)) : '—'}</td>
       <td class="master-action-cell"><div class="master-table-actions"><span class="state-pill ${material.is_active ? 'active' : 'paused'}">${material.is_active ? '使用中' : '停止中'}</span><button class="icon-button" type="button" data-edit-material="${esc(material.id)}" aria-label="編集" title="編集"><i data-lucide="pencil"></i></button></div></td>
     </tr>`;
   }
@@ -1018,6 +1033,7 @@
     el.supplierName.value = material.supplier_name || '';
     el.materialName.value = material.material_name || '';
     el.materialUnit.value = material.unit_name || 'kg';
+    el.materialReorderLevel.value = Number(material.reorder_level || 0);
     el.materialDateType.value = normalizeDateType(material.date_type);
     el.materialNote.value = material.note || '';
     el.materialActive.checked = Boolean(material.is_active);
@@ -1044,6 +1060,7 @@
     el.supplierName.value = '';
     el.materialName.value = '';
     el.materialUnit.value = 'kg';
+    el.materialReorderLevel.value = '0';
     el.materialDateType.value = '';
     el.materialNote.value = '';
     el.materialActive.checked = true;
@@ -1070,6 +1087,7 @@
     el.supplierName.value = '';
     el.materialName.value = '';
     el.materialUnit.value = '';
+    el.materialReorderLevel.value = '0';
     el.materialDateType.value = '';
     el.materialNote.value = '';
     el.materialActive.checked = true;
