@@ -283,6 +283,7 @@ body:has(.order-subnav:not([hidden])) { padding-bottom: calc(var(--business-tab-
 .progress-card .order-link { text-align: left; text-decoration: underline; }
 .progress-card-quantities { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; padding-top: 4px; margin: auto 0 0; }
 .progress-card-quantities > div { padding: 7px 8px; border-radius: 5px; background: #edf2ef; font-variant-numeric: tabular-nums; }
+.progress-card-quantities dd { text-align: right; }
 .progress-card-quantities .progress-quantity-total { display: block; font-size: clamp(20px,2.4vw,30px); line-height: 1.2; }
 .progress-card-quantities .progress-quantity-breakdown { display: block; font-size: 13px; }
 @media (max-width: 600px) {

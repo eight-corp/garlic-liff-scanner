@@ -150,6 +150,16 @@ try {
       }),true);
       assert.match(await overdueCard.locator('.progress-preparation-remaining.progress-quantity-breakdown').innerText(),/6 ケース/);
       assert.match(await overdueCard.locator('.progress-ready-to-ship.progress-quantity-breakdown').innerText(),/4 ケース/);
+      const cardQuantities=overdueCard.locator('.progress-card-quantities dd');
+      assert.equal(await cardQuantities.count(),2);
+      assert.ok(await cardQuantities.evaluateAll(quantities=>quantities.every(quantity=>{
+        const right=quantity.getBoundingClientRect().right;
+        return [...quantity.children].every(value=>{
+          const text=document.createRange();
+          text.selectNodeContents(value);
+          return Math.abs(text.getBoundingClientRect().right-right)<1;
+        });
+      })),`Card quantities and their breakdowns align right at ${width}px`);
       await overdueCard.locator('.product-thumbnail img').waitFor();
       assert.equal(await overdueCard.locator('.product-thumbnail img').evaluate(img=>img.naturalWidth),20);
       assert.equal(await overdueCard.locator('.product-thumbnail').evaluate(el=>el.offsetWidth),108);
