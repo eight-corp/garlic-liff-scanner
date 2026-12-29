@@ -709,21 +709,9 @@ input[readonly] {
   background: var(--surface);
 }
 
-.master-action-cell {
+.master-state-cell {
+  text-align: right;
   white-space: nowrap;
-}
-
-.master-table-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-}
-
-.master-table-actions .icon-button {
-  width: 32px;
-  min-height: 32px;
-  padding: 0;
 }
 
 .stock-meta {
@@ -790,10 +778,18 @@ input[readonly] {
   padding: 8px 10px;
 }
 
-.master-actions {
-  display: flex;
-  gap: 6px;
-  flex: 0 0 auto;
+.editable-master-row {
+  cursor: pointer;
+}
+
+.editable-master-row:hover,
+.editable-master-row:focus-visible {
+  background: var(--accent-soft);
+}
+
+.editable-master-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .account-strip {

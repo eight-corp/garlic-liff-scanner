@@ -175,9 +175,20 @@
     el.clearCategoryInputs.addEventListener('click', clearCategoryInputs);
     el.clearFridgeInputs.addEventListener('click', clearFridgeInputs);
     el.clearMaterialInputs.addEventListener('click', clearMaterialInputs);
-    el.categoryMasterList.addEventListener('click', editCategory);
-    el.fridgeMasterList.addEventListener('click', editFridge);
-    el.materialMasterList.addEventListener('click', editMaterial);
+    for (const [list, edit] of [
+      [el.categoryMasterList, editCategory],
+      [el.fridgeMasterList, editFridge],
+      [el.materialMasterList, editMaterial]
+    ]) {
+      list.addEventListener('click', edit);
+      list.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        const row = event.target.closest('.editable-master-row');
+        if (!row) return;
+        event.preventDefault();
+        row.click();
+      });
+    }
     document.querySelectorAll('[data-tab]').forEach((button) => {
       button.addEventListener('click', () => setTab(button.dataset.tab));
     });
@@ -918,9 +929,9 @@
   }
 
   function masterItem(title, sub, active, kind, id) {
-    return `<div class="master-item">
+    return `<div class="master-item editable-master-row" role="button" tabindex="0" data-edit-${kind}="${esc(id)}" aria-label="${esc(`${title}を編集`)}">
       <div class="master-main"><div><div class="master-title">${esc(title)}</div><div class="master-sub">${esc(sub || '')}</div></div></div>
-      <div class="master-actions"><span class="state-pill ${active ? 'active' : 'paused'}">${active ? '使用中' : '停止中'}</span><button class="icon-button" type="button" data-edit-${kind}="${esc(id)}" aria-label="編集" title="編集"><i data-lucide="pencil"></i></button></div>
+      <span class="state-pill ${active ? 'active' : 'paused'}">${active ? '使用中' : '停止中'}</span>
     </div>`;
   }
 
@@ -932,17 +943,18 @@
     const materials = sortMaterials(state.materials.filter((material) => material.category_id === categoryId));
     if (!materials.length) return '<div class="empty-row">このカテゴリの品目が未登録です。</div>';
     const rows = materials.map(materialMasterRow).join('');
-    return summaryGroup(category.name, `${materials.length}品目`, ['品目', '単位', '期限種別', '発注点', '状態/編集'], rows);
+    return summaryGroup(category.name, `${materials.length}品目`, ['品目', '単位', '期限種別', '発注点', '状態'], rows);
   }
 
   function materialMasterRow(material) {
     const note = clean(material.note);
-    return `<tr>
+    const label = [material.material_name, material.supplier_name].filter(Boolean).join(' / ');
+    return `<tr class="editable-master-row" role="button" tabindex="0" data-edit-material="${esc(material.id)}" aria-label="${esc(`${label}を編集`)}">
       <td><div class="stock-title">${esc(material.material_name)}</div><div class="stock-sub">${esc(material.supplier_name || '')}</div>${note ? `<div class="stock-sub">備考: ${esc(note)}</div>` : ''}</td>
       <td class="quantity">${esc(unitName(material) || '-')}</td>
       <td>${esc(dateTypeLabel(material.date_type, '空欄'))}</td>
       <td class="quantity">${Number(material.reorder_level)>0 ? esc(qtyUnit(material.reorder_level, material)) : '—'}</td>
-      <td class="master-action-cell"><div class="master-table-actions"><span class="state-pill ${material.is_active ? 'active' : 'paused'}">${material.is_active ? '使用中' : '停止中'}</span><button class="icon-button" type="button" data-edit-material="${esc(material.id)}" aria-label="編集" title="編集"><i data-lucide="pencil"></i></button></div></td>
+      <td class="master-state-cell"><span class="state-pill ${material.is_active ? 'active' : 'paused'}">${material.is_active ? '使用中' : '停止中'}</span></td>
     </tr>`;
   }
 
@@ -1000,9 +1012,9 @@
   }
 
   function editCategory(event) {
-    const button = event.target.closest('[data-edit-category]');
-    if (!button) return;
-    const category = state.categories.find((item) => item.id === button.dataset.editCategory);
+    const row = event.target.closest('[data-edit-category]');
+    if (!row) return;
+    const category = state.categories.find((item) => item.id === row.dataset.editCategory);
     if (!category) return;
     el.categoryId.value = category.id;
     el.categoryName.value = category.name || '';
@@ -1012,9 +1024,9 @@
   }
 
   function editFridge(event) {
-    const button = event.target.closest('[data-edit-fridge]');
-    if (!button) return;
-    const fridge = state.fridges.find((item) => item.id === button.dataset.editFridge);
+    const row = event.target.closest('[data-edit-fridge]');
+    if (!row) return;
+    const fridge = state.fridges.find((item) => item.id === row.dataset.editFridge);
     if (!fridge) return;
     el.fridgeId.value = fridge.id;
     el.fridgeName.value = fridge.name || '';
@@ -1024,9 +1036,9 @@
   }
 
   function editMaterial(event) {
-    const button = event.target.closest('[data-edit-material]');
-    if (!button) return;
-    const material = state.materials.find((item) => item.id === button.dataset.editMaterial);
+    const row = event.target.closest('[data-edit-material]');
+    if (!row) return;
+    const material = state.materials.find((item) => item.id === row.dataset.editMaterial);
     if (!material) return;
     el.materialId.value = material.id;
     el.materialCategory.value = material.category_id || materialFormCategoryId();
